@@ -66,7 +66,7 @@ export type Copy = {
     shotsTitle: string
     shots: Shot[]
   }
-  path: { label: string; composersLink: string; steps: { who: string; what: string }[] }
+  path: { label: string; composersLink: string; steps: { who: string; what: string; body: string }[] }
   switcher: { label: string; tabs: string[]; listsAlt: string }
   cta: { title: string; body: string; phoneAlt: string }
   footer: { privacy: string; terms: string; support: string; contact: string; label: string; colophon: string }
@@ -233,10 +233,10 @@ export const COPY: Record<Lang, Copy> = {
       label: 'Cómo llega un himno a Exalto',
       composersLink: 'Para compositores',
       steps: [
-        { who: 'Compositor', what: 'Escribe el himno' },
-        { who: 'Hymn Studio', what: 'De diapositivas a partitura' },
-        { who: 'Revisión', what: 'La iglesia lo revisa' },
-        { who: 'Exalto', what: 'Todos lo cantan' },
+        { who: 'Compositor', what: 'Escribe el himno', body: 'Si escribes himnos, pide acceso de compositor desde la app.' },
+        { who: 'Hymn Studio', what: 'De diapositivas a partitura', body: 'Lee el .pptx o PDF y crea la partitura, la letra y el audio de las 4 voces.' },
+        { who: 'Revisión', what: 'La iglesia lo revisa', body: 'Un administrador de la iglesia revisa cada himno antes de publicarse.' },
+        { who: 'Exalto', what: 'Todos lo cantan', body: 'Lee la letra, escúchalo y aprende tu voz. En español y en inglés.' },
       ],
     },
     switcher: {
@@ -408,10 +408,10 @@ export const COPY: Record<Lang, Copy> = {
       label: 'How a hymn reaches Exalto',
       composersLink: 'For composers',
       steps: [
-        { who: 'Composer', what: 'Writes the hymn' },
-        { who: 'Hymn Studio', what: 'From slides to a score' },
-        { who: 'Review', what: 'The church reviews it' },
-        { who: 'Exalto', what: 'Everyone sings it' },
+        { who: 'Composer', what: 'Writes the hymn', body: 'If you write hymns, request composer access from the app.' },
+        { who: 'Hymn Studio', what: 'From slides to a score', body: 'Reads the .pptx or PDF and builds the score, the lyrics and audio for all 4 voices.' },
+        { who: 'Review', what: 'The church reviews it', body: 'A church admin reviews every hymn before it’s published.' },
+        { who: 'Exalto', what: 'Everyone sings it', body: 'Read the lyrics, listen and learn your part. In Spanish and English.' },
       ],
     },
     switcher: {

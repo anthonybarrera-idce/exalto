@@ -1,6 +1,6 @@
 /* Hallmark · shape: Map/Diagram · genre: atmospheric · theme: brand · redesign: full
- * paper: oklch(19% 0.02 65) · accent: oklch(76% 0.15 230) · display: Plus Jakarta Sans · body: Plus Jakarta Sans · hero: Corridor · nav: edge-aligned · footer: colophon block · signature: the full-bleed staff of shape notes flowing under the headline
- * axes: dark-warm/geometric-sans/cyan · posture: Corridor · contrast: pass · fold: pass · v2.0.0 */
+ * paper: oklch(19% 0.02 65) · accent: oklch(76% 0.15 230) · display: Plus Jakarta Sans · body: Plus Jakarta Sans · hero: Stage · nav: edge-aligned · footer: colophon block · signature: the full-bleed staff of shape notes flowing behind the practice phone
+ * axes: dark-warm/geometric-sans/cyan · posture: Stage · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V4 · weakest: R, the feature switcher and Studio steps now change one real screen instead of repeating cards */
 /* Hallmark · dropped arrow-right, check, search · decorative icons cut with the bullet lists and outline buttons they sat in */
 /* Hallmark · dropped cta, features-title, listen, practice, studio-how · section ids nothing links to; #features, #hymnals, #composers, #studio and #download are kept */
@@ -34,6 +34,7 @@
   --color-studio-muted: #a1a1a1;
 
   --text-display: clamp(2.5rem, 5vw + 1rem, 5.25rem);
+  --text-hero: clamp(2.5rem, 3.4vw + 1rem, 4.25rem);
   --text-display-s: clamp(2.25rem, 3.4vw + 1rem, 3.75rem);
   --text-section: clamp(1.875rem, 2vw + 1.1rem, 2.75rem);
   --text-title: clamp(1.25rem, 0.6vw + 1rem, 1.5rem);
@@ -195,10 +196,10 @@
   transition: opacity 500ms ease;
 }
 .stop[data-lit='true'] {
-  color: var(--color-cyan);
+  color: var(--color-text);
 }
 .stop[data-lit='true']:last-child {
-  color: var(--color-amber);
+  color: var(--color-cyan);
 }
 .stop[data-lit='true'] > div {
   opacity: 1;

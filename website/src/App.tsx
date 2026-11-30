@@ -130,37 +130,42 @@ function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => 
 
 /* ---------- Hero ---------- */
 
-function Hero({ t }: { t: Copy }) {
+function Hero({ t, lang }: { t: Copy; lang: Lang }) {
   return (
-    <section aria-labelledby="hero-title" className="relative">
-      <div className="wrap flex flex-col items-center gap-6 pt-8 text-center lg:pt-[72px]">
-        <h1 id="hero-title" className="rise text-text">
-          <span className="block">{t.hero.titleLead}</span>
-          <span className="block">{t.hero.titleAccent}</span>
-        </h1>
-        <p style={{ '--i': 1 } as CSSProperties} className="rise lead lg:text-[21px]">
-          {t.hero.lead}
-        </p>
-        <div style={{ '--i': 2 } as CSSProperties} className="rise flex flex-col items-center gap-4 lg:flex-row">
-          <StoreButtons t={t} center />
-          <a href={LINKS.webApp} className="btn btn-quiet">
-            {t.web.open}
-          </a>
+    <section aria-labelledby="hero-title" className="relative overflow-x-clip">
+      {/* The signature: a staff of shape notes flowing edge to edge, passing behind the phone. */}
+      <ShapeStaff className="staff-in absolute inset-x-0 bottom-0 h-[190px] w-full lg:bottom-4 lg:h-[300px]" />
+      <div className="wrap relative grid items-start gap-12 pt-8 pb-10 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-16 lg:pt-14 lg:pb-16">
+        <div className="flex flex-col items-start gap-6 lg:pt-10">
+          <h1 id="hero-title" className="rise text-(length:--text-hero) text-text">
+            <span className="block">{t.hero.titleLead}</span>
+            <span className="block">{t.hero.titleAccent}</span>
+          </h1>
+          <p style={{ '--i': 1 } as CSSProperties} className="rise lead lg:text-[21px]">
+            {t.hero.lead}
+          </p>
+          <div style={{ '--i': 2 } as CSSProperties} className="rise flex flex-wrap items-center gap-3">
+            <StoreButtons t={t} />
+            <a href={LINKS.webApp} className="btn btn-quiet">
+              {t.web.open}
+            </a>
+          </div>
+          <p style={{ '--i': 3 } as CSSProperties} className="rise text-[14px] text-muted">
+            {t.hero.note}
+          </p>
         </div>
-        <p style={{ '--i': 3 } as CSSProperties} className="rise text-[14px] text-muted">
-          {t.hero.note}
-        </p>
+        <div style={{ '--i': 2 } as CSSProperties} className="rise mx-auto w-full max-w-[280px] lg:max-w-none">
+          <Phone src={`/img/phone-practice-${lang}.webp`} alt={t.practice.alt} eager />
+        </div>
       </div>
-      {/* The signature: a staff of shape notes flowing edge to edge under the headline. */}
-      <ShapeStaff className="staff-in h-[190px] w-full lg:h-[300px]" />
     </section>
   )
 }
 
 /* ---------- The path of a hymn ---------- */
 
-// Shape-note heads, one per stop: triangle, diamond, round, square.
-const HEADS = ['M2,22 L12,6 L22,22 Z', 'M12,5 L23,14 L12,23 L1,14 Z', 'M12,6 a10,8 0 1,0 0.01,0 Z', 'M3,6 H21 V22 H3 Z']
+// Shape-note heads, one per stop: triangle, diamond, square, round.
+const HEADS = ['M0,20 L12,1 L24,20 Z', 'M12,0 L24,11 L12,22 L0,11 Z', 'M0,2 H24 V20 H0 Z', 'M12,2 a12.5,9 0 1,0 0.01,0 Z']
 
 /** How many stops are lit: they light up one by one as the row scrolls into view, and stay lit. */
 function useLitStops(count: number) {
@@ -202,28 +207,29 @@ function HymnPath({ t }: { t: Copy }) {
   ]
   const { ref, lit } = useLitStops(t.path.steps.length)
   return (
-    <section aria-labelledby="path-title" className="wrap pt-20 lg:pt-28">
+    <section aria-labelledby="path-title" className="wrap pt-20 lg:pt-24">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-16">
-        <h2 id="path-title" className="max-w-[14em] text-text">
+        <h2 id="path-title" className="text-text lg:shrink-0 lg:text-[52px]">
           {t.features.title}
         </h2>
-        <p className="lead">{t.features.body}</p>
+        <p className="lead lg:max-w-[528px] lg:text-[21px]">{t.features.body}</p>
       </div>
-      <ol ref={ref} aria-label={t.path.label} className="mt-12 grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:mt-16 lg:grid-cols-4">
+      <ol ref={ref} aria-label={t.path.label} className="mt-10 grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:mt-14 lg:grid-cols-4">
         {t.path.steps.map((s, i) => (
-          <li key={s.who} data-lit={i < lit} className="stop flex flex-col gap-4">
-            <span aria-hidden="true" className="flex items-center gap-3">
-              <svg viewBox="0 0 24 40" width="21" height="35" fill="currentColor" className="shrink-0">
-                <rect x="20.5" y="0" width="1.8" height="16" />
-                <path d={HEADS[i]} transform="translate(0 14)" />
+          <li key={s.who} data-lit={i < lit} className="stop flex flex-col gap-5">
+            {/* One line runs through every stop; each note head sits on it, above its card. */}
+            <span aria-hidden="true" className="relative flex h-7 items-center justify-center">
+              <span className={`absolute top-1/2 h-px bg-line ${i === 0 ? 'left-0' : '-left-4'} ${i === t.path.steps.length - 1 ? 'right-0' : '-right-4'}`} />
+              <svg viewBox="0 0 24 22" width="24" height="22" fill="currentColor" className="relative">
+                <path d={HEADS[i]} />
               </svg>
-              <span className="h-px flex-1 bg-current opacity-40" />
             </span>
-            <div className="flex flex-1 flex-col gap-1.5 rounded-[18px] border border-line bg-surface p-5">
-              <p className="text-[14px] font-semibold text-muted">{s.who}</p>
-              <h3 className="text-text">{s.what}</h3>
+            <div className="flex flex-1 flex-col gap-3 rounded-[20px] bg-surface p-7">
+              <p className={`text-[14px] font-medium ${i === t.path.steps.length - 1 ? 'text-cyan' : 'text-muted'}`}>{s.who}</p>
+              <h3 className="text-[25px] leading-[30px] text-text">{s.what}</h3>
+              <p className="text-[16px] leading-[25px] text-muted">{s.body}</p>
               {links[i] && (
-                <a href={links[i].href} className="link mt-auto self-start pt-3 text-[15px] font-semibold text-text">
+                <a href={links[i].href} className="link self-start text-[15px] font-semibold text-text">
                   {links[i].label}
                 </a>
               )}
@@ -677,7 +683,7 @@ export default function App() {
 function Landing({ t, lang }: { t: Copy; lang: Lang }) {
   return (
     <>
-      <Hero t={t} />
+      <Hero t={t} lang={lang} />
       <HymnPath t={t} />
       <Switcher t={t} lang={lang} />
       <Hymnals t={t} />
