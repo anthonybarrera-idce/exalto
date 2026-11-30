@@ -67,7 +67,7 @@ export type Copy = {
     shots: Shot[]
   }
   path: { label: string; composersLink: string; steps: { who: string; what: string; body: string }[] }
-  switcher: { label: string; tabs: string[]; listsAlt: string }
+  switcher: { label: string; tabs: string[]; listsAlt: string; searchAlt: string; exploreAlt: string }
   c: {
     app: string
     iphone: string
@@ -263,6 +263,8 @@ export const COPY: Record<Lang, Copy> = {
       label: 'Funciones de la app',
       tabs: ['Leer', 'Escuchar', 'Ensayar', 'Buscar', 'Listas'],
       listsAlt: 'La Biblioteca de Exalto con las listas y los himnos que siguen.',
+      searchAlt: 'La búsqueda de Exalto con los himnos que contienen la palabra «gracia».',
+      exploreAlt: 'La pantalla Explorar de Exalto con los himnarios y los himnos para practicar.',
     },
     c: {
       app: 'La app',
@@ -460,6 +462,8 @@ export const COPY: Record<Lang, Copy> = {
       label: 'App features',
       tabs: ['Read', 'Listen', 'Practice', 'Search', 'Playlists'],
       listsAlt: 'The Exalto Library with playlists and the hymns up next.',
+      searchAlt: 'Exalto search showing the hymns that contain the word “gracia”.',
+      exploreAlt: 'The Exalto Discover screen with the hymnals and hymns to practice.',
     },
     c: {
       app: 'The app',

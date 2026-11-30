@@ -275,9 +275,9 @@ function AppSection({ t, lang }: { t: Copy; lang: Lang }) {
   const f = t.features.items
   const rows = [
     { title: f[0].title + '.', body: f[0].body, shot: 'lyrics', alt: t.hero.phonesAlt.lyrics },
-    { title: f[1].title + '.', body: f[1].body, shot: 'queue', alt: t.listen.alt },
+    { title: t.hymnals.title, body: t.hymnals.body, shot: 'explore', alt: t.switcher.exploreAlt },
     { title: t.practice.title, body: t.practice.body, shot: 'practice', alt: t.practice.alt },
-    { title: f[4].title + '.', body: f[4].body, shot: 'hymns', alt: t.hero.phonesAlt.list },
+    { title: f[4].title + '.', body: f[4].body, shot: 'search', alt: t.switcher.searchAlt },
     { title: f[5].title + '.', body: f[5].body, shot: 'playlists', alt: t.switcher.listsAlt },
   ]
   const [active, setActive] = useState(0)
