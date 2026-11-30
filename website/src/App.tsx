@@ -102,7 +102,7 @@ function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => 
       </nav>
       <div className="flex items-center justify-end gap-4 sm:gap-6">
         <span className="hidden sm:inline-flex">
-          <ULink href={LINKS.appStore}>{t.c.iphone}</ULink>
+          <ULink href="/#download">{t.c.iphone}</ULink>
         </span>
         <a href={LINKS.signIn} className="link text-[15px] font-medium whitespace-nowrap text-text decoration-transparent">
           {t.nav.signIn}

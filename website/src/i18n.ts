@@ -270,7 +270,7 @@ export const COPY: Record<Lang, Copy> = {
     },
     c: {
       app: 'La app',
-      iphone: 'Para iPhone',
+      iphone: 'Descargar la app',
       label: 'Un himnario para la Iglesia de Cristo.',
       aside: ['Para leer, escuchar y ensayar.', 'En español y en inglés.'],
       side: 'Himnos de siempre, cantos nuevos.',
@@ -471,7 +471,7 @@ export const COPY: Record<Lang, Copy> = {
     },
     c: {
       app: 'The app',
-      iphone: 'For iPhone',
+      iphone: 'Download the app',
       label: 'A hymnal for the Church of Christ.',
       aside: ['To read, listen and practice.', 'In Spanish and English.'],
       side: 'The hymns you know, and new ones.',
