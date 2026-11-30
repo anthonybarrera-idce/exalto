@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { COPY, LANG_STORAGE_KEY, LINKS, initialLang, type Copy, type Lang } from './i18n.ts'
 import { StudioPage } from './studio-page.tsx'
 import { ShapeNote, SectionHead, TwoLines, ULink, i, useReveal, type Head } from './ui.tsx'
-import { ContactPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, pageFromPath } from './pages.tsx'
+import { ComposersPage, ContactPage, HymnPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, hymnIdFromPath, pageFromPath } from './pages.tsx'
 
 function Icon({ name, size = 24, className = '' }: { name: string; size?: number; className?: string }) {
   return (
@@ -76,38 +76,81 @@ function LangToggle({ lang, setLang, t }: { lang: Lang; setLang: (l: Lang) => vo
 }
 
 function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => void }) {
+  const [open, setOpen] = useState(false)
+  const links = (
+    <>
+      <li>
+        <a href="/#features" className="link decoration-transparent">
+          {t.c.app}
+        </a>
+      </li>
+      <li>
+        <a href="/studio" className="link decoration-transparent">
+          Hymn Studio
+        </a>
+      </li>
+      <li>
+        <a href={LINKS.help} className="link decoration-transparent">
+          {t.nav.help}
+        </a>
+      </li>
+    </>
+  )
   return (
-    <header className="site-header wrap grid grid-cols-[auto_1fr] items-center gap-4 py-5 lg:grid-cols-[1fr_auto_1fr] lg:py-7">
+    <header className="site-header wrap relative grid grid-cols-[auto_1fr] items-center gap-4 py-5 lg:grid-cols-[1fr_auto_1fr] lg:py-7">
       <a href="/" aria-label="Exalto" className="justify-self-start rounded-md">
         <Logo />
       </a>
       <nav aria-label={t.nav.label} className="hidden lg:block">
-        <ul className="flex gap-8 text-[15px] font-medium whitespace-nowrap text-text">
-          <li>
-            <a href="/#features" className="link decoration-transparent">
-              {t.c.app}
-            </a>
-          </li>
-          <li>
-            <a href="/studio" className="link decoration-transparent">
-              Hymn Studio
-            </a>
-          </li>
-          <li>
-            <a href={LINKS.help} className="link decoration-transparent">
-              {t.nav.help}
-            </a>
-          </li>
-        </ul>
+        <ul className="flex gap-8 text-[15px] font-medium whitespace-nowrap text-text">{links}</ul>
       </nav>
       <div className="flex items-center justify-end gap-4 sm:gap-6">
-        <span className="hidden sm:inline-flex">
+        <span className="hidden lg:inline-flex">
           <ULink href="/#download">{t.c.iphone}</ULink>
         </span>
-        <a href={LINKS.signIn} className="link text-[15px] font-medium whitespace-nowrap text-text decoration-transparent">
+        <a href={LINKS.signIn} className="link hidden text-[15px] font-medium whitespace-nowrap text-text decoration-transparent sm:inline">
           {t.nav.signIn}
         </a>
         <LangToggle lang={lang} setLang={setLang} t={t} />
+        {/* Phones and tablets: the links live in a menu that opens under the header. */}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="site-menu"
+          onClick={() => setOpen((o) => !o)}
+          className="flex items-center gap-2.5 py-2 text-[15px] font-medium text-text lg:hidden"
+        >
+          {open ? t.c.closeMenu : t.c.menu}
+          <span aria-hidden="true" className="relative block h-[9px] w-[22px]">
+            <span className={`absolute inset-x-0 top-0 h-px bg-current transition-transform duration-300 ${open ? 'translate-y-[4px] rotate-45' : ''}`} />
+            <span className={`absolute inset-x-0 bottom-0 h-px bg-current transition-transform duration-300 ${open ? '-translate-y-[4px] -rotate-45' : ''}`} />
+          </span>
+        </button>
+      </div>
+      <div id="site-menu" className="fold col-span-full lg:hidden" data-open={open} inert={!open}>
+        <div>
+          {/* Any link closes the menu. */}
+          <nav aria-label={t.nav.label} onClick={() => setOpen(false)} className="border-t border-line pt-4 pb-2">
+            <ul className="flex flex-col text-[32px] leading-[44px] font-medium tracking-[-0.04em] text-text">
+              {links}
+              <li>
+                <a href={LINKS.composers} className="link decoration-transparent">
+                  {t.c.composers}
+                </a>
+              </li>
+              <li className="sm:hidden">
+                <a href={LINKS.signIn} className="link decoration-transparent">
+                  {t.nav.signIn}
+                </a>
+              </li>
+            </ul>
+            <div className="pt-6 pb-4">
+              <ULink href="/#download" down>
+                {t.c.iphone}
+              </ULink>
+            </div>
+          </nav>
+        </div>
       </div>
     </header>
   )
@@ -355,7 +398,7 @@ const STOP_HEADS = ['M0,20 L12,1 L24,20 Z', 'M12,0 L24,11 L12,22 L0,11 Z', 'M0,2
 
 function PathSection({ t }: { t: Copy }) {
   const links = [
-    { href: LINKS.support, label: t.path.composersLink },
+    { href: LINKS.composers, label: t.path.composersLink },
     { href: LINKS.studioHowItWorks, label: t.studio.how },
     null,
     { href: '/#download', label: t.nav.cta },
@@ -466,19 +509,52 @@ function Close({ t }: { t: Copy }) {
           <StoreButtons t={t} />
           <ULink href={LINKS.webApp}>{t.web.open}</ULink>
         </div>
+        {/* On a computer, scanning is the quickest way to get the app onto a phone. */}
+        <div className="fade hidden items-center gap-5 pt-12 lg:flex" style={i(4)}>
+          <span className="block bg-cream p-3">
+            <img src="/img/qr-download.svg" alt={t.c.qrAlt} width={112} height={112} className="block size-[112px]" />
+          </span>
+          <p className="label max-w-[10em] leading-[18px] text-text">{t.c.scan}</p>
+        </div>
       </div>
     </section>
   )
 }
 
+/** The light/dark choice: follows the device until the visitor picks one, then remembers it. */
+function useTheme() {
+  const system = () => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = document.documentElement.dataset.theme
+    return saved === 'light' || saved === 'dark' ? saved : system()
+  })
+  const toggle = () => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    setTheme(next)
+    try {
+      localStorage.setItem('exalto-theme', next)
+    } catch {
+      // Storage blocked: the choice lasts for this visit only.
+    }
+  }
+  return { theme, toggle }
+}
+
 function Footer({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => void }) {
   const other: Lang = lang === 'es' ? 'en' : 'es'
+  const { theme, toggle } = useTheme()
   return (
     <footer className="wrap flex flex-col gap-6 py-10">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
         <Logo small />
         <nav aria-label={t.footer.label}>
           <ul className="flex flex-wrap gap-x-7 gap-y-2 text-[13px] font-medium text-muted">
+            <li>
+              <a href={LINKS.composers} className="transition-colors hover:text-text">
+                {t.c.composers}
+              </a>
+            </li>
             <li>
               <a href={LINKS.privacy} className="transition-colors hover:text-text">
                 {t.footer.privacy}
@@ -502,6 +578,12 @@ function Footer({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) 
             <li>
               <button type="button" lang={other} onClick={() => setLang(other)} className="transition-colors hover:text-text">
                 {t.langSwitch.other}
+              </button>
+            </li>
+            <li>
+              <button type="button" onClick={toggle} className="flex items-center gap-2 transition-colors hover:text-text">
+                <span aria-hidden="true" className={`size-[9px] rounded-full border border-current ${theme === 'dark' ? '' : 'bg-current'}`} />
+                {theme === 'dark' ? t.c.themeLight : t.c.themeDark}
               </button>
             </li>
           </ul>
@@ -610,6 +692,8 @@ export default function App() {
         {page === 'support' && <SupportPage lang={lang} />}
         {page === 'contact' && <ContactPage lang={lang} />}
         {page === 'studio' && <StudioPage lang={lang} />}
+        {page === 'composers' && <ComposersPage lang={lang} />}
+        {page === 'hymn' && <HymnPage key={path} lang={lang} id={hymnIdFromPath(path) ?? ''} />}
         {page === null && <Landing t={t} lang={lang} />}
       </main>
       <Footer t={t} lang={lang} setLang={setLang} />

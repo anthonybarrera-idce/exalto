@@ -1,12 +1,13 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import type { Lang } from './i18n.ts'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { COPY, LINKS, type Lang } from './i18n.ts'
 import { Deco, SectionHead, TwoLines, ULink, i, useReveal } from './ui.tsx'
 
 export const CONTACT_EMAIL = 'contact@exalto.app'
 
-export type PageKey = 'privacy' | 'terms' | 'support' | 'contact' | 'studio'
+export type PageKey = 'privacy' | 'terms' | 'support' | 'contact' | 'studio' | 'composers' | 'hymn'
 
-export const PAGE_PATHS: Record<PageKey, string> = {
+export const PAGE_PATHS: Record<Exclude<PageKey, 'hymn'>, string> = {
+  composers: '/composers',
   privacy: '/privacy',
   terms: '/terms',
   support: '/support',
@@ -14,10 +15,17 @@ export const PAGE_PATHS: Record<PageKey, string> = {
   studio: '/studio',
 }
 
+/** A shared hymn lives at /himno/<id> (or /hymn/<id>). Returns the id, or null for any other path. */
+export function hymnIdFromPath(path: string): string | null {
+  const m = /^\/(?:himno|hymn)\/([A-Za-z0-9_-]{1,80})\/?$/.exec(path)
+  return m ? m[1] : null
+}
+
 export function pageFromPath(path: string): PageKey | null {
+  if (hymnIdFromPath(path)) return 'hymn'
   const clean = path.replace(/\/+$/, '') || '/'
-  const hit = (Object.keys(PAGE_PATHS) as PageKey[]).find((k) => PAGE_PATHS[k] === clean)
-  return hit ?? null
+  const keys = Object.keys(PAGE_PATHS) as Exclude<PageKey, 'hymn'>[]
+  return keys.find((k) => PAGE_PATHS[k] === clean) ?? null
 }
 
 // Shown on the legal pages. Update it whenever the text changes.
@@ -405,8 +413,8 @@ const CONTACT: Record<
 }
 
 export const PAGE_TITLES: Record<Lang, Record<PageKey, string>> = {
-  es: { privacy: PRIVACY.es.title, terms: TERMS.es.title, support: SUPPORT.es.title, contact: CONTACT.es.title, studio: 'Hymn Studio' },
-  en: { privacy: PRIVACY.en.title, terms: TERMS.en.title, support: SUPPORT.en.title, contact: CONTACT.en.title, studio: 'Hymn Studio' },
+  es: { privacy: PRIVACY.es.title, terms: TERMS.es.title, support: SUPPORT.es.title, contact: CONTACT.es.title, studio: 'Hymn Studio', composers: 'Compositores', hymn: 'Himno' },
+  en: { privacy: PRIVACY.en.title, terms: TERMS.en.title, support: SUPPORT.en.title, contact: CONTACT.en.title, studio: 'Hymn Studio', composers: 'Composers', hymn: 'Hymn' },
 }
 
 /* ---------- Page copy for the headings and labels ---------- */
@@ -711,5 +719,297 @@ export function ContactPage({ lang }: { lang: Lang }) {
         {c.direct} <Mail />.
       </p>
     </PageShell>
+  )
+}
+
+/* ---------- Composers ---------- */
+
+const COMPOSERS: Record<
+  Lang,
+  { left: string; right: string; lines: [string, string]; stepsLabel: string; steps: { title: string; body: string }[]; getLabel: string; band: [string, string] }
+> = {
+  es: {
+    left: 'Compositores',
+    right: 'Para quienes escriben himnos.',
+    lines: ['Comparte tus himnos', 'con la iglesia.'],
+    stepsLabel: 'Cómo empezar',
+    steps: [
+      { title: 'Crea tu cuenta.', body: 'Descarga Exalto y crea una cuenta gratis.' },
+      { title: 'Pide acceso de compositor.', body: 'En Cuenta y ajustes, elige «Hazte compositor» y cuéntanos sobre tus himnos.' },
+      { title: 'Espera la aprobación.', body: 'Un administrador de la iglesia revisa tu solicitud. Se aprueba una sola vez.' },
+      { title: 'Publica tus himnos.', body: 'Crea tus himnarios y escribe la letra en la app, o sube la partitura y las voces con Hymn Studio.' },
+    ],
+    getLabel: 'Lo que obtienes',
+    band: ['¿Listo para empezar?', 'Descarga la app.'],
+  },
+  en: {
+    left: 'Composers',
+    right: 'For people who write hymns.',
+    lines: ['Share your hymns', 'with the church.'],
+    stepsLabel: 'How to start',
+    steps: [
+      { title: 'Create your account.', body: 'Download Exalto and create a free account.' },
+      { title: 'Request composer access.', body: 'In Account and settings, choose “Become a composer” and tell us about your hymns.' },
+      { title: 'Wait for approval.', body: 'A church admin reviews your request. It is approved once.' },
+      { title: 'Publish your hymns.', body: 'Create your hymnals and write the lyrics in the app, or upload the score and voice parts with Hymn Studio.' },
+    ],
+    getLabel: 'What you get',
+    band: ['Ready to start?', 'Get the app.'],
+  },
+}
+
+export function ComposersPage({ lang }: { lang: Lang }) {
+  const c = COMPOSERS[lang]
+  const t = COPY[lang]
+  return (
+    <PageShell
+      left={c.left}
+      right={c.right}
+      lines={c.lines}
+      intro={t.composers.body}
+      aside={
+        <div aria-hidden="true" className="relative hidden h-[280px] lg:block">
+          <Deco head="diamond" className="top-[8%] left-[40%] w-[96px] text-tint-cyan" />
+          <Deco head="oval" className="top-[40%] left-[6%] w-[72px] text-tint-amber" />
+        </div>
+      }
+    >
+      <p className="label pb-5 text-text">{c.stepsLabel}</p>
+      <ol className="border-b border-line">
+        {c.steps.map((s, n) => (
+          <li key={s.title} className="flex gap-5 border-t border-line py-6">
+            <span aria-hidden="true" className="w-5 shrink-0 pt-2 text-[11px] font-medium text-muted tabular-nums">
+              0{n + 1}
+            </span>
+            <div className="flex flex-col gap-2">
+              <h2 className="text-[21px] leading-[28px] font-medium tracking-[-0.02em] text-text">{s.title}</h2>
+              <p className="max-w-[460px] text-[14px] leading-[22px] text-muted">{s.body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="label pt-14 pb-5 text-text">{c.getLabel}</p>
+      <ul className="border-b border-line">
+        {t.composers.bullets.map((b) => (
+          <li key={b} className="border-t border-line py-4 text-[16px] leading-[24px] font-medium text-text">
+            {b}
+          </li>
+        ))}
+      </ul>
+      <div className="relative mt-14 flex flex-col items-start overflow-hidden bg-surface p-8 lg:p-12">
+        <Deco head="triangle" className="top-[6%] right-[5%] w-[24%] text-tint-amber" />
+        <h2 className="relative text-[clamp(1.75rem,2vw+1rem,2.75rem)] text-text">
+          <span className="block">{c.band[0]}</span>
+          <span className="serif-line block">{c.band[1]}</span>
+        </h2>
+        <div className="relative flex flex-wrap gap-x-9 gap-y-5 pt-7">
+          <ULink href="/#download" down>
+            {t.nav.cta}
+          </ULink>
+          <ULink href={PAGE_PATHS.studio}>Hymn Studio</ULink>
+        </div>
+      </div>
+    </PageShell>
+  )
+}
+
+/* ---------- A shared hymn ---------- */
+
+type LyricSection = { type: string; number?: number; lines: string[] }
+type SharedHymn = { title: string; author: string; number: string; hymnalId: string; lyrics: LyricSection[] }
+
+// Firestore's REST API wraps every value in its type ({ stringValue: … }). This unwraps one.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function plain(v: any): any {
+  if (!v || typeof v !== 'object') return undefined
+  if ('stringValue' in v) return v.stringValue
+  if ('integerValue' in v) return Number(v.integerValue)
+  if ('doubleValue' in v) return v.doubleValue
+  if ('booleanValue' in v) return v.booleanValue
+  if ('arrayValue' in v) return (v.arrayValue.values ?? []).map(plain)
+  if ('mapValue' in v) return Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, plain(x)]))
+  return undefined
+}
+
+const FIRESTORE = 'https://firestore.googleapis.com/v1/projects/exalto-fe127/databases/(default)/documents'
+
+/** Reads a published hymn (anyone may read those; drafts are refused by the security rules). */
+async function loadHymn(id: string): Promise<SharedHymn | null> {
+  const res = await fetch(`${FIRESTORE}/hymns/${encodeURIComponent(id)}`)
+  if (res.status === 404 || res.status === 403) return null
+  if (!res.ok) throw new Error(String(res.status))
+  const f = (await res.json()).fields ?? {}
+  if (plain(f.status) !== 'published') return null
+  const lyrics = (plain(f.lyrics) ?? []) as LyricSection[]
+  const label = plain(f.label)
+  const number = plain(f.number) ?? plain(f.hymnNumber)
+  return {
+    title: plain(f.title) ?? '',
+    author: plain(f.author) ?? plain(f.artist) ?? '',
+    number: label ? String(label) : number != null ? String(number) : '',
+    hymnalId: plain(f.hymnalId) ?? '',
+    lyrics: lyrics.filter((s) => Array.isArray(s?.lines)),
+  }
+}
+
+const HYMN: Record<
+  Lang,
+  {
+    left: string
+    loading: string
+    missing: [string, string]
+    missingBody: string
+    failed: string
+    hymn: string
+    verse: string
+    chorus: string
+    bridge: string
+    share: string
+    copied: string
+    open: string
+    listen: string
+  }
+> = {
+  es: {
+    left: 'Himno',
+    loading: 'Cargando el himno…',
+    missing: ['No encontramos', 'este himno.'],
+    missingBody: 'Puede que el enlace esté incompleto o que el himno ya no esté publicado.',
+    failed: 'No pudimos cargar el himno. Revisa tu conexión e inténtalo de nuevo.',
+    hymn: 'Himno',
+    verse: 'Estrofa',
+    chorus: 'Coro',
+    bridge: 'Puente',
+    share: 'Compartir',
+    copied: 'Enlace copiado',
+    open: 'Abrir en el navegador',
+    listen: 'Para escucharlo y ensayar tu voz, ábrelo en Exalto.',
+  },
+  en: {
+    left: 'Hymn',
+    loading: 'Loading the hymn…',
+    missing: ['We couldn’t find', 'this hymn.'],
+    missingBody: 'The link may be incomplete, or the hymn may no longer be published.',
+    failed: 'We couldn’t load the hymn. Check your connection and try again.',
+    hymn: 'Hymn',
+    verse: 'Verse',
+    chorus: 'Chorus',
+    bridge: 'Bridge',
+    share: 'Share',
+    copied: 'Link copied',
+    open: 'Open the web app',
+    listen: 'To hear it and practice your part, open it in Exalto.',
+  },
+}
+
+export function HymnPage({ lang, id }: { lang: Lang; id: string }) {
+  const c = HYMN[lang]
+  const t = COPY[lang]
+  const [state, setState] = useState<{ hymn: SharedHymn | null; status: 'loading' | 'ready' | 'missing' | 'failed' }>({ hymn: null, status: 'loading' })
+  const [copied, setCopied] = useState(false)
+  const root = useReveal<HTMLDivElement>()
+
+  useEffect(() => {
+    let live = true
+    loadHymn(id)
+      .then((hymn) => live && setState({ hymn, status: hymn ? 'ready' : 'missing' }))
+      .catch(() => live && setState({ hymn: null, status: 'failed' }))
+    return () => {
+      live = false
+    }
+  }, [id])
+
+  const hymn = state.hymn
+  useEffect(() => {
+    if (hymn?.title) document.title = `${hymn.title} · Exalto`
+  }, [hymn, lang])
+
+  const share = async () => {
+    const data = { title: hymn?.title ?? 'Exalto', url: window.location.href }
+    try {
+      if (navigator.share) await navigator.share(data)
+      else {
+        await navigator.clipboard.writeText(data.url)
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 2500)
+      }
+    } catch {
+      // The visitor closed the share sheet, or copying isn't allowed: nothing to do.
+    }
+  }
+
+  const heading = (s: LyricSection) => (s.type === 'chorus' ? c.chorus : s.type === 'bridge' ? c.bridge : `${c.verse}${s.number != null ? ` ${s.number}` : ''}`)
+
+  return (
+    <div ref={root} className="wrap pt-4 pb-24 lg:pt-6 lg:pb-32">
+      {/* The page is announced once the hymn (or the reason there isn't one) is known. */}
+      <section aria-labelledby="page-title" aria-busy={state.status === 'loading'} data-reveal data-in="true">
+        <SectionHead left={c.left} right={hymn?.number ? `${c.hymn} ${hymn.number}` : 'Exalto'} />
+        {state.status === 'loading' && (
+          <p id="page-title" role="status" className="pt-24 pb-40 text-[21px] font-medium tracking-[-0.02em] text-muted">
+            {c.loading}
+          </p>
+        )}
+        {(state.status === 'missing' || state.status === 'failed') && (
+          <div className="flex flex-col items-start pt-12 pb-20 lg:pt-20">
+            <h1 id="page-title" className="text-(length:--text-display-s) text-text">
+              <span className="block">{c.missing[0]}</span>
+              <span className="serif-line block">{c.missing[1]}</span>
+            </h1>
+            <p className="lead pt-6" role={state.status === 'failed' ? 'alert' : undefined}>
+              {state.status === 'failed' ? c.failed : c.missingBody}
+            </p>
+            <div className="flex flex-wrap gap-x-9 gap-y-5 pt-10">
+              <ULink href={LINKS.webApp}>{c.open}</ULink>
+              <ULink href="/#download" down>
+                {t.nav.cta}
+              </ULink>
+            </div>
+          </div>
+        )}
+        {state.status === 'ready' && hymn && (
+          <div className="grid gap-12 pt-12 lg:grid-cols-12 lg:gap-8 lg:pt-20">
+            <div className="lg:col-span-5">
+              <div className="flex flex-col items-start lg:sticky lg:top-8">
+                <h1 id="page-title" className="serif-line text-[clamp(2.75rem,4.4vw+1rem,5.5rem)] leading-[1] text-text">
+                  {hymn.title}
+                </h1>
+                {hymn.author && <p className="pt-5 text-[16px] font-medium text-muted">{hymn.author}</p>}
+                <p className="lead pt-8">{c.listen}</p>
+                <div className="flex flex-wrap gap-x-9 gap-y-5 pt-8">
+                  <ULink href={LINKS.webApp}>{c.open}</ULink>
+                  <ULink href="/#download" down>
+                    {t.nav.cta}
+                  </ULink>
+                </div>
+                <button type="button" onClick={share} className="ulink mt-6 text-text">
+                  {copied ? c.copied : c.share}
+                  <span aria-hidden="true" className="arrow">
+                    ↗
+                  </span>
+                </button>
+                <span role="status" className="sr-only">
+                  {copied ? c.copied : ''}
+                </span>
+              </div>
+            </div>
+            <div className="border-b border-line lg:col-span-6 lg:col-start-7">
+              {hymn.lyrics.map((s, n) => (
+                <section key={n} className="border-t border-line py-7">
+                  <h2 className="label pb-3 text-muted">{heading(s)}</h2>
+                  <p className={`text-[19px] leading-[31px] text-text ${s.type === 'chorus' ? 'font-medium' : ''}`}>
+                    {s.lines.map((line, k) => (
+                      <span key={k} className="block">
+                        {line}
+                      </span>
+                    ))}
+                  </p>
+                </section>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
   )
 }

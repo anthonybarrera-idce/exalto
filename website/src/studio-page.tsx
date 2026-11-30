@@ -300,10 +300,8 @@ export function StudioPage({ lang }: { lang: Lang }) {
           <Deco head="diamond" className="top-[44%] left-[78%] w-[8.3cqw] text-tint-cyan" />
           <div className="stage-win">
             {/* A light window on the light theme and a dark one on the dark theme, so the wordmark reads on both. */}
-            <picture>
-              <source srcSet="/img/studio-home.webp" media="(prefers-color-scheme: dark)" />
-              <img src="/img/studio-import.webp" alt="" width={1276} height={787} fetchPriority="high" />
-            </picture>
+            <img src="/img/studio-import.webp" alt="" width={1276} height={787} fetchPriority="high" className="only-light" />
+            <img src="/img/studio-home.webp" alt="" width={1276} height={787} className="only-dark" />
           </div>
           <div className="word">
             {LETTERS.map((ch, n) => (

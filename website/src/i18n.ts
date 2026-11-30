@@ -12,6 +12,7 @@ export const LINKS = {
   studioDownload: '/#studio', // TODO: Hymn Studio download URL (Mac and Windows)
   studioHowItWorks: '/studio',
   help: '/support',
+  composers: '/composers',
   privacy: '/privacy',
   terms: '/terms',
   support: '/support',
@@ -89,6 +90,13 @@ export type Copy = {
     s2Caption: string
     closeLabel: string
     close: [string, string]
+    menu: string
+    closeMenu: string
+    composers: string
+    scan: string
+    qrAlt: string
+    themeDark: string
+    themeLight: string
   }
   cta: { title: string; body: string; phoneAlt: string }
   footer: { privacy: string; terms: string; support: string; contact: string; label: string; colophon: string }
@@ -291,6 +299,13 @@ export const COPY: Record<Lang, Copy> = {
       s2Caption: 'De diapositivas a partitura.',
       closeLabel: 'Descárgala gratis.',
       close: ['Canta con tu iglesia.', 'Donde estés.'],
+      menu: 'Menú',
+      closeMenu: 'Cerrar',
+      composers: 'Compositores',
+      scan: 'Escanea para descargar.',
+      qrAlt: 'Código QR que abre exalto.app para descargar la app.',
+      themeDark: 'Modo oscuro',
+      themeLight: 'Modo claro',
     },
     cta: {
       title: 'Canta con tu iglesia, donde estés.',
@@ -492,6 +507,13 @@ export const COPY: Record<Lang, Copy> = {
       s2Caption: 'From slides to a score.',
       closeLabel: 'Free to download.',
       close: ['Sing with your church.', 'Wherever you are.'],
+      menu: 'Menu',
+      closeMenu: 'Close',
+      composers: 'Composers',
+      scan: 'Scan to download.',
+      qrAlt: 'QR code that opens exalto.app to download the app.',
+      themeDark: 'Dark mode',
+      themeLight: 'Light mode',
     },
     cta: {
       title: 'Sing with your church, wherever you are.',

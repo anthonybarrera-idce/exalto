@@ -53,8 +53,13 @@
   --shadow-screen: 0 30px 60px -24px color-mix(in oklab, var(--color-ink) 45%, transparent);
 }
 
+/* The dark theme applies when the device is dark, unless the visitor picked light with the switch
+ * in the footer; picking dark applies it on any device (data-theme is set on <html>). */
+:root {
+  color-scheme: light;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --color-bg: var(--color-dark-bg);
     --color-text: var(--color-dark-text);
     --color-muted: var(--color-dark-muted);
@@ -68,7 +73,36 @@
     --color-tint-cyan: var(--color-dark-tint-cyan);
     --color-tint-ink: var(--color-dark-tint-ink);
     --color-over-phone: var(--color-dark-pill);
+    color-scheme: dark;
   }
+  :root:not([data-theme='light']) .only-light {
+    display: none;
+  }
+}
+@media not (prefers-color-scheme: dark) {
+  :root:not([data-theme='dark']) .only-dark {
+    display: none;
+  }
+}
+:root[data-theme='dark'] {
+  --color-bg: var(--color-dark-bg);
+  --color-text: var(--color-dark-text);
+  --color-muted: var(--color-dark-muted);
+  --color-line: var(--color-dark-line);
+  --color-pill: var(--color-dark-pill);
+  --color-surface: var(--color-dark-surface);
+  --color-surface2: var(--color-dark-surface2);
+  --color-cyan: var(--color-sky);
+  --color-amber: var(--color-dark-amber);
+  --color-tint-amber: var(--color-dark-tint-amber);
+  --color-tint-cyan: var(--color-dark-tint-cyan);
+  --color-tint-ink: var(--color-dark-tint-ink);
+  --color-over-phone: var(--color-dark-pill);
+  color-scheme: dark;
+}
+:root[data-theme='dark'] .only-light,
+:root[data-theme='light'] .only-dark {
+  display: none;
 }
 
 @layer base {
