@@ -299,46 +299,71 @@ function Switcher({ t, lang }: { t: Copy; lang: Lang }) {
     tabRefs.current[next]?.focus()
   }
   const tab = tabs[active]
+  // Where each phone stands on the stage: the open one in front, the next one waiting behind it on
+  // the right, the rest out of sight. Offsets wrap, so the last screen is followed by the first.
+  const place = (i: number): CSSProperties => {
+    const n = tabs.length
+    let off = (((i - active) % n) + n) % n
+    if (off > n / 2) off -= n
+    if (off === 0) return { transform: 'none', opacity: 1, zIndex: 3 }
+    if (off === 1) return { transform: 'translate(82%, 6.5%) scale(0.843)', opacity: 0.45, zIndex: 2 }
+    if (off === -1) return { transform: 'translate(-45%, 6.5%) scale(0.843)', opacity: 0, zIndex: 1 }
+    return { transform: `translate(${off > 0 ? 150 : -90}%, 6.5%) scale(0.8)`, opacity: 0, zIndex: 0 }
+  }
   return (
-    <section id="features" aria-label={t.switcher.label} className="wrap pt-24 lg:pt-36">
-      <div role="tablist" aria-label={t.switcher.label} onKeyDown={onKey} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
-        {t.switcher.tabs.map((label, i) => (
-          <button
-            key={label}
-            ref={(el) => {
-              tabRefs.current[i] = el
-            }}
-            type="button"
-            role="tab"
-            id={`feature-tab-${i}`}
-            aria-selected={i === active}
-            aria-controls="feature-panel"
-            tabIndex={i === active ? 0 : -1}
-            onClick={() => setActive(i)}
-            className={`rounded-full px-5 py-2.5 text-[15px] font-semibold whitespace-nowrap transition-colors active:scale-[0.97] ${
-              i === active ? 'bg-amber text-ink' : 'bg-surface2 text-text hover:bg-pill'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div
-        id="feature-panel"
-        role="tabpanel"
-        aria-labelledby={`feature-tab-${active}`}
-        className="mt-10 grid items-start gap-10 lg:mt-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,290px)] lg:gap-24"
-      >
-        <div className="flex flex-col gap-5 lg:pt-10">
-          <h2 className="max-w-[15em] text-text">{tab.title}</h2>
+    <section
+      id="features"
+      aria-label={t.switcher.label}
+      className="wrap grid items-center gap-12 pt-24 lg:grid-cols-[minmax(0,528px)_minmax(0,1fr)] lg:gap-16 lg:pt-36"
+    >
+      <div className="flex min-w-0 flex-col items-start gap-7">
+        <div
+          role="tablist"
+          aria-label={t.switcher.label}
+          onKeyDown={onKey}
+          className="flex max-w-full gap-1 overflow-x-auto rounded-full bg-surface p-[5px]"
+        >
+          {t.switcher.tabs.map((label, i) => (
+            <button
+              key={label}
+              ref={(el) => {
+                tabRefs.current[i] = el
+              }}
+              type="button"
+              role="tab"
+              id={`feature-tab-${i}`}
+              aria-selected={i === active}
+              aria-controls="feature-panel"
+              tabIndex={i === active ? 0 : -1}
+              onClick={() => setActive(i)}
+              className={`rounded-full px-[18px] py-2.5 text-[15px] whitespace-nowrap transition-colors active:scale-[0.97] ${
+                i === active ? 'bg-amber font-bold text-ink' : 'font-medium text-text hover:bg-surface2'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div id="feature-panel" role="tabpanel" aria-labelledby={`feature-tab-${active}`} className="flex w-full flex-col gap-7 lg:min-h-[500px]">
+          <h2 className="text-text lg:text-[52px]">{tab.title}</h2>
           <p className="lead">{tab.body}</p>
           {tab.facts.length > 0 && <Facts items={tab.facts} />}
         </div>
-        <div className="swap mx-auto w-full max-w-[300px] lg:max-w-none">
-          {tabs.map((s, i) => (
-            <Phone key={s.shot} src={`/img/phone-${s.shot}-${lang}.webp`} alt={s.alt} on={i === active} eager={i === 0} />
-          ))}
-        </div>
+      </div>
+      <div className="relative aspect-[100/145] w-full overflow-hidden lg:aspect-[100/127]">
+        {tabs.map((s, i) => {
+          const next = i === (active + 1) % tabs.length
+          return (
+            <div
+              key={s.shot}
+              className={`carousel-phone absolute top-[2%] left-[5%] w-[64%] lg:left-[8%] lg:w-[56%] ${next ? 'cursor-pointer' : ''}`}
+              style={place(i)}
+              onClick={next ? () => setActive(i) : undefined}
+            >
+              <Phone src={`/img/phone-${s.shot}-${lang}.webp`} alt={s.alt} on={i === active} eager={i === 0} />
+            </div>
+          )
+        })}
       </div>
     </section>
   )

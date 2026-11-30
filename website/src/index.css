@@ -184,6 +184,14 @@
   opacity: 1;
 }
 
+/* The feature carousel: phones slide between the front, the wings and off stage. */
+.carousel-phone {
+  transform-origin: 50% 50%;
+  transition:
+    transform 520ms var(--ease-out),
+    opacity 520ms var(--ease-out);
+}
+
 /* The path of a hymn: each stop lights up as it scrolls into view. */
 .stop {
   color: var(--color-muted);
@@ -245,6 +253,7 @@
     scroll-behavior: auto;
   }
   .swap > *,
+  .carousel-phone,
   .stop,
   .stop > div,
   .btn {
