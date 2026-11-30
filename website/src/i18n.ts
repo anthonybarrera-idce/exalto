@@ -37,6 +37,8 @@ export type Copy = {
     titleLead: string
     titleAccent: string
     body: string
+    lead: string
+    note: string
     notes: string[]
     phonesAlt: { list: string; lyrics: string }
   }
@@ -64,8 +66,10 @@ export type Copy = {
     shotsTitle: string
     shots: Shot[]
   }
-  cta: { title: string; body: string }
-  footer: { privacy: string; terms: string; support: string; contact: string; label: string }
+  path: { label: string; composersLink: string; steps: { who: string; what: string }[] }
+  switcher: { label: string; tabs: string[]; listsAlt: string }
+  cta: { title: string; body: string; phoneAlt: string }
+  footer: { privacy: string; terms: string; support: string; contact: string; label: string; colophon: string }
 }
 
 const features = (t: [string, string][]): Feature[] =>
@@ -105,6 +109,8 @@ export const COPY: Record<Lang, Copy> = {
       titleLead: 'Descubre himnos nuevos ',
       titleAccent: 'para cantar juntos.',
       body: 'Exalto reúne los himnos de siempre y cantos nuevos de compositores de la iglesia, revisados antes de publicarse. Lee la letra, escúchalos y aprende tu voz. En español y en inglés.',
+      lead: 'Los himnos de siempre y cantos nuevos, para leer, escuchar y ensayar.',
+      note: 'Gratis, sin necesidad de cuenta, en iPhone y Android.',
       notes: ['Gratis', 'Sin necesidad de cuenta', 'iPhone y Android'],
       phonesAlt: {
         list: 'Exalto mostrando la lista de himnos y el selector de himnarios.',
@@ -223,9 +229,25 @@ export const COPY: Record<Lang, Copy> = {
         },
       ],
     },
+    path: {
+      label: 'Cómo llega un himno a Exalto',
+      composersLink: 'Para compositores',
+      steps: [
+        { who: 'Compositor', what: 'Escribe el himno' },
+        { who: 'Hymn Studio', what: 'De diapositivas a partitura' },
+        { who: 'Revisión', what: 'La iglesia lo revisa' },
+        { who: 'Exalto', what: 'Todos lo cantan' },
+      ],
+    },
+    switcher: {
+      label: 'Funciones de la app',
+      tabs: ['Leer', 'Escuchar', 'Ensayar', 'Buscar', 'Listas'],
+      listsAlt: 'La Biblioteca de Exalto con las listas y los himnos que siguen.',
+    },
     cta: {
       title: 'Canta con tu iglesia, donde estés.',
       body: 'Gratis en iPhone y Android. Empieza a cantar como invitado, o crea una cuenta para guardar tus listas y favoritos.',
+      phoneAlt: 'Exalto mostrando la lista de himnos.',
     },
     footer: {
       privacy: 'Privacidad',
@@ -233,6 +255,7 @@ export const COPY: Record<Lang, Copy> = {
       support: 'Soporte',
       contact: 'Contacto',
       label: 'Pie de página',
+      colophon: 'Exalto es un himnario digital para leer, escuchar y ensayar los himnos que canta tu iglesia, en español y en inglés. © 2026 Exalto.',
     },
   },
   en: {
@@ -264,6 +287,8 @@ export const COPY: Record<Lang, Copy> = {
       titleLead: 'Discover new hymns ',
       titleAccent: 'to sing together.',
       body: 'Exalto brings together the hymns you know and new songs from composers in the church, reviewed before they’re published. Read the lyrics, listen and learn your part. In Spanish and English.',
+      lead: 'The hymns you know and new songs, to read, hear and practice.',
+      note: 'Free, no account needed, on iPhone and Android.',
       notes: ['Free', 'Works without an account', 'iPhone and Android'],
       phonesAlt: {
         list: 'Exalto showing the hymn list and the hymnal picker.',
@@ -379,9 +404,25 @@ export const COPY: Record<Lang, Copy> = {
         },
       ],
     },
+    path: {
+      label: 'How a hymn reaches Exalto',
+      composersLink: 'For composers',
+      steps: [
+        { who: 'Composer', what: 'Writes the hymn' },
+        { who: 'Hymn Studio', what: 'From slides to a score' },
+        { who: 'Review', what: 'The church reviews it' },
+        { who: 'Exalto', what: 'Everyone sings it' },
+      ],
+    },
+    switcher: {
+      label: 'App features',
+      tabs: ['Read', 'Listen', 'Practice', 'Search', 'Playlists'],
+      listsAlt: 'The Exalto Library with playlists and the hymns up next.',
+    },
     cta: {
       title: 'Sing with your church, wherever you are.',
       body: 'Free on iPhone and Android. Start singing as a guest, or create an account to keep your playlists and favorites.',
+      phoneAlt: 'Exalto showing the hymn list.',
     },
     footer: {
       privacy: 'Privacy',
@@ -389,6 +430,7 @@ export const COPY: Record<Lang, Copy> = {
       support: 'Support',
       contact: 'Contact',
       label: 'Footer',
+      colophon: 'Exalto is a digital hymnal for reading, hearing and practicing the hymns your church sings, in Spanish and English. © 2026 Exalto.',
     },
   },
 }

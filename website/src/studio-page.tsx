@@ -1,10 +1,11 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import type { Lang } from './i18n.ts'
 import { LINKS } from './i18n.ts'
-import { FlowingStaff, LooseNotes } from './music.tsx'
+import { FlowingStaff } from './music.tsx'
 
 type Step = { img: string; eyebrow: string; title: string; body: string; bullets: string[]; alt: string }
 type Card = { icon: string; title: string; body: string }
+
 
 type StudioCopy = {
   title: string
@@ -12,6 +13,7 @@ type StudioCopy = {
   lead: string
   accent: string
   body: string
+  heroLead: string
   download: string
   access: string
   platforms: string
@@ -35,9 +37,10 @@ export const STUDIO_COPY: Record<Lang, StudioCopy> = {
     lead: 'De las diapositivas del culto ',
     accent: 'a un himno listo para cantar.',
     body: 'Exalto Hymn Studio es la app de escritorio del equipo de música. Lee las diapositivas o el PDF de un himno y crea la partitura para piano, la letra y el audio de práctica para cada voz. Tú revisas cada paso y, cuando está listo, lo envías a Exalto para que toda la iglesia lo cante.',
+    heroLead: 'La app de escritorio del equipo de música lee el himno y crea la partitura, la letra y el audio de cada voz.',
     download: 'Descargar Hymn Studio',
     access: 'Pedir acceso de editor',
-    platforms: 'Para Mac y Windows · en español y en inglés',
+    platforms: 'Para Mac y Windows, en español y en inglés.',
     heroAlt: 'La pantalla de inicio de Hymn Studio, con los himnos recientes y el estado del convertidor.',
     stepsTitle: 'Cómo funciona',
     steps: [
@@ -138,9 +141,10 @@ export const STUDIO_COPY: Record<Lang, StudioCopy> = {
     lead: 'From the slides on Sunday ',
     accent: 'to a hymn ready to sing.',
     body: 'Exalto Hymn Studio is the music team’s desktop app. It reads a hymn’s slides or PDF and builds the piano score, the lyrics and practice audio for each voice. You check every step and, when it’s ready, send it to Exalto for the whole church to sing.',
+    heroLead: 'The music team’s desktop app reads the hymn and builds the score, the lyrics and audio for each voice.',
     download: 'Download Hymn Studio',
     access: 'Request editor access',
-    platforms: 'For Mac and Windows · in Spanish and English',
+    platforms: 'For Mac and Windows, in Spanish and English.',
     heroAlt: 'The Hymn Studio home screen, with recent hymns and the converter status.',
     stepsTitle: 'How it works',
     steps: [
@@ -233,21 +237,8 @@ export const STUDIO_COPY: Record<Lang, StudioCopy> = {
   },
 }
 
-// The icon files are drawn in amber; on this page they're shown in neutral grey.
-const Icon = ({ name, size = 24 }: { name: string; size?: number }) => (
-  <img
-    src={`/icons/${name}.svg`}
-    alt=""
-    aria-hidden="true"
-    width={size}
-    height={size}
-    className="grayscale brightness-[1.9]"
-    style={{ width: size, height: size }}
-  />
-)
-
-/** A desktop window screenshot, cropped to the window: round it and give it a shadow. */
-function Shot({ src, alt, eager }: { src: string; alt: string; eager?: boolean }) {
+/** A desktop window screenshot, cropped to the window. */
+function Shot({ src, alt, eager, on }: { src: string; alt: string; eager?: boolean; on?: boolean }) {
   return (
     <img
       src={src}
@@ -256,186 +247,143 @@ function Shot({ src, alt, eager }: { src: string; alt: string; eager?: boolean }
       height={787}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
-      className="h-auto w-full rounded-[10px] shadow-[0_30px_60px_-24px_black] ring-1 ring-white/15"
+      data-on={on}
+      aria-hidden={on === false ? true : undefined}
+      className="screen h-auto w-full rounded-[10px]"
     />
   )
 }
 
 export function StudioPage({ lang }: { lang: Lang }) {
   const c = STUDIO_COPY[lang]
+  const [active, setActive] = useState(0)
   return (
-    <div className="overflow-x-clip">
-      {/* Hero */}
-      <section aria-labelledby="page-title" className="relative">
-        <LooseNotes
-          notes={[
-            { glyph: 'clef', left: '3%', top: '8%', size: 46, rotate: -8, drift: 70, tone: 'grey', opacity: 0.12 },
-            { glyph: 'beamed', left: '88%', top: '6%', size: 56, rotate: 10, drift: 90, tone: 'grey', opacity: 0.14 },
-          ]}
-        />
-        <div className="relative mx-auto flex max-w-[1100px] flex-col items-center gap-6 px-5 pt-10 text-center lg:pt-16">
-          <p className="rise text-[13px] font-bold tracking-[1.56px] text-muted">{c.eyebrow}</p>
-          <h1
-            id="page-title"
-            style={{ '--i': 1 } as CSSProperties}
-            className="rise max-w-[900px] text-[40px] leading-[44px] font-extrabold tracking-[-0.8px] text-text sm:text-[52px] sm:leading-[58px] lg:text-[60px] lg:leading-[66px]"
-          >
-            {c.lead}
-            <span className="text-mono-gradient">{c.accent}</span>
-          </h1>
-          <p
-            style={{ '--i': 2 } as CSSProperties}
-            className="rise max-w-[720px] text-[17px] leading-[28px] text-muted lg:text-[19px] lg:leading-[31px]"
-          >
-            {c.body}
-          </p>
-          <div
-            style={{ '--i': 3 } as CSSProperties}
-            className="rise flex flex-col items-center gap-3 pt-2 sm:flex-row"
-          >
-            <a
-              href={LINKS.studioDownload}
-              className="inline-flex rounded-full bg-text px-6 py-3 text-[15px] font-bold whitespace-nowrap text-bg hover:opacity-90"
-            >
-              {c.download}
-            </a>
-            <a
-              href="/contact"
-              className="inline-flex rounded-full border border-pill px-6 py-3 text-[15px] font-semibold whitespace-nowrap text-text hover:bg-surface2"
-            >
-              {c.access}
-            </a>
+    <>
+      {/* Hero: the copy on the left, the Studio home screen running off the right edge. */}
+      <section aria-labelledby="page-title" className="relative overflow-x-clip">
+        <div className="wrap grid items-center gap-12 pt-8 lg:grid-cols-12 lg:gap-8 lg:pt-14">
+          <div className="flex flex-col items-start gap-6 lg:col-span-5">
+            <h1 id="page-title" className="rise text-(length:--text-display-s) text-text">
+              {c.lead}
+              {c.accent}
+            </h1>
+            <p style={{ '--i': 1 } as CSSProperties} className="rise lead">
+              {c.heroLead}
+            </p>
+            <div style={{ '--i': 2 } as CSSProperties} className="rise flex flex-wrap gap-3">
+              <a href={LINKS.studioDownload} className="btn btn-primary">
+                {c.download}
+              </a>
+              <a href="/contact" className="btn btn-quiet">
+                {c.access}
+              </a>
+            </div>
+            <p style={{ '--i': 3 } as CSSProperties} className="rise text-[14px] text-muted">
+              {c.platforms}
+            </p>
           </div>
-          <p style={{ '--i': 4 } as CSSProperties} className="rise text-[13px] text-muted">
-            {c.platforms}
-          </p>
+          <div style={{ '--i': 2 } as CSSProperties} className="rise lg:col-span-7 lg:w-[135%]">
+            <Shot src="/img/studio-home.webp" alt={c.heroAlt} eager />
+          </div>
         </div>
-        <div className="relative mx-auto mt-12 max-w-[1100px] px-5 lg:mt-16">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-[10%] top-[10%] bottom-0 rounded-full opacity-30 blur-3xl"
-            style={{ backgroundImage: 'radial-gradient(closest-side, rgba(255,255,255,0.35), transparent)' }}
-          />
-          <div style={{ '--i': 4 } as CSSProperties} className="rise relative [perspective:2000px]">
-            <div className="[transform:rotateX(8deg)] [transform-origin:50%_100%]">
-              <Shot src="/img/studio-home.webp" alt={c.heroAlt} eager />
+        <FlowingStaff id="studio-hero" mono wave className="mt-6 h-[120px] w-full lg:h-[160px]" opacity={0.25} />
+      </section>
+
+      {/* How it works: five steps beside one screen that follows the open step. */}
+      <section aria-labelledby="studio-steps" className="wrap pt-16 lg:pt-24">
+        <h2 id="studio-steps" className="text-text">
+          {c.stepsTitle}
+        </h2>
+        <div className="mt-10 grid gap-10 lg:mt-14 lg:grid-cols-12 lg:gap-8">
+          <ol className="border-b border-line lg:col-span-5">
+            {c.steps.map((s, i) => {
+              const open = i === active
+              return (
+                <li key={s.img} className="border-t border-line">
+                  <h3>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={`studio-step-${i}`}
+                      onClick={() => setActive(i)}
+                      className={`flex w-full items-baseline gap-4 py-5 text-left transition-colors ${open ? 'text-text' : 'text-muted hover:text-text'}`}
+                    >
+                      <span className="w-6 text-[15px] font-semibold tabular-nums">{i + 1}</span>
+                      <span>{s.title}</span>
+                    </button>
+                  </h3>
+                  <div id={`studio-step-${i}`} hidden={!open} className="flex flex-col gap-4 pb-6 pl-10">
+                    <p className="text-[16px] leading-[25px] text-muted">{s.body}</p>
+                    <ul className="flex flex-col gap-2 text-[15px] leading-[23px] font-medium text-text">
+                      {s.bullets.map((b) => (
+                        <li key={b}>{b}</li>
+                      ))}
+                    </ul>
+                    <div className="pt-2 lg:hidden">
+                      <Shot src={s.img} alt={s.alt} />
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+          <div className="hidden lg:col-span-7 lg:block">
+            <div className="swap sticky top-8">
+              {c.steps.map((s, i) => (
+                <Shot key={s.img} src={s.img} alt={s.alt} on={i === active} />
+              ))}
             </div>
           </div>
         </div>
-        <FlowingStaff id="studio-hero" mono wave className="absolute inset-x-0 bottom-[-40px] h-[180px] w-full lg:h-[240px]" opacity={0.14} />
-      </section>
-
-      {/* Steps */}
-      <section aria-labelledby="studio-steps" className="mx-auto max-w-[1200px] px-5 pt-24 pb-10 lg:px-10 lg:pt-32">
-        <h2
-          id="studio-steps"
-          className="reveal text-center text-[32px] leading-[38px] font-extrabold tracking-[-0.48px] text-text lg:text-[44px] lg:leading-[52px]"
-        >
-          {c.stepsTitle}
-        </h2>
-        <ol className="mt-14 flex flex-col gap-20 lg:mt-20 lg:gap-28">
-          {c.steps.map((s, i) => (
-            <li
-              key={s.img}
-              className={`flex flex-col gap-8 lg:items-center lg:gap-16 ${i % 2 ? 'lg:flex-row-reverse' : 'lg:flex-row'}`}
-            >
-              <div className="reveal lg:w-[58%]">
-                <Shot src={s.img} alt={s.alt} />
-              </div>
-              <div className="reveal flex flex-1 flex-col gap-4">
-                <p className="text-[13px] font-bold tracking-[1.56px] text-muted">{s.eyebrow}</p>
-                <h3 className="text-[28px] leading-[34px] font-extrabold tracking-[-0.3px] text-text lg:text-[32px] lg:leading-[38px]">
-                  {s.title}
-                </h3>
-                <p className="text-[17px] leading-[28px] text-muted">{s.body}</p>
-                <ul className="flex flex-col gap-3 pt-2">
-                  {s.bullets.map((b) => (
-                    <li key={b} className="flex items-center gap-3 text-[16px] font-medium text-text">
-                      <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-surface2">
-                        <Icon name="check" size={14} />
-                      </span>
-                      {b}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </li>
-          ))}
-        </ol>
       </section>
 
       {/* Files */}
-      <section aria-labelledby="studio-files" className="relative mt-16 bg-surface">
-        <LooseNotes
-          notes={[
-            { glyph: 'eighth', left: '5%', top: '20%', size: 40, rotate: -10, drift: 80, tone: 'grey', opacity: 0.12 },
-            { glyph: 'quarter', left: '93%', top: '60%', size: 34, rotate: 12, drift: 60, tone: 'grey', opacity: 0.14 },
-          ]}
-        />
-        <div className="relative mx-auto max-w-[1200px] px-5 py-16 lg:px-10 lg:py-24">
-          <div className="reveal flex max-w-[640px] flex-col gap-3">
-            <h2
-              id="studio-files"
-              className="text-[32px] leading-[38px] font-extrabold tracking-[-0.48px] text-text lg:text-[40px] lg:leading-[48px]"
-            >
-              {c.filesTitle}
-            </h2>
-            <p className="text-[17px] leading-[27px] text-muted">{c.filesBody}</p>
-          </div>
-          <ul className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {c.files.map((f) => (
-              <li key={f.title} className="reveal flex flex-col gap-3 rounded-[20px] border border-line bg-bg p-6">
-                <span className="flex size-11 items-center justify-center rounded-xl bg-surface2">
-                  <Icon name={f.icon} />
-                </span>
-                <h3 className="text-[18px] font-bold text-text">{f.title}</h3>
-                <p className="text-[15px] leading-[23px] text-muted">{f.body}</p>
-              </li>
-            ))}
-          </ul>
+      <section aria-labelledby="studio-files" className="wrap grid gap-10 pt-24 lg:grid-cols-12 lg:gap-8 lg:pt-36">
+        <div className="flex flex-col gap-5 lg:col-span-5">
+          <h2 id="studio-files" className="text-text">
+            {c.filesTitle}
+          </h2>
+          <p className="lead">{c.filesBody}</p>
         </div>
+        <dl className="border-b border-line lg:col-span-6 lg:col-start-7">
+          {c.files.map((f) => (
+            <div key={f.title} className="flex flex-col gap-1 border-t border-line py-5 sm:flex-row sm:items-baseline sm:gap-6">
+              <dt className="text-[19px] leading-[27px] font-semibold text-text sm:w-[45%] sm:shrink-0">{f.title}</dt>
+              <dd className="text-[16px] leading-[24px] text-muted">{f.body}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       {/* Good to know */}
-      <section aria-labelledby="studio-info" className="mx-auto max-w-[1200px] px-5 py-16 lg:px-10 lg:py-24">
-        <h2
-          id="studio-info"
-          className="reveal text-[32px] leading-[38px] font-extrabold tracking-[-0.48px] text-text lg:text-[40px] lg:leading-[48px]"
-        >
+      <section aria-labelledby="studio-info" className="wrap pt-24 lg:pt-36">
+        <h2 id="studio-info" className="text-text">
           {c.infoTitle}
         </h2>
         <ul className="mt-10 grid gap-5 md:grid-cols-3">
           {c.info.map((f) => (
-            <li key={f.title} className="reveal flex flex-col gap-3 rounded-[20px] border border-line bg-surface p-7">
-              <span className="flex size-11 items-center justify-center rounded-xl bg-surface2">
-                <Icon name={f.icon} />
-              </span>
-              <h3 className="text-[19px] font-bold text-text">{f.title}</h3>
-              <p className="text-[15px] leading-[23px] text-muted">{f.body}</p>
+            <li key={f.title} className="flex flex-col gap-3 rounded-[18px] border border-line bg-surface p-6 lg:p-7">
+              <h3 className="text-text">{f.title}</h3>
+              <p className="text-[16px] leading-[24px] text-muted">{f.body}</p>
             </li>
           ))}
         </ul>
       </section>
 
-      {/* CTA */}
-      <section aria-labelledby="studio-cta" className="relative">
-        <FlowingStaff id="studio-cta" mono wave className="absolute inset-x-0 top-[20%] h-[200px] w-full" opacity={0.12} />
-        <div className="reveal relative mx-auto flex max-w-[760px] flex-col items-center gap-5 px-5 pt-8 pb-24 text-center lg:pb-32">
-          <h2
-            id="studio-cta"
-            className="text-[34px] leading-[40px] font-extrabold tracking-[-0.6px] text-text lg:text-[44px] lg:leading-[52px]"
-          >
-            {c.ctaTitle}
-          </h2>
-          <p className="text-[17px] leading-[27px] text-muted">{c.ctaBody}</p>
-          <a
-            href="/contact"
-            className="inline-flex rounded-full bg-text px-6 py-3 text-[15px] font-bold text-bg hover:opacity-90"
-          >
+      {/* Contact band */}
+      <section aria-labelledby="studio-cta" className="mt-24 bg-surface lg:mt-36">
+        <div className="wrap flex flex-col gap-6 py-16 lg:flex-row lg:items-center lg:justify-between lg:gap-16 lg:py-20">
+          <div className="flex flex-col gap-4">
+            <h2 id="studio-cta" className="text-text">
+              {c.ctaTitle}
+            </h2>
+            <p className="lead">{c.ctaBody}</p>
+          </div>
+          <a href="/contact" className="btn btn-primary shrink-0 self-start lg:self-center">
             {c.ctaButton}
           </a>
         </div>
       </section>
-    </div>
+    </>
   )
 }

@@ -1,7 +1,14 @@
+/* Hallmark · shape: Map/Diagram · genre: atmospheric · theme: brand · redesign: full
+ * paper: oklch(19% 0.02 65) · accent: oklch(76% 0.15 230) · display: Plus Jakarta Sans · body: Plus Jakarta Sans · hero: Corridor · nav: edge-aligned · footer: colophon block · signature: the full-bleed staff of shape notes flowing under the headline
+ * axes: dark-warm/geometric-sans/cyan · posture: Corridor · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V4 · weakest: R, the feature switcher and Studio steps now change one real screen instead of repeating cards */
+/* Hallmark · dropped arrow-right, check, search · decorative icons cut with the bullet lists and outline buttons they sat in */
+/* Hallmark · dropped cta, features-title, listen, practice, studio-how · section ids nothing links to; #features, #hymnals, #composers, #studio and #download are kept */
+/* Hallmark · dropped {href} · the prop of the old GradientButton and OutlineButton components; every real link is kept */
 @import "tailwindcss";
 @import "@fontsource-variable/plus-jakarta-sans";
 
-/* Exalto palette, from the Figma variables (exalto/*). */
+/* Exalto palette, from the Figma variables (exalto/*). Every colour on the site comes from here. */
 @theme {
   --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
 
@@ -16,24 +23,65 @@
   --color-line: #3a2c20;
   --color-surface: #221a11;
   --color-surface2: #2e2419;
+
+  /* Hymn Studio's own dark greys, used on /studio (see .theme-studio). */
+  --color-studio-bg: #0a0a0a;
+  --color-studio-surface: #171717;
+  --color-studio-surface2: #262626;
+  --color-studio-line: #2a2a2a;
+  --color-studio-pill: #404040;
+  --color-studio-text: #fafafa;
+  --color-studio-muted: #a1a1a1;
+
+  --text-display: clamp(2.5rem, 5vw + 1rem, 5.25rem);
+  --text-display-s: clamp(2.25rem, 3.4vw + 1rem, 3.75rem);
+  --text-section: clamp(1.875rem, 2vw + 1.1rem, 2.75rem);
+  --text-title: clamp(1.25rem, 0.6vw + 1rem, 1.5rem);
+  --text-lead: clamp(1.0625rem, 0.3vw + 1rem, 1.25rem);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-screen: 0 30px 60px -24px var(--color-ink);
 }
 
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
   html {
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    html {
-      scroll-behavior: auto;
-    }
   }
   body {
     background: var(--color-bg);
     color: var(--color-text);
     font-family: var(--font-sans);
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.08;
+    overflow-wrap: break-word;
+    min-width: 0;
+    text-wrap: balance;
+  }
+  h1 {
+    font-size: var(--text-display);
+  }
+  h2 {
+    font-size: var(--text-section);
+  }
+  h3 {
+    font-size: var(--text-title);
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+  p {
+    text-wrap: pretty;
   }
   :focus-visible {
     outline: 2px solid var(--color-cyan);
@@ -43,38 +91,134 @@
   [id] {
     scroll-margin-top: 24px;
   }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 }
 
-@utility text-brand-gradient {
-  background-image: linear-gradient(90deg, var(--color-cyan), var(--color-orange));
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
+/* One container for the whole site: at wide screens the gutters grow, the measure does not. */
+@utility wrap {
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding-inline: 20px;
+  @media (width >= 64rem) {
+    padding-inline: 40px;
+  }
 }
 
-@utility bg-brand-gradient {
-  background-image: linear-gradient(90deg, var(--color-cyan), var(--color-orange));
+@utility lead {
+  font-size: var(--text-lead);
+  line-height: 1.5;
+  color: var(--color-muted);
+  max-width: 34em;
 }
 
-/* ---------- Motion ----------
- * Scroll-driven reveals and drifting notes use native CSS scroll timelines. They're decorative,
- * so browsers without support (and anyone who prefers reduced motion) simply see everything
- * in place: no script fallback.
- */
+/* Controls: one primary, one quiet. */
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 12px 22px;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 120ms ease;
+  &:active {
+    transform: scale(0.97);
+  }
+}
+@utility btn-primary {
+  background: var(--color-cyan);
+  color: var(--color-ink);
+  &:hover {
+    background: color-mix(in oklab, var(--color-cyan) 86%, var(--color-text));
+  }
+}
+@utility btn-quiet {
+  border: 1px solid var(--color-pill);
+  color: var(--color-text);
+  font-weight: 600;
+  &:hover {
+    background: var(--color-surface2);
+    border-color: var(--color-muted);
+  }
+}
+@utility link {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: var(--color-pill);
+  transition: text-decoration-color 160ms ease;
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+/* A phone or desktop screenshot, cropped to the screen: lifted off the page. */
+@utility screen {
+  box-shadow:
+    var(--shadow-screen),
+    0 0 0 1px var(--color-line);
+}
+
+/* Screens that swap inside a switcher cross-fade in place. */
+.swap {
+  display: grid;
+}
+.swap > * {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+.swap > [data-on='true'] {
+  opacity: 1;
+}
+
+/* The path of a hymn: each stop lights up as it scrolls into view. */
+.stop {
+  color: var(--color-muted);
+  transition:
+    color 500ms ease,
+    opacity 500ms ease;
+}
+.stop > div {
+  opacity: 0.55;
+  transition: opacity 500ms ease;
+}
+.stop[data-lit='true'] {
+  color: var(--color-cyan);
+}
+.stop[data-lit='true']:last-child {
+  color: var(--color-amber);
+}
+.stop[data-lit='true'] > div {
+  opacity: 1;
+}
+
+/* ---------- Motion ---------- */
 @media (prefers-reduced-motion: no-preference) {
   /* Hero content rises in once on load. */
   @keyframes rise {
     from {
       opacity: 0;
-      translate: 0 24px;
+      transform: translateY(24px);
     }
   }
   .rise {
-    animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: rise 0.8s var(--ease-out) both;
     animation-delay: calc(var(--i, 0) * 90ms);
   }
 
-  /* The hero staff gently draws in from the left. */
+  /* The hero staff draws in from the left. */
   @keyframes staff-in {
     from {
       opacity: 0;
@@ -84,47 +228,16 @@
   .staff-in {
     animation: staff-in 1.6s 0.3s cubic-bezier(0.3, 0.6, 0.2, 1) both;
   }
-
-  @supports ((animation-timeline: view()) and (animation-range: entry)) {
-    @keyframes reveal {
-      from {
-        opacity: 0;
-        translate: 0 40px;
-        scale: 0.97;
-      }
-    }
-    .reveal {
-      animation: reveal linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 70%;
-    }
-
-    @keyframes drift {
-      from {
-        translate: 0 var(--drift, 60px);
-      }
-      to {
-        translate: 0 calc(var(--drift, 60px) * -1);
-      }
-    }
-    .drift {
-      animation: drift linear both;
-      animation-timeline: view();
-    }
-
-    /* Staffs slide sideways a little as their section scrolls past. */
-    @keyframes staff-slide {
-      from {
-        translate: -3% 0;
-      }
-      to {
-        translate: 3% 0;
-      }
-    }
-    .staff-slide {
-      animation: staff-slide linear both;
-      animation-timeline: view();
-    }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .swap > *,
+  .stop,
+  .stop > div,
+  .btn {
+    transition: none;
   }
 }
 
@@ -169,13 +282,15 @@
 }
 
 :root.theme-studio {
-  --color-bg: #0a0a0a;
-  --color-surface: #171717;
-  --color-surface2: #262626;
-  --color-line: #2a2a2a;
-  --color-pill: #404040;
-  --color-text: #fafafa;
-  --color-muted: #a1a1a1;
+  --color-bg: var(--color-studio-bg);
+  --color-surface: var(--color-studio-surface);
+  --color-surface2: var(--color-studio-surface2);
+  --color-line: var(--color-studio-line);
+  --color-pill: var(--color-studio-pill);
+  --color-text: var(--color-studio-text);
+  --color-muted: var(--color-studio-muted);
+  --color-cyan: var(--color-studio-text);
+  --color-amber: var(--color-studio-text);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -222,11 +337,4 @@
   ::view-transition-new(root) {
     animation: page-in 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) 0.08s both;
   }
-}
-
-@utility text-mono-gradient {
-  background-image: linear-gradient(90deg, #fafafa, #8a8a8a);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
 }

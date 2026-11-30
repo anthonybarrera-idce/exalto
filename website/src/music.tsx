@@ -312,7 +312,7 @@ function GlyphSvg({ glyph }: { glyph: Glyph }) {
   switch (glyph) {
     case 'eighth':
       return (
-        <svg viewBox="0 0 40 60" className="size-full" fill="currentColor">
+        <svg aria-hidden="true" viewBox="0 0 40 60" className="size-full" fill="currentColor">
           <ellipse cx="13" cy="48" rx="10" ry="7" transform="rotate(-22 13 48)" />
           <rect x="21" y="6" width="3" height="42" rx="1.5" />
           <path d="M22.5,6 c 8,7 18,10 13,28 c 1,-12 -5,-16 -13,-18 z" />
@@ -320,7 +320,7 @@ function GlyphSvg({ glyph }: { glyph: Glyph }) {
       )
     case 'beamed':
       return (
-        <svg viewBox="0 0 64 60" className="size-full" fill="currentColor">
+        <svg aria-hidden="true" viewBox="0 0 64 60" className="size-full" fill="currentColor">
           <ellipse cx="13" cy="48" rx="10" ry="7" transform="rotate(-22 13 48)" />
           <ellipse cx="47" cy="42" rx="10" ry="7" transform="rotate(-22 47 42)" />
           <rect x="21" y="8" width="3" height="40" rx="1.5" />
@@ -330,7 +330,7 @@ function GlyphSvg({ glyph }: { glyph: Glyph }) {
       )
     case 'quarter':
       return (
-        <svg viewBox="0 0 32 60" className="size-full" fill="currentColor">
+        <svg aria-hidden="true" viewBox="0 0 32 60" className="size-full" fill="currentColor">
           <ellipse cx="13" cy="48" rx="10" ry="7" transform="rotate(-22 13 48)" />
           <rect x="21" y="4" width="3" height="44" rx="1.5" />
         </svg>
@@ -338,7 +338,7 @@ function GlyphSvg({ glyph }: { glyph: Glyph }) {
     case 'clef':
       // A simplified treble clef drawn as one stroke.
       return (
-        <svg viewBox="0 0 48 100" className="size-full" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round">
+        <svg aria-hidden="true" viewBox="0 0 48 100" className="size-full" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round">
           <path d="M27,92 c -8,4 -16,-2 -12,-9 c 3,-5 11,-3 11,3 L22,8 c 0,-6 9,-8 11,0 c 3,12 -24,24 -24,44 c 0,14 14,20 24,14 c 10,-6 6,-22 -6,-22 c -10,0 -14,10 -8,16" />
         </svg>
       )

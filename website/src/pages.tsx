@@ -504,7 +504,7 @@ export function SupportPage({ lang }: { lang: Lang }) {
         <p className="text-[16px] leading-[26px] text-muted">{c.moreBody}</p>
         <a
           href={PAGE_PATHS.contact}
-          className="bg-brand-gradient inline-flex rounded-full px-5 py-[11px] text-[15px] font-bold text-ink hover:brightness-110"
+          className="btn btn-primary"
         >
           {c.cta}
         </a>
@@ -581,7 +581,7 @@ export function ContactPage({ lang }: { lang: Lang }) {
         <div className="flex flex-col items-start gap-3 pt-2">
           <button
             type="submit"
-            className="bg-brand-gradient inline-flex rounded-full px-6 py-3 text-[15px] font-bold text-ink hover:brightness-110"
+            className="btn btn-primary"
           >
             {c.send}
           </button>

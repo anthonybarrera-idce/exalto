@@ -1,19 +1,9 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { COPY, LANG_STORAGE_KEY, LINKS, initialLang, type Copy, type Lang } from './i18n.ts'
-import { FlowingStaff, LooseNotes } from './music.tsx'
+import { FlowingStaff } from './music.tsx'
 import { StudioPage } from './studio-page.tsx'
 import { ContactPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, pageFromPath } from './pages.tsx'
-
-/** Places an absolutely positioned layer inside a fixed-ratio Figma frame, in %. */
-function place(frameW: number, frameH: number, x: number, y: number, w: number, h?: number): CSSProperties {
-  return {
-    left: `${(x / frameW) * 100}%`,
-    top: `${(y / frameH) * 100}%`,
-    width: `${(w / frameW) * 100}%`,
-    height: h === undefined ? 'auto' : `${(h / frameH) * 100}%`,
-  }
-}
 
 function Icon({ name, size = 24, className = '' }: { name: string; size?: number; className?: string }) {
   return (
@@ -29,14 +19,10 @@ function Icon({ name, size = 24, className = '' }: { name: string; size?: number
   )
 }
 
-function Eyebrow({ children, tone = 'text-cyan' }: { children: ReactNode; tone?: string }) {
-  return <p className={`text-[13px] font-bold tracking-[1.56px] ${tone}`}>{children}</p>
-}
-
 function Logo({ size }: { size: 'nav' | 'footer' }) {
   const nav = size === 'nav'
   return (
-    <span className={`flex items-center ${nav ? 'gap-3' : 'gap-2.5'}`}>
+    <span className={`flex items-center ${nav ? 'gap-2.5' : 'gap-2'}`}>
       <img
         src={nav ? '/exalto-mark.svg' : '/img/exalto-mark-footer.svg'}
         alt=""
@@ -44,51 +30,24 @@ function Logo({ size }: { size: 'nav' | 'footer' }) {
         width={nav ? 25.86 : 20.7}
         height={nav ? 30 : 24}
       />
-      <span
-        className={`font-bold text-text ${nav ? 'text-[19px] tracking-[4.18px]' : 'text-[15px] tracking-[3.3px]'}`}
-      >
-        EXALTO
-      </span>
+      <span className={`font-extrabold text-text ${nav ? 'text-[21px]' : 'text-[17px]'}`}>Exalto</span>
     </span>
   )
 }
 
-function GradientButton({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={href}
-      className="bg-brand-gradient inline-flex items-center justify-center rounded-full px-5 py-[11px] text-[15px] font-bold whitespace-nowrap text-ink transition-[filter] hover:brightness-110"
-    >
-      {children}
-    </a>
-  )
-}
-
-function OutlineButton({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={href}
-      className="inline-flex items-center gap-2 rounded-full border border-pill py-[11px] pr-[18px] pl-5 text-[15px] font-semibold whitespace-nowrap text-text transition-colors hover:bg-surface2"
-    >
-      {children}
-      <Icon name="arrow-right" size={16} />
-    </a>
-  )
-}
-
-function StoreButtons({ t, stack }: { t: Copy; stack?: boolean }) {
+function StoreButtons({ t, center }: { t: Copy; center?: boolean }) {
   const items = [
     { href: LINKS.appStore, icon: 'apple', top: t.store.appleTop, label: 'App Store', aria: t.store.appleLabel },
     { href: LINKS.googlePlay, icon: 'google-play', top: t.store.googleTop, label: 'Google Play', aria: t.store.googleLabel },
   ]
   return (
-    <ul className={`flex gap-3 ${stack ? 'flex-col items-start sm:flex-row' : 'flex-wrap justify-center'}`}>
+    <ul className={`flex flex-wrap gap-3 ${center ? 'justify-center' : ''}`}>
       {items.map((s) => (
         <li key={s.icon}>
           <a
             href={s.href}
             aria-label={s.aria}
-            className="flex items-center gap-3 rounded-[14px] border border-pill bg-ink py-[11px] pr-[22px] pl-[18px] transition-colors hover:border-muted"
+            className="flex items-center gap-3 rounded-[14px] border border-pill bg-ink py-[10px] pr-[22px] pl-[18px] transition-[border-color,transform] hover:border-muted active:scale-[0.97]"
           >
             <Icon name={s.icon} size={26} />
             <span className="flex flex-col whitespace-nowrap">
@@ -110,17 +69,14 @@ function LangToggle({ lang, setLang, t }: { lang: Lang; setLang: (l: Lang) => vo
       aria-pressed={lang === l}
       aria-label={l === 'es' ? 'Español' : 'English'}
       onClick={() => setLang(l)}
-      className={`px-1 py-2 text-[13px] ${lang === l ? 'font-bold text-text' : 'font-semibold text-muted hover:text-text'}`}
+      className={`rounded-full px-2.5 py-1 text-[13px] transition-colors ${lang === l ? 'bg-surface2 font-bold text-text' : 'font-semibold text-muted hover:text-text'}`}
     >
       {l.toUpperCase()}
     </button>
   )
   return (
-    <div role="group" aria-label={t.langSwitch.label} className="flex items-center gap-[2px]">
+    <div role="group" aria-label={t.langSwitch.label} className="flex items-center rounded-full border border-line p-0.5">
       {option('en')}
-      <span aria-hidden="true" className="text-[13px] font-bold text-muted">
-        ·
-      </span>
       {option('es')}
     </div>
   )
@@ -128,43 +84,45 @@ function LangToggle({ lang, setLang, t }: { lang: Lang; setLang: (l: Lang) => vo
 
 function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => void }) {
   return (
-    <header className="site-header mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-5 py-4 lg:px-10 lg:py-6 xl:px-[120px]">
-      <a href="/" aria-label="Exalto" className="rounded-md">
-        <Logo size="nav" />
-      </a>
-      <nav aria-label={t.nav.label} className="hidden lg:block">
-        <ul className="flex gap-9 text-[15px] font-medium whitespace-nowrap text-muted">
-          <li>
-            <a href="/#features" className="hover:text-text">
-              {t.nav.features}
-            </a>
-          </li>
-          <li>
-            <a href="/#hymnals" className="hover:text-text">
-              {t.nav.hymnals}
-            </a>
-          </li>
-          <li>
-            <a href="/studio" className="hover:text-text">
-              {t.nav.leaders}
-            </a>
-          </li>
-          <li>
-            <a href={LINKS.help} className="hover:text-text">
-              {t.nav.help}
-            </a>
-          </li>
-        </ul>
-      </nav>
+    <header className="site-header wrap flex items-center justify-between gap-4 py-4 lg:py-6">
+      <div className="flex items-center gap-10">
+        <a href="/" aria-label="Exalto" className="rounded-md">
+          <Logo size="nav" />
+        </a>
+        <nav aria-label={t.nav.label} className="hidden lg:block">
+          <ul className="flex gap-7 text-[15px] font-medium whitespace-nowrap text-muted">
+            <li>
+              <a href="/#features" className="transition-colors hover:text-text">
+                {t.nav.features}
+              </a>
+            </li>
+            <li>
+              <a href="/#hymnals" className="transition-colors hover:text-text">
+                {t.nav.hymnals}
+              </a>
+            </li>
+            <li>
+              <a href="/studio" className="transition-colors hover:text-text">
+                {t.nav.leaders}
+              </a>
+            </li>
+            <li>
+              <a href={LINKS.help} className="transition-colors hover:text-text">
+                {t.nav.help}
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
       <div className="flex items-center gap-3 sm:gap-5">
         <LangToggle lang={lang} setLang={setLang} t={t} />
-        <a href={LINKS.signIn} className="text-[15px] font-semibold whitespace-nowrap text-text hover:text-amber">
+        <a href={LINKS.signIn} className="text-[15px] font-semibold whitespace-nowrap text-text transition-colors hover:text-amber">
           {t.nav.signIn}
         </a>
         {/* Phones show the language switch instead; the CTA returns once both fit. */}
-        <span className="hidden min-[440px]:inline-flex">
-          <GradientButton href="/#download">{t.nav.cta}</GradientButton>
-        </span>
+        <a href="/#download" className="btn btn-primary hidden min-[520px]:inline-flex">
+          {t.nav.cta}
+        </a>
       </div>
     </header>
   )
@@ -172,92 +130,209 @@ function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => 
 
 /* ---------- Hero ---------- */
 
-// Figma "Phones" frame: 600 × 660. The phone renders are cropped to the phone body, so the
-// rounded corners and drop shadow are drawn here (no baked-in background around them).
-const PHONE_IMG = 'absolute shadow-[0_16px_41px_-16px_black]'
-const PHONE_RADIUS = '10.3% / 4.76%'
-// The hero phones lean back and turn toward the copy, like they're standing on a table.
-const HERO_TILT = 'rotateY(-22deg) rotateX(8deg) rotateZ(2deg)'
-const HERO_W = 600
-const HERO_H = 660
-
-function HeroPhones({ t, lang }: { t: Copy; lang: Lang }) {
+function Hero({ t }: { t: Copy }) {
   return (
-    <div style={{ '--i': 3 } as CSSProperties} className="rise relative mx-auto aspect-[600/660] w-full max-w-[600px] shrink-0 [perspective:1800px] [transform-style:preserve-3d] xl:w-[600px]">
-      <img
-        src="/img/hero-glow-cyan.svg"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute max-w-none"
-        style={place(HERO_W, HERO_H, -80, -20, 660, 660)}
-      />
-      <img
-        src="/img/hero-glow-amber.svg"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute max-w-none"
-        style={place(HERO_W, HERO_H, 120, 120, 620, 620)}
-      />
-      <img
-        src={`/img/phone-hymns-${lang}.webp`}
-        alt={t.hero.phonesAlt.list}
-        width={270.5}
-        height={585}
-        className={`${PHONE_IMG} shadow-[-24px_32px_48px_-20px_black]`}
-        style={{ ...place(HERO_W, HERO_H, 30, 70, 270.6), borderRadius: PHONE_RADIUS, transform: `${HERO_TILT} translateZ(-40px)` }}
-      />
-      <img
-        src={`/img/phone-lyrics-${lang}.webp`}
-        alt={t.hero.phonesAlt.lyrics}
-        width={290}
-        height={628}
-        fetchPriority="high"
-        className={`${PHONE_IMG} shadow-[-28px_36px_56px_-20px_black]`}
-        style={{ ...place(HERO_W, HERO_H, 280, 10, 290.4), borderRadius: PHONE_RADIUS, transform: `${HERO_TILT} translateZ(40px)` }}
-      />
-    </div>
+    <section aria-labelledby="hero-title" className="relative">
+      <div className="wrap flex flex-col items-center gap-6 pt-8 text-center lg:pt-14">
+        <h1 id="hero-title" className="rise text-text">
+          <span className="block">{t.hero.titleLead}</span>
+          <span className="block">{t.hero.titleAccent}</span>
+        </h1>
+        <p style={{ '--i': 1 } as CSSProperties} className="rise lead">
+          {t.hero.lead}
+        </p>
+        <div style={{ '--i': 2 } as CSSProperties} className="rise flex flex-col items-center gap-4 lg:flex-row">
+          <StoreButtons t={t} center />
+          <a href={LINKS.webApp} className="btn btn-quiet">
+            {t.web.open}
+          </a>
+        </div>
+        <p style={{ '--i': 3 } as CSSProperties} className="rise text-[14px] text-muted">
+          {t.hero.note}
+        </p>
+      </div>
+      {/* The signature: a staff of shape notes flowing edge to edge under the headline. */}
+      <FlowingStaff id="hero" wave amp={30} scale={3.2} stretch={1.6} speed={20} className="staff-in mt-2 h-[180px] w-full lg:h-[250px]" opacity={0.6} />
+    </section>
   )
 }
 
-function Hero({ t, lang }: { t: Copy; lang: Lang }) {
+/* ---------- The path of a hymn ---------- */
+
+// Shape-note heads, one per stop: triangle, diamond, round, square.
+const HEADS = ['M2,22 L12,6 L22,22 Z', 'M12,5 L23,14 L12,23 L1,14 Z', 'M12,6 a10,8 0 1,0 0.01,0 Z', 'M3,6 H21 V22 H3 Z']
+
+/** How many stops are lit: they light up one by one as the row scrolls into view, and stay lit. */
+function useLitStops(count: number) {
+  const ref = useRef<HTMLOListElement>(null)
+  const [lit, setLit] = useState(() => (matchMedia('(prefers-reduced-motion: reduce)').matches ? count : 0))
+  useEffect(() => {
+    const el = ref.current
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const top = el.getBoundingClientRect().top
+      const vh = window.innerHeight
+      const progress = (vh * 0.92 - top) / (vh * 0.45)
+      const n = Math.max(0, Math.min(count, Math.ceil(progress * count)))
+      setLit((prev) => Math.max(prev, n))
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [count])
+  return { ref, lit }
+}
+
+function HymnPath({ t }: { t: Copy }) {
+  const links = [
+    { href: '#composers', label: t.path.composersLink },
+    { href: LINKS.studioHowItWorks, label: t.studio.how },
+    null,
+    { href: '#download', label: t.nav.cta },
+  ]
+  const { ref, lit } = useLitStops(t.path.steps.length)
   return (
-    <section aria-labelledby="hero-title" className="relative overflow-x-clip">
-      <FlowingStaff id="hero" wave amp={30} scale={3.2} stretch={1.6} speed={20} className="staff-in absolute inset-x-0 bottom-0 h-[280px] w-full" opacity={0.3} />
-      <div className="relative mx-auto flex max-w-[1440px] flex-col gap-12 px-5 pt-6 pb-16 lg:px-10 xl:flex-row xl:items-center xl:gap-10 xl:pt-10 xl:pr-24 xl:pb-[72px] xl:pl-[120px]">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-6">
-          <p className="rise bg-brand-gradient inline-flex rounded-full p-px">
-            <span className="flex items-center gap-2 rounded-full bg-bg px-[14px] py-[6px]">
-              <img src="/img/eyebrow-dot.svg" alt="" aria-hidden="true" width={6} height={6} />
-              <span className="text-[13px] font-semibold text-amber">{t.hero.eyebrow}</span>
+    <section aria-labelledby="path-title" className="wrap pt-20 lg:pt-28">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-16">
+        <h2 id="path-title" className="max-w-[14em] text-text">
+          {t.features.title}
+        </h2>
+        <p className="lead">{t.features.body}</p>
+      </div>
+      <ol ref={ref} aria-label={t.path.label} className="mt-12 grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:mt-16 lg:grid-cols-4">
+        {t.path.steps.map((s, i) => (
+          <li key={s.who} data-lit={i < lit} className="stop flex flex-col gap-4">
+            <span aria-hidden="true" className="flex items-center gap-3">
+              <svg viewBox="0 0 24 40" width="21" height="35" fill="currentColor" className="shrink-0">
+                <rect x="20.5" y="0" width="1.8" height="16" />
+                <path d={HEADS[i]} transform="translate(0 14)" />
+              </svg>
+              <span className="h-px flex-1 bg-current opacity-40" />
             </span>
-          </p>
-          <h1
-            id="hero-title"
-            style={{ '--i': 1 } as CSSProperties}
-            className="rise text-[44px] leading-[46px] font-extrabold tracking-[-0.88px] text-text sm:text-[56px] sm:leading-[62px] xl:text-[64px] xl:leading-[70px] xl:tracking-[-1.28px]"
-          >
-            {t.hero.titleLead}
-            <span className="text-brand-gradient">{t.hero.titleAccent}</span>
-          </h1>
-          <p style={{ '--i': 2 } as CSSProperties} className="rise text-[17px] leading-[27px] text-muted xl:text-[19px] xl:leading-[30px]">
-            {t.hero.body}
-          </p>
-          <div style={{ '--i': 3 } as CSSProperties} className="rise">
-            <StoreButtons t={t} stack />
-            <div className="pt-3">
-              <OutlineButton href={LINKS.webApp}>{t.web.open}</OutlineButton>
+            <div className="flex flex-1 flex-col gap-1.5 rounded-[18px] border border-line bg-surface p-5">
+              <p className="text-[14px] font-semibold text-muted">{s.who}</p>
+              <h3 className="text-text">{s.what}</h3>
+              {links[i] && (
+                <a href={links[i].href} className="link mt-auto self-start pt-3 text-[15px] font-semibold text-text">
+                  {links[i].label}
+                </a>
+              )}
             </div>
-          </div>
-          <ul style={{ '--i': 4 } as CSSProperties} className="rise flex flex-wrap gap-x-5 gap-y-2">
-            {t.hero.notes.map((n) => (
-              <li key={n} className="flex items-center gap-1.5 text-[14px] font-medium text-muted">
-                <Icon name="check" size={16} />
-                {n}
-              </li>
-            ))}
-          </ul>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+/* ---------- Features: one phone, five screens ---------- */
+
+// The phone renders are cropped to the phone body, so the rounded corners are drawn here.
+const PHONE_RADIUS = '10.3% / 4.76%'
+
+function Phone({ src, alt, on, eager }: { src: string; alt: string; on?: boolean; eager?: boolean }) {
+  return (
+    <img
+      src={src}
+      alt={alt}
+      width={537}
+      height={1166}
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+      data-on={on}
+      aria-hidden={on === false ? true : undefined}
+      className="screen h-auto w-full"
+      style={{ borderRadius: PHONE_RADIUS }}
+    />
+  )
+}
+
+type Fact = { title?: string; body: string }
+
+function Facts({ items }: { items: Fact[] }) {
+  return (
+    <ul className="border-b border-line">
+      {items.map((f) => (
+        <li key={f.body} className="border-t border-line py-3.5 text-[16px] leading-[24px] text-text">
+          {f.title && <span className="font-bold">{f.title}. </span>}
+          <span className={f.title ? 'text-muted' : 'font-medium'}>{f.body}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Switcher({ t, lang }: { t: Copy; lang: Lang }) {
+  const f = t.features.items
+  const plain = (items: string[]): Fact[] => items.map((body) => ({ body }))
+  const tabs = [
+    { shot: 'lyrics', alt: t.hero.phonesAlt.lyrics, title: f[0].title + '.', body: f[0].body, facts: [f[3], f[1]] as Fact[] },
+    { shot: 'queue', alt: t.listen.alt, title: t.listen.title, body: t.listen.body, facts: plain(t.listen.bullets) },
+    { shot: 'practice', alt: t.practice.alt, title: t.practice.title, body: t.practice.body, facts: plain(t.practice.bullets) },
+    { shot: 'hymns', alt: t.hero.phonesAlt.list, title: f[4].title + '.', body: f[4].body, facts: plain(t.hymnals.bullets.slice(1, 3)) },
+    { shot: 'playlists', alt: t.switcher.listsAlt, title: f[5].title + '.', body: f[5].body, facts: [] as Fact[] },
+  ]
+  const [active, setActive] = useState(0)
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const onKey = (e: KeyboardEvent) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const next = (active + step + tabs.length) % tabs.length
+    setActive(next)
+    tabRefs.current[next]?.focus()
+  }
+  const tab = tabs[active]
+  return (
+    <section id="features" aria-label={t.switcher.label} className="wrap pt-24 lg:pt-36">
+      <div role="tablist" aria-label={t.switcher.label} onKeyDown={onKey} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
+        {t.switcher.tabs.map((label, i) => (
+          <button
+            key={label}
+            ref={(el) => {
+              tabRefs.current[i] = el
+            }}
+            type="button"
+            role="tab"
+            id={`feature-tab-${i}`}
+            aria-selected={i === active}
+            aria-controls="feature-panel"
+            tabIndex={i === active ? 0 : -1}
+            onClick={() => setActive(i)}
+            className={`rounded-full px-5 py-2.5 text-[15px] font-semibold whitespace-nowrap transition-colors active:scale-[0.97] ${
+              i === active ? 'bg-amber text-ink' : 'bg-surface2 text-text hover:bg-pill'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div
+        id="feature-panel"
+        role="tabpanel"
+        aria-labelledby={`feature-tab-${active}`}
+        className="mt-10 grid items-start gap-10 lg:mt-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,290px)] lg:gap-24"
+      >
+        <div className="flex flex-col gap-5 lg:pt-10">
+          <h2 className="max-w-[15em] text-text">{tab.title}</h2>
+          <p className="lead">{tab.body}</p>
+          {tab.facts.length > 0 && <Facts items={tab.facts} />}
         </div>
-        <HeroPhones t={t} lang={lang} />
+        <div className="swap mx-auto w-full max-w-[300px] lg:max-w-none">
+          {tabs.map((s, i) => (
+            <Phone key={s.shot} src={`/img/phone-${s.shot}-${lang}.webp`} alt={s.alt} on={i === active} eager={i === 0} />
+          ))}
+        </div>
       </div>
     </section>
   )
@@ -265,200 +340,84 @@ function Hero({ t, lang }: { t: Copy; lang: Lang }) {
 
 /* ---------- Hymnals ---------- */
 
-// Generic hymnal covers — the same gradients the app uses for hymnal tiles, with no hymnal names.
-const COVERS = [
-  { bg: 'linear-gradient(135deg, #0f6f95 0%, #04c1ff 55%, #eda145 100%)', icon: 'book-open', rotate: -8, x: 6, y: 18 },
-  { bg: 'linear-gradient(135deg, #7a2e38 0%, #e0455b 50%, #f5a06b 100%)', icon: 'file-music', rotate: 0, x: 34, y: 6 },
-  { bg: 'linear-gradient(135deg, #6e4f2a 0%, #c98a3c 55%, #f5c080 100%)', icon: 'headphones', rotate: 8, x: 62, y: 18 },
-]
-
-function HymnalsGraphic({ t }: { t: Copy }) {
-  return (
-    <div role="img" aria-label={t.hymnals.graphicLabel} className="relative mx-auto w-full max-w-[520px]">
-      <div className="relative aspect-[520/400]">
-        <div
-          aria-hidden="true"
-          className="absolute inset-[8%] rounded-full opacity-30 blur-3xl"
-          style={{ backgroundImage: 'linear-gradient(90deg, #04c1ff, #eda145)' }}
-        />
-        {COVERS.map((c, i) => (
-          <div
-            key={i}
-            aria-hidden="true"
-            className="absolute flex aspect-[3/4] w-[32%] flex-col justify-between rounded-[18px] p-[5%] shadow-[0_24px_48px_-20px_rgba(0,0,0,0.8)] ring-1 ring-white/10"
-            style={{ left: `${c.x}%`, top: `${c.y}%`, transform: `rotate(${c.rotate}deg)`, backgroundImage: c.bg, zIndex: i === 1 ? 2 : 1 }}
-          >
-            <span className="flex size-10 items-center justify-center rounded-xl bg-black/25">
-              <img src={`/icons/${c.icon}.svg`} alt="" width={22} height={22} className="brightness-0 invert" />
-            </span>
-            <span className="flex flex-col gap-1.5">
-              <span className="h-2 w-3/4 rounded-full bg-white/70" />
-              <span className="h-2 w-1/2 rounded-full bg-white/40" />
-            </span>
-          </div>
-        ))}
-        <div
-          aria-hidden="true"
-          className="absolute bottom-[2%] left-1/2 z-10 flex w-[86%] -translate-x-1/2 items-center gap-2.5 rounded-full border border-line bg-bg/95 px-4 py-3 shadow-[0_16px_40px_-16px_rgba(0,0,0,0.9)]"
-        >
-          <Icon name="search" size={18} />
-          <span className="truncate text-[14px] text-muted">{t.hymnals.search}</span>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 function Hymnals({ t }: { t: Copy }) {
   return (
-    <section id="hymnals" aria-labelledby="hymnals-title" className="relative overflow-x-clip bg-surface">
-      <LooseNotes
-        notes={[
-          { glyph: 'clef', left: '2%', top: '14%', size: 54, rotate: -8, drift: 90, tone: 'cyan', opacity: 0.12 },
-          { glyph: 'eighth', left: '44%', top: '70%', size: 40, rotate: 10, drift: 50, opacity: 0.14 },
-          { glyph: 'beamed', left: '92%', top: '10%', size: 56, rotate: -12, drift: 110, tone: 'orange', opacity: 0.14 },
-        ]}
-      />
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-12 px-5 py-16 lg:flex-row lg:items-center lg:gap-16 lg:px-10 lg:py-[88px] xl:gap-24 xl:px-[120px]">
-        <div className="reveal relative flex min-w-0 flex-1 flex-col gap-5">
-          <Eyebrow>{t.hymnals.eyebrow}</Eyebrow>
-          <h2
-            id="hymnals-title"
-            className="text-[32px] leading-[38px] font-extrabold tracking-[-0.48px] text-text lg:text-[44px] lg:leading-[52px] lg:tracking-[-0.66px]"
-          >
-            {t.hymnals.title}
-          </h2>
-          <p className="text-[17px] leading-[27px] text-muted">{t.hymnals.body}</p>
-          <CheckList items={t.hymnals.bullets} />
-        </div>
-        <div className="reveal relative flex-1">
-          <HymnalsGraphic t={t} />
-        </div>
+    <section id="hymnals" aria-labelledby="hymnals-title" className="wrap grid gap-10 pt-24 lg:grid-cols-12 lg:gap-8 lg:pt-36">
+      <div className="flex flex-col gap-5 lg:col-span-5">
+        <h2 id="hymnals-title" className="text-text">
+          {t.hymnals.title}
+        </h2>
+        <p className="lead">{t.hymnals.body}</p>
       </div>
+      <ol className="border-b border-line lg:col-span-6 lg:col-start-7">
+        {t.hymnals.bullets.map((b, i) => (
+          <li key={b} className="flex items-baseline gap-5 border-t border-line py-5">
+            <span className="w-6 text-[15px] font-semibold text-amber tabular-nums">{i + 1}</span>
+            <span className="text-[19px] leading-[27px] font-semibold text-text">{b}</span>
+          </li>
+        ))}
+      </ol>
     </section>
   )
 }
 
-function CheckList({ items }: { items: string[] }) {
-  return (
-    <ul className="flex flex-col gap-[14px] pt-2">
-      {items.map((b) => (
-        <li key={b} className="flex items-center gap-3 text-[16px] font-medium text-text">
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-surface2">
-            <Icon name="check" size={14} />
-          </span>
-          {b}
-        </li>
-      ))}
-    </ul>
-  )
-}
+/* ---------- Composers ---------- */
 
-/* ---------- Features ---------- */
-
-function Features({ t }: { t: Copy }) {
+function ComposerCard({ t }: { t: Copy }) {
+  const c = t.composers.card
   return (
-    <section id="features" aria-labelledby="features-title" className="relative overflow-x-clip">
-      <LooseNotes
-        notes={[
-          { glyph: 'quarter', left: '6%', top: '8%', size: 34, rotate: 12, drift: 70, tone: 'cyan', opacity: 0.16 },
-          { glyph: 'beamed', left: '84%', top: '4%', size: 60, rotate: 8, drift: 100, opacity: 0.14 },
-          { glyph: 'eighth', left: '3%', top: '62%', size: 44, rotate: -10, drift: 120, tone: 'orange', opacity: 0.12 },
-          { glyph: 'eighth', left: '95%', top: '58%', size: 36, rotate: 14, drift: 60, tone: 'cyan', opacity: 0.12 },
-        ]}
-      />
-      <div className="mx-auto flex max-w-[1440px] flex-col items-center gap-12 px-5 pt-16 pb-10 lg:px-10 lg:pt-28 lg:pb-14 xl:px-[120px]">
-        <div className="reveal relative flex max-w-[620px] flex-col items-center gap-[14px] text-center">
-          <Eyebrow>{t.features.eyebrow}</Eyebrow>
-          <h2
-            id="features-title"
-            className="text-[32px] leading-[38px] font-extrabold tracking-[-0.48px] text-text lg:text-[44px] lg:leading-[52px] lg:tracking-[-0.66px]"
-          >
-            {t.features.title}
-          </h2>
-          <p className="text-[17px] leading-[27px] text-muted">{t.features.body}</p>
-        </div>
-        <ul className="grid w-full gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {t.features.items.map((f) => (
-            <li key={f.icon} className="reveal relative flex flex-col gap-3 rounded-[20px] border border-line bg-surface p-7">
-              <span className="flex size-11 items-center justify-center rounded-xl bg-surface2">
-                <Icon name={f.icon} />
-              </span>
-              <h3 className="text-[19px] leading-[26px] font-bold text-text">{f.title}</h3>
-              <p className="text-[15px] leading-[23px] text-muted">{f.body}</p>
-            </li>
-          ))}
-        </ul>
+    <div
+      role="img"
+      aria-label={t.composers.graphicLabel}
+      className="screen mx-auto flex w-full max-w-[440px] flex-col gap-6 rounded-[28px] bg-surface p-6 lg:p-8"
+    >
+      <div aria-hidden="true" className="flex items-center gap-4">
+        <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-surface2">
+          <Icon name="mic" size={26} />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-[20px] font-bold text-text">{c.name}</span>
+          <span className="truncate text-[14px] text-muted">{c.handle}</span>
+        </span>
+        <span className="ml-auto rounded-full bg-surface2 px-3 py-1 text-[13px] font-semibold text-amber">{c.role}</span>
       </div>
-    </section>
-  )
-}
-
-/* ---------- Showcases ---------- */
-
-// Figma "Phone" frame: 520 × 620 — panel, glow and a 277 px phone screen.
-const SHOW_W = 520
-const SHOW_H = 620
-
-function ShowcasePhone({ src, alt, glow, bare }: { src: string; alt: string; glow: string; bare?: boolean }) {
-  return (
-    <div className="reveal relative mx-auto aspect-[520/620] w-full max-w-[520px] shrink-0 lg:mx-0 lg:w-[520px]">
-      <img
-        src={glow}
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute max-w-none"
-        style={place(SHOW_W, SHOW_H, -10, 40, 540, 540)}
-      />
-      {/* Phone screens are cropped to the phone body; round the corners and add the shadow here. */}
-      <img
-        src={src}
-        alt={alt}
-        width={bare ? 330 : 276.5}
-        height={bare ? 714.5 : 599.5}
-        loading="lazy"
-        decoding="async"
-        className={PHONE_IMG}
-        style={{ ...place(SHOW_W, SHOW_H, 121.4, 10, 277.2), borderRadius: bare ? '12% / 5.6%' : PHONE_RADIUS }}
-      />
+      <div aria-hidden="true" className="flex gap-6 border-b border-line text-[15px] font-semibold">
+        <span className="border-b-2 border-amber pb-2.5 text-text">{c.hymns}</span>
+        <span className="pb-2.5 text-muted">{c.hymnals}</span>
+      </div>
+      <ul aria-hidden="true" className="flex flex-col gap-3">
+        {['w-2/3', 'w-1/2', 'w-3/5'].map((w) => (
+          <li key={w} className="flex items-center gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface2">
+              <Icon name="file-music" size={20} />
+            </span>
+            <span className="flex flex-1 flex-col gap-2">
+              <span className={`h-2 rounded-full bg-pill ${w}`} />
+              <span className="h-2 w-1/4 rounded-full bg-line" />
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
 
-function Showcase({
-  id,
-  copy,
-  img,
-  glow,
-  phoneFirst,
-  bare,
-}: {
-  id: string
-  copy: Copy['listen']
-  img: string
-  glow: string
-  phoneFirst: boolean
-  bare?: boolean
-}) {
+function Composers({ t }: { t: Copy }) {
   return (
-    <section aria-labelledby={`${id}-title`} className="overflow-x-clip">
-      <div
-        className={`mx-auto flex max-w-[1440px] flex-col gap-10 px-5 py-10 lg:items-center lg:gap-16 lg:px-10 lg:py-14 xl:gap-24 xl:px-[120px] ${
-          phoneFirst ? 'lg:flex-row' : 'lg:flex-row-reverse'
-        }`}
-      >
-        <ShowcasePhone src={img} alt={copy.alt} glow={glow} bare={bare} />
-        <div className="reveal flex min-w-0 flex-1 flex-col gap-5">
-          <Eyebrow>{copy.eyebrow}</Eyebrow>
-          <h2
-            id={`${id}-title`}
-            className="text-[32px] leading-[38px] font-extrabold tracking-[-0.48px] text-text lg:text-[40px] lg:leading-[48px]"
-          >
-            {copy.title}
-          </h2>
-          <p className="text-[17px] leading-[28px] text-muted">{copy.body}</p>
-          <CheckList items={copy.bullets} />
-        </div>
+    <section
+      id="composers"
+      aria-labelledby="composers-title"
+      className="wrap grid items-center gap-12 pt-24 lg:grid-cols-12 lg:gap-8 lg:pt-36"
+    >
+      <div className="lg:col-span-5">
+        <ComposerCard t={t} />
+      </div>
+      <div className="flex flex-col gap-5 lg:col-span-6 lg:col-start-7">
+        <h2 id="composers-title" className="text-text">
+          {t.composers.title}
+        </h2>
+        <p className="lead">{t.composers.body}</p>
+        <Facts items={t.composers.bullets.map((body) => ({ body }))} />
       </div>
     </section>
   )
@@ -467,173 +426,86 @@ function Showcase({
 /* ---------- Hymn Studio ---------- */
 
 function Studio({ t }: { t: Copy }) {
+  const [active, setActive] = useState(0)
   return (
-    <section id="studio" aria-labelledby="studio-title">
-      <div className="mx-auto max-w-[1440px] px-5 py-10 lg:px-10 lg:py-14 xl:px-[120px]">
-        <div className="reveal rounded-[28px] bg-linear-to-r from-cyan/80 to-orange/80 p-px">
-          <div className="flex items-center gap-16 rounded-[27px] bg-surface px-6 py-10 sm:px-14 sm:py-[52px]">
-            <div className="flex min-w-0 flex-1 flex-col items-start gap-4">
-              <Eyebrow tone="text-amber">{t.studio.eyebrow}</Eyebrow>
-              <h2
-                id="studio-title"
-                className="text-[28px] leading-[35px] font-extrabold tracking-[-0.34px] text-text lg:text-[34px] lg:leading-[42px]"
-              >
-                {t.studio.title}
-              </h2>
-              <p className="text-[16px] leading-[26px] text-muted">{t.studio.body}</p>
-              <div className="flex flex-col items-start gap-3 pt-2 sm:flex-row sm:flex-wrap">
-                <GradientButton href={LINKS.studioDownload}>{t.studio.download}</GradientButton>
-                <OutlineButton href={LINKS.studioHowItWorks}>{t.studio.how}</OutlineButton>
-              </div>
-              <p className="text-[13px] text-muted">{t.studio.platforms}</p>
+    <section id="studio" aria-labelledby="studio-title" className="mt-24 bg-surface lg:mt-36">
+      <div className="wrap py-20 lg:py-28">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between lg:gap-16">
+          <h2 id="studio-title" className="max-w-[17em] text-text">
+            {t.studio.title}
+          </h2>
+          <div className="flex shrink-0 flex-col gap-3 lg:items-end">
+            <div className="flex flex-wrap gap-3">
+              <a href={LINKS.studioDownload} className="btn btn-primary">
+                {t.studio.download}
+              </a>
+              <a href={LINKS.studioHowItWorks} className="btn btn-quiet">
+                {t.studio.how}
+              </a>
             </div>
-            <ol aria-label={t.studio.stepsLabel} className="hidden shrink-0 items-center gap-3 lg:flex">
-              {t.studio.steps.map((s, i) => (
-                <li key={s.icon} className="flex items-center gap-3">
-                  {i > 0 && <Icon name="arrow-right" size={18} className="opacity-60" />}
-                  <div className="flex w-[132px] flex-col items-start gap-2.5 rounded-2xl border border-line bg-bg p-[18px]">
-                    <span className="flex size-10 items-center justify-center rounded-[10px] bg-surface2">
-                      <Icon name={s.icon} />
-                    </span>
-                    <span className="text-[15px] font-bold whitespace-nowrap text-text">{s.title}</span>
-                    <span className="text-[12px] whitespace-nowrap text-muted">{s.note}</span>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <p className="text-[14px] text-muted">{t.studio.platforms}</p>
           </div>
         </div>
-        <div id="studio-how" className="flex flex-col gap-8 pt-14 lg:pt-16">
-          <h3 className="text-[24px] leading-[30px] font-extrabold text-text lg:text-[28px] lg:leading-[34px]">
-            {t.studio.shotsTitle}
-          </h3>
-          <ol className="grid gap-6 md:grid-cols-3">
-            {t.studio.shots.map((s) => (
-              <li key={s.img} className="reveal flex flex-col gap-4 rounded-[20px] border border-line bg-surface p-4 pb-6">
-                <img
-                  src={s.img}
-                  alt={s.alt}
-                  width={1276}
-                  height={787}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-auto w-full rounded-[8px] ring-1 ring-white/15"
-                />
-                <div className="flex flex-col gap-2 px-2">
-                  <h4 className="text-[18px] leading-[24px] font-bold text-text">{s.title}</h4>
-                  <p className="text-[15px] leading-[23px] text-muted">{s.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function ComposerCard({ t }: { t: Copy }) {
-  const c = t.composers.card
-  return (
-    <div role="img" aria-label={t.composers.graphicLabel} className="relative mx-auto w-full max-w-[440px]">
-      <div
-        aria-hidden="true"
-        className="absolute inset-[6%] rounded-full opacity-25 blur-3xl"
-        style={{ backgroundImage: 'linear-gradient(90deg, #eda145, #04c1ff)' }}
-      />
-      <div aria-hidden="true" className="relative flex flex-col gap-6 rounded-[28px] border border-line bg-surface p-6 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] lg:p-8">
-        <div className="flex items-center gap-4">
-          <span
-            className="flex size-16 shrink-0 items-center justify-center rounded-full"
-            style={{ backgroundImage: 'linear-gradient(135deg, #04c1ff, #eda145)' }}
-          >
-            <img src="/icons/mic.svg" alt="" width={26} height={26} className="brightness-0 invert" />
-          </span>
-          <span className="flex min-w-0 flex-col gap-1">
-            <span className="truncate text-[20px] font-bold text-text">{c.name}</span>
-            <span className="truncate text-[14px] text-muted">{c.handle}</span>
-          </span>
-          <span className="ml-auto rounded-full bg-amber/15 px-3 py-1 text-[12px] font-semibold text-amber">{c.role}</span>
-        </div>
-        <div className="flex gap-3">
-          {[c.hymns, c.hymnals].map((label, i) => (
-            <span key={label} className="flex flex-1 flex-col gap-1 rounded-2xl bg-surface2 px-4 py-3">
-              <span className="text-[22px] font-extrabold text-text">{i === 0 ? 12 : 2}</span>
-              <span className="text-[13px] text-muted">{label}</span>
-            </span>
+        <p className="lead mt-6">{t.studio.body}</p>
+        <div className="swap mt-12 lg:mt-16">
+          {t.studio.shots.map((s, i) => (
+            <img
+              key={s.img}
+              src={s.img}
+              alt={s.alt}
+              width={1276}
+              height={787}
+              loading="lazy"
+              decoding="async"
+              data-on={i === active}
+              aria-hidden={i === active ? undefined : true}
+              className="screen h-auto w-full rounded-[10px]"
+            />
           ))}
         </div>
-        <ul className="flex flex-col gap-3">
-          {['#04c1ff', '#9b7bff', '#eda145'].map((tone) => (
-            <li key={tone} className="flex items-center gap-3 rounded-2xl bg-surface2/60 p-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ background: tone }}>
-                <img src="/icons/file-music.svg" alt="" width={20} height={20} className="brightness-0 invert" />
-              </span>
-              <span className="flex flex-1 flex-col gap-1.5">
-                <span className="h-2 w-2/3 rounded-full bg-white/60" />
-                <span className="h-2 w-1/3 rounded-full bg-white/25" />
-              </span>
+        <ol aria-label={t.studio.stepsLabel} className="mt-8 grid gap-x-8 gap-y-2 md:grid-cols-3">
+          {t.studio.shots.map((s, i) => (
+            <li key={s.img}>
+              <button
+                type="button"
+                aria-pressed={i === active}
+                onClick={() => setActive(i)}
+                className={`flex w-full flex-col gap-2 border-t-2 py-4 text-left transition-colors ${
+                  i === active ? 'border-cyan' : 'border-line hover:border-pill'
+                }`}
+              >
+                <span className="text-[19px] leading-[26px] font-bold text-text">{s.title}</span>
+                <span className={`text-[15px] leading-[23px] text-muted ${i === active ? '' : 'max-md:hidden'}`}>{s.body}</span>
+              </button>
             </li>
           ))}
-        </ul>
-      </div>
-    </div>
-  )
-}
-
-function Composers({ t }: { t: Copy }) {
-  return (
-    <section id="composers" aria-labelledby="composers-title" className="relative overflow-x-clip bg-surface">
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-12 px-5 py-16 lg:flex-row-reverse lg:items-center lg:gap-16 lg:px-10 lg:py-[88px] xl:gap-24 xl:px-[120px]">
-        <div className="reveal relative flex min-w-0 flex-1 flex-col gap-5">
-          <Eyebrow tone="text-amber">{t.composers.eyebrow}</Eyebrow>
-          <h2
-            id="composers-title"
-            className="text-[32px] leading-[38px] font-extrabold tracking-[-0.48px] text-text lg:text-[44px] lg:leading-[52px] lg:tracking-[-0.66px]"
-          >
-            {t.composers.title}
-          </h2>
-          <p className="text-[17px] leading-[27px] text-muted">{t.composers.body}</p>
-          <CheckList items={t.composers.bullets} />
-        </div>
-        <div className="reveal relative flex-1">
-          <ComposerCard t={t} />
-        </div>
+        </ol>
       </div>
     </section>
   )
 }
 
-/* ---------- Final CTA + footer ---------- */
+/* ---------- Close + footer ---------- */
 
-function FinalCta({ t }: { t: Copy }) {
+function Close({ t, lang }: { t: Copy; lang: Lang }) {
   return (
-    <section id="download" aria-labelledby="cta-title" className="relative overflow-clip">
-      <div className="relative mx-auto flex max-w-[1440px] flex-col items-center gap-6 px-5 pt-16 pb-20 text-center lg:px-10 lg:pt-24 lg:pb-28 xl:px-[120px]">
-        <img
-          src="/img/cta-glow.svg"
-          alt=""
-          aria-hidden="true"
-          width={840}
-          height={540}
-          className="pointer-events-none absolute top-[-50px] left-1/2 max-w-none -translate-x-1/2"
-        />
-        <FlowingStaff id="cta" wave amp={30} scale={3.2} stretch={1.6} className="absolute inset-x-0 top-1/4 h-1/2 w-full" opacity={0.18} />
-        <img src="/img/exalto-mark-cta.svg" alt="" aria-hidden="true" width={55.2} height={64} className="reveal relative" />
-        <h2
-          id="cta-title"
-          className="relative max-w-[760px] text-[36px] leading-[42px] font-extrabold tracking-[-0.65px] text-text lg:text-[52px] lg:leading-[60px] lg:tracking-[-0.936px]"
-        >
+    <section id="download" aria-labelledby="cta-title" className="wrap grid gap-12 pt-24 lg:grid-cols-12 lg:gap-8 lg:pt-36">
+      <div className="flex flex-col gap-6 lg:col-span-7 lg:pb-32">
+        <h2 id="cta-title" className="max-w-[12em] text-(length:--text-display-s) text-text">
           {t.cta.title}
         </h2>
-        <p className="relative text-[17px] leading-[27px] text-muted lg:text-[18px] lg:leading-[28px]">{t.cta.body}</p>
-        <div className="relative flex justify-center pt-2">
-          <StoreButtons t={t} />
-        </div>
-        <p className="relative flex flex-col items-center gap-3 pt-1 text-[15px] text-muted sm:flex-row sm:justify-center">
-          {t.web.note}
-          <OutlineButton href={LINKS.webApp}>{t.web.open}</OutlineButton>
+        <p className="lead">{t.cta.body}</p>
+        <StoreButtons t={t} />
+        <p className="text-[15px] text-muted">
+          {t.web.note}{' '}
+          <a href={LINKS.webApp} className="link font-semibold text-text">
+            {t.web.open}
+          </a>
         </p>
+      </div>
+      {/* The phone stands on the footer: its lower half is cut by the fold. */}
+      <div className="mx-auto h-[380px] w-full max-w-[300px] overflow-hidden lg:col-span-4 lg:col-start-9 lg:h-auto lg:max-w-none lg:self-stretch">
+        <Phone src={`/img/phone-hymns-${lang}.webp`} alt={t.cta.phoneAlt} />
       </div>
     </section>
   )
@@ -642,41 +514,41 @@ function FinalCta({ t }: { t: Copy }) {
 function Footer({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => void }) {
   const other: Lang = lang === 'es' ? 'en' : 'es'
   return (
-    <footer className="border-t border-line">
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-5 pt-8 pb-10 lg:flex-row lg:items-center lg:justify-between lg:px-10 xl:px-[120px]">
-        <div className="flex items-center gap-4">
+    <footer className="bg-ink">
+      <div className="wrap flex flex-col gap-8 pt-12 pb-14">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <Logo size="footer" />
-          <p className="text-[14px] text-muted">© 2026 Exalto</p>
+          <nav aria-label={t.footer.label}>
+            <ul className="flex flex-wrap gap-x-7 gap-y-2 text-[15px] font-medium text-muted">
+              <li>
+                <a href={LINKS.privacy} className="transition-colors hover:text-text">
+                  {t.footer.privacy}
+                </a>
+              </li>
+              <li>
+                <a href={LINKS.terms} className="transition-colors hover:text-text">
+                  {t.footer.terms}
+                </a>
+              </li>
+              <li>
+                <a href={LINKS.support} className="transition-colors hover:text-text">
+                  {t.footer.support}
+                </a>
+              </li>
+              <li>
+                <a href={LINKS.contact} className="transition-colors hover:text-text">
+                  {t.footer.contact}
+                </a>
+              </li>
+              <li>
+                <button type="button" lang={other} onClick={() => setLang(other)} className="transition-colors hover:text-text">
+                  {t.langSwitch.other}
+                </button>
+              </li>
+            </ul>
+          </nav>
         </div>
-        <nav aria-label={t.footer.label}>
-          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[14px] font-medium text-muted lg:gap-x-7">
-            <li>
-              <a href={LINKS.privacy} className="hover:text-text">
-                {t.footer.privacy}
-              </a>
-            </li>
-            <li>
-              <a href={LINKS.terms} className="hover:text-text">
-                {t.footer.terms}
-              </a>
-            </li>
-            <li>
-              <a href={LINKS.support} className="hover:text-text">
-                {t.footer.support}
-              </a>
-            </li>
-            <li>
-              <a href={LINKS.contact} className="hover:text-text">
-                {t.footer.contact}
-              </a>
-            </li>
-            <li>
-              <button type="button" lang={other} onClick={() => setLang(other)} className="hover:text-text">
-                {t.langSwitch.other}
-              </button>
-            </li>
-          </ul>
-        </nav>
+        <p className="border-t border-line pt-6 text-[14px] leading-[22px] text-muted">{t.footer.colophon}</p>
       </div>
     </footer>
   )
@@ -805,27 +677,13 @@ export default function App() {
 function Landing({ t, lang }: { t: Copy; lang: Lang }) {
   return (
     <>
-        <Hero t={t} lang={lang} />
-        <Hymnals t={t} />
-        <Features t={t} />
-        <Showcase
-          id="listen"
-          copy={t.listen}
-          img={`/img/phone-queue-${lang}.webp`}
-          glow="/img/glow-listen.svg"
-          phoneFirst
-        />
-        <Showcase
-          id="practice"
-          copy={t.practice}
-          img={`/img/phone-practice-${lang}.webp`}
-          glow="/img/glow-score.svg"
-          phoneFirst={false}
-          bare
-        />
-        <Composers t={t} />
-        <Studio t={t} />
-        <FinalCta t={t} />
+      <Hero t={t} />
+      <HymnPath t={t} />
+      <Switcher t={t} lang={lang} />
+      <Hymnals t={t} />
+      <Composers t={t} />
+      <Studio t={t} />
+      <Close t={t} lang={lang} />
     </>
   )
 }
