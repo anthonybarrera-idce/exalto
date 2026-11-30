@@ -67,8 +67,25 @@ export function PracticePage() {
       // private storage unavailable: just this session
     }
   }
+  // "Just notes" only: a pitch sung again straight away keeps sounding; remembered on this computer.
+  const [holdRepeats, setHoldRepeatsState] = useState(() => {
+    try {
+      return localStorage.getItem("studio.holdRepeats") === "1"
+    } catch {
+      return false
+    }
+  })
+  const setHoldRepeats = (on: boolean) => {
+    setHoldRepeatsState(on)
+    try {
+      localStorage.setItem("studio.holdRepeats", on ? "1" : "0")
+    } catch {
+      // private storage unavailable: just this session
+    }
+  }
   const [sound, setSound] = useSound()
   const [tonesReady, setTonesReady] = useState(false)
+  const [heldReady, setHeldReady] = useState(false)
   // When the sound changes mid-song, pick up at the same spot in the new tracks.
   const resume = useRef<{ t: number; play: boolean } | null>(null)
   useEffect(() => {
@@ -76,7 +93,17 @@ export function PracticePage() {
     setTonesReady(false)
     studio.ensureTones(detail.slug).then(() => setTonesReady(true)).catch(() => setTonesReady(false))
   }, [detail?.slug, sound])
-  const track = sound === "tone" && tonesReady ? "tone" : "piano"
+  // The held-note tracks are rendered on first use, and again after the score changes.
+  useEffect(() => {
+    setHeldReady(false)
+    if (!detail || sound !== "tone" || !holdRepeats || detail.review.kind === "lyrics") return
+    let live = true
+    studio.ensureTones(detail.slug, true).then(() => live && setHeldReady(true)).catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [detail?.slug, detail?.transcription, sound, holdRepeats])
+  const track = sound === "tone" && holdRepeats && heldReady ? "toneheld" : sound === "tone" && tonesReady ? "tone" : "piano"
   // (the app's own playhead: the audio element has already reset by the time effects run)
   useEffect(() => {
     resume.current = { t: time, play: playing }
@@ -240,7 +267,12 @@ export function PracticePage() {
 
       <div className="mb-2 flex flex-wrap items-center gap-x-6 gap-y-2">
       <SoundSwitch sound={sound} onChange={setSound} />
-      {sound === "tone" && !tonesReady && <span className="text-xs text-muted-foreground">{t("practice.preparing")}</span>}
+      {sound === "tone" && (!tonesReady || (holdRepeats && !heldReady)) && <span className="text-xs text-muted-foreground">{t("practice.preparing")}</span>}
+      <label className={cn("flex w-fit items-center gap-2 text-sm", sound !== "tone" && "opacity-50")} title={t("practice.holdRepeatsHint")}>
+        <Switch checked={holdRepeats} onCheckedChange={setHoldRepeats} disabled={sound !== "tone"} />
+        {t("practice.holdRepeats")}
+        {sound !== "tone" && <span className="text-muted-foreground">{t("practice.holdRepeatsOnly")}</span>}
+      </label>
       <label className="flex w-fit items-center gap-2 text-sm">
         <Switch checked={shapes} onCheckedChange={setShapes} />
         {t("practice.shapeNotes")}

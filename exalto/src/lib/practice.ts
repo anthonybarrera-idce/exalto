@@ -74,22 +74,32 @@ export async function loadPractice(hymnId: string, url: string, version = PRACTI
   }
 }
 
-export function playEvents(data: PracticeData): PlayEvent[] {
+/**
+ * The notes to sound. With `holdRepeats`, a voice that sings the same pitch again straight away
+ * (no rest between) keeps sounding instead of starting the note anew, as singers carry a pitch
+ * from one syllable to the next.
+ */
+export function playEvents(data: PracticeData, holdRepeats = false): PlayEvent[] {
   const out: PlayEvent[] = [];
   for (const voice of VOICES) {
-    let held: PlayEvent | null = null;
+    let held: PlayEvent | null = null; // a tied note still to be continued
+    let prev: PlayEvent | null = null; // the voice's last sounding note
     for (const n of data.voices[voice].notes) {
       if (n.rest || n.midi == null) {
-        held = null;
+        held = prev = null;
         continue;
       }
-      if (held && (n.tie === 'stop' || n.tie === 'continue') && held.midi === n.midi) {
-        held.dur = n.start + n.dur - held.start;
+      const tied: boolean = !!held && (n.tie === 'stop' || n.tie === 'continue') && held.midi === n.midi;
+      const repeated: boolean = holdRepeats && !!prev && prev.midi === n.midi && Math.abs(prev.start + prev.dur - n.start) < 1e-3;
+      const into: PlayEvent | null = tied ? held : repeated ? prev : null;
+      if (into) {
+        into.dur = n.start + n.dur - into.start;
+        prev = into;
       } else {
-        held = { id: n.id, voice, midi: n.midi, start: n.start, dur: n.dur };
-        out.push(held);
+        prev = { id: n.id, voice, midi: n.midi, start: n.start, dur: n.dur };
+        out.push(prev);
       }
-      if (n.tie !== 'start' && n.tie !== 'continue') held = null;
+      held = n.tie === 'start' || n.tie === 'continue' ? prev : null;
     }
   }
   return out.sort((a, b) => a.start - b.start);

@@ -17,6 +17,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useSound } from "@/hooks/use-sound"
 import { useStudio } from "@/hooks/use-studio"
 import { barLength, barStatus, groupBars } from "@/lib/notes"
+import { editedNotes, noteSpot } from "@/lib/note-spot"
 import { dismissFlag, displayHeads, openFlags, type OpenFlag } from "@/lib/flags"
 import type { HymnState, Plan } from "@/lib/ai-chat"
 import { cleanLyrics, lyricsToPlainText, parseLyricText } from "@/lib/lyric-blocks"
@@ -103,10 +104,18 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
   const selPiece = sel && current ? current.pieces[sel.piece] : undefined
   const selNote = selPiece ? pages[selPiece.pi]?.measures[selPiece.mi]?.[sel!.voice][sel!.i] : undefined
   const shownPiece = selPiece?.pi === page ? selPiece : current?.pieces.find((x) => x.pi === page)
+  // The note is ringed where its pitch sits on the staff now: an edit that changes the pitch moves the ring.
+  const spot = selPiece?.pi === page ? noteSpot(pages[selPiece.pi], selNote) : null
+  // Notes changed by hand on this page (marked on the page image).
+  const edited = useMemo(
+    () => editedNotes(pages[page], detail.transcription.pages[page]).map((e) => ({ ...e, label: noteName(e.pitch) })),
+    [pages, page, detail, noteName],
+  )
+  const selEdited = !!spot && edited.some((e) => e.box.every((v, i) => v === spot[i]))
   const focus = {
     measure: shownPiece ? pages[shownPiece.pi].measures[shownPiece.mi]?.box ?? null : null,
-    note: selPiece?.pi === page ? selNote?.box ?? null : null,
-    label: selNote ? `${noteName(selNote.pitch)} · ${durName(selNote.dur)}` : undefined,
+    note: spot,
+    label: selNote ? `${noteName(selNote.pitch)} · ${durName(selNote.dur)}${selEdited ? ` · ${t("review.edited")}` : ""}` : undefined,
   }
   // Selecting a note on the other page of a split measure turns to that page.
   useEffect(() => {
@@ -288,15 +297,21 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
               size={[W, H]}
               heads={displayHeads(p, flagged, page)}
               showOk={showOk}
+              edited={edited}
               measure={focus.measure}
               note={focus.note}
               label={focus.label}
               pulse={pulse}
               follow={follow}
-              focusKey={`${page}:${barIdx}:${sel ? `${sel.piece}.${sel.voice}.${sel.i}` : "-"}`}
+              focusKey={`${page}:${barIdx}:${sel ? `${sel.piece}.${sel.voice}.${sel.i}` : "-"}:${focus.note ? Math.round(focus.note[1]) : "-"}`}
               onPick={pickOnPage}
             />
             <div className="text-xs text-muted-foreground">{t("review.clickToSelect")}</div>
+            {edited.length > 0 && (
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="inline-block size-3 rounded-sm border-2 border-emerald-600 bg-emerald-600/15" /> {t("review.editedLegend", { count: edited.length })}
+              </div>
+            )}
             {!focus.measure && current?.pieces.some((x) => x.pi === page) && (
               <div className="text-xs text-muted-foreground">{t("review.noBoxes")}</div>
             )}

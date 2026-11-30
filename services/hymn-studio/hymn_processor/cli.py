@@ -122,6 +122,7 @@ def main():
     re_parser.add_argument("--no-audio", action="store_true", help="Skip rendering piano audio")
     tones_parser = subparsers.add_parser("tones", help="Render plain-tone ('just notes') practice tracks for a hymn")
     tones_parser.add_argument("--dir", required=True, help="The hymn's output folder")
+    tones_parser.add_argument("--held", action="store_true", help="Render the voice tracks with repeated notes held instead")
 
     args = parser.parse_args()
 
@@ -143,11 +144,11 @@ def main():
         import json as _json
         from pathlib import Path as _P
 
-        from .piano_render import render_tones
+        from .piano_render import render_tones, render_tones_held
 
         d = _P(args.dir)
         bpm = (_json.loads((d / "review.json").read_text()).get("bpm") or 80)
-        for k, v in render_tones(d / f"{d.name}.musicxml", d, d.name, bpm=bpm).items():
+        for k, v in (render_tones_held if args.held else render_tones)(d / f"{d.name}.musicxml", d, d.name, bpm=bpm).items():
             print(f"{k}: {v}")
     elif args.command == "practice":
         from .practice import write_practice

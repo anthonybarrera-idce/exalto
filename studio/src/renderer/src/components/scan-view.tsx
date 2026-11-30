@@ -13,6 +13,8 @@ type Props = {
   size: [number, number]
   heads: Head[]
   showOk: boolean
+  /** Notes changed by hand: marked (in green) where they sit now, linked to where the head was found */
+  edited?: { box: Box; from: Box; moved: boolean; label: string }[]
   /** The selected measure's box (shaded) */
   measure?: Box | null
   /** The selected note's box (ringed and labelled) */
@@ -29,12 +31,13 @@ type Props = {
 }
 
 const MAX = 8
+const EDITED = "#059669"
 
 /**
  * The page image with the detected noteheads drawn on top, zoomable and pannable:
  * pinch or ⌘/Ctrl + scroll to zoom at the pointer, scroll or drag to pan, buttons to zoom/fit.
  */
-export function ScanView({ src, alt, size: [W, H], heads, showOk, measure, note, label, pulse = 0, follow, focusKey, onPick }: Props) {
+export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], measure, note, label, pulse = 0, follow, focusKey, onPick }: Props) {
   const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const [cw, setCw] = useState(0)
@@ -191,6 +194,16 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, measure, note,
                 {!h.ok && <text x={h.x0} y={h.y1 + sw(14)} fill="#c026d3" fontSize={sw(12)} fontWeight={600}>{h.pitch}?</text>}
               </g>
             ))}
+            {edited.map((e, i) => {
+              const cx = (e.box[0] + e.box[2]) / 2
+              return (
+                <g key={`e${i}`}>
+                  {e.moved && <line x1={(e.from[0] + e.from[2]) / 2} y1={(e.from[1] + e.from[3]) / 2} x2={cx} y2={(e.box[1] + e.box[3]) / 2} stroke={EDITED} strokeWidth={sw(1.5)} strokeDasharray={`${sw(3)} ${sw(3)}`} />}
+                  <rect x={e.box[0] - sw(3)} y={e.box[1] - sw(3)} width={e.box[2] - e.box[0] + sw(6)} height={e.box[3] - e.box[1] + sw(6)} fill={EDITED} fillOpacity={0.15} stroke={EDITED} strokeWidth={sw(2)} rx={sw(4)} />
+                  <text x={e.box[2] + sw(5)} y={(e.box[1] + e.box[3]) / 2 + sw(4)} fill={EDITED} fontSize={sw(11)} fontWeight={700} stroke="#fff" strokeWidth={sw(3)} paintOrder="stroke">✎ {e.label}</text>
+                </g>
+              )
+            })}
             {note && (
               <g>
                 <circle key={pulse} cx={(note[0] + note[2]) / 2} cy={(note[1] + note[3]) / 2} r={sw(10)} fill="#0ea5e9" fillOpacity={0.35}>

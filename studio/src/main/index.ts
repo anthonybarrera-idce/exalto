@@ -450,11 +450,13 @@ ipcMain.handle("hymns:saveDetails", async (_e, slug: string, patch: Record<strin
 })
 
 // Plain-tone ("just notes") tracks for hymns converted before they existed: render once on demand.
-ipcMain.handle("hymns:ensureTones", async (_e, slug: string) => {
+// held: the same tracks with repeated notes held ("Hold repeated notes"); the converter removes them
+// whenever it re-renders the plain ones, so they are made again from the current score.
+ipcMain.handle("hymns:ensureTones", async (_e, slug: string, held = false) => {
   const dir = inOutDir(slug)
-  if (existsSync(join(dir, `${slug}-tone-soprano.wav`))) return true
+  if (existsSync(join(dir, `${slug}-${held ? "toneheld" : "tone"}-soprano.wav`))) return true
   await new Promise<void>((ok, fail) => {
-    const p = runCli(["tones", "--dir", dir])
+    const p = runCli(held ? ["tones", "--dir", dir, "--held"] : ["tones", "--dir", dir])
     let log = ""
     p.stderr?.on("data", (d) => (log += d))
     p.on("close", (code) => (code === 0 ? ok() : fail(new Error(log.slice(-400)))))

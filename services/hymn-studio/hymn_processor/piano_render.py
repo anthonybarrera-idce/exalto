@@ -176,8 +176,35 @@ def render(musicxml_path: Path, midi_path: Path, out_wav: Path, bpm: float = 80)
     return files, "fluidsynth" if use_fs else "built-in"
 
 
+def hold_repeats(events: list[tuple[float, float, int]]) -> list[tuple[float, float, int]]:
+    """One voice's notes with a pitch that is sung again straight away (no rest between) joined into
+    one long note, as singers carry a pitch from one syllable to the next."""
+    out: list[list] = []
+    last: dict[int, int] = {}  # pitch -> its latest note in `out`
+    for start, dur, midi in sorted(events):
+        i = last.get(midi)
+        if i is not None and abs(out[i][0] + out[i][1] - start) < 1e-3:
+            out[i][1] = start + dur - out[i][0]
+        else:
+            last[midi] = len(out)
+            out.append([start, dur, midi])
+    return [tuple(e) for e in out]
+
+
+def render_tones_held(musicxml_path: Path, out_dir: Path, slug: str, bpm: float = 80) -> dict[str, Path]:
+    """The four plain-tone voice tracks with repeated notes held (see hold_repeats):
+    <slug>-toneheld-<voice>.wav. Rendered when Hymn Studio's "Hold repeated notes" asks for them."""
+    tracks = {name: hold_repeats(ev) for name, ev in voice_events(musicxml_path, bpm).items()}
+    files = {name: out_dir / f"{slug}-toneheld-{name}.wav" for name, ev in tracks.items() if ev}
+    write_voice_set(tracks, files, "tone")
+    return files
+
+
 def render_tones(musicxml_path: Path, out_dir: Path, slug: str, bpm: float = 80) -> dict[str, Path]:
     """Plain-tone ("just notes") versions of the practice tracks: <slug>-tone.wav and <slug>-tone-<voice>.wav."""
+    # The score may have changed: held-note tracks made from the old one are rendered again when asked for.
+    for old in out_dir.glob(f"{slug}-toneheld-*.wav"):
+        old.unlink(missing_ok=True)
     tracks = {"all": note_events(musicxml_path, bpm), **voice_events(musicxml_path, bpm)}
     files = {name: out_dir / (f"{slug}-tone.wav" if name == "all" else f"{slug}-tone-{name}.wav")
              for name, ev in tracks.items() if ev}

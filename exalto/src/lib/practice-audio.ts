@@ -385,7 +385,10 @@ const TICK_MS = 40;
 
 /** Schedules the hymn's four voices against the audio clock, a little ahead of time. */
 export class PracticePlayer {
-  private events: PlayEvent[];
+  private written: PlayEvent[];
+  /** The same notes with repeated pitches joined into one long note (see playEvents). */
+  private joined: PlayEvent[];
+  private holdRepeats = false;
   private voiceGain = {} as Record<Voice, GainNode>;
   private bus: GainNode;
   private sounding: { end: number; v: Voicing }[] = [];
@@ -402,7 +405,8 @@ export class PracticePlayer {
 
   constructor(private data: PracticeData) {
     const { ctx, master } = audio();
-    this.events = playEvents(data);
+    this.written = playEvents(data);
+    this.joined = playEvents(data, true);
     this.bpm = data.tempo;
     this.bus = ctx.createGain();
     this.bus.connect(master);
@@ -411,6 +415,21 @@ export class PracticePlayer {
       this.voiceGain[v].connect(this.bus);
     }
     this.applyLevels();
+  }
+
+  /** Repeated pitches are only held by the sustained sounds; a piano note fades, so it is struck again. */
+  private get events() {
+    return this.holdRepeats && (this.sound === 'choir' || this.sound === 'tone') ? this.joined : this.written;
+  }
+
+  /** Keep a voice sounding through repeated notes of the same pitch (choir and plain notes only). */
+  setHoldRepeats(on: boolean) {
+    if (on === this.holdRepeats) return;
+    const wasPlaying = this.playing;
+    const at = this.beat();
+    if (wasPlaying) this.pause();
+    this.holdRepeats = on;
+    if (wasPlaying) this.play(at);
   }
 
   get playing() {

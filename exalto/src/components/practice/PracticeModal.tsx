@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AudioWaveform, Check, ChevronDown, ChevronLeft, Hand, Mic, MoveHorizontal, Music, Pause, Piano, Play, Shapes } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Reanimated, {
   cancelAnimation,
@@ -25,6 +25,7 @@ import { PracticePlayer, startNote, type Sound } from '@/lib/practice-audio';
 
 const SHAPES_KEY = 'exalto.practice.shapeNotes';
 const SPACING_KEY = 'exalto.practice.spacing';
+const HOLD_KEY = 'exalto.practice.holdRepeats';
 const TILE_GAP = 8;
 /** Narrowest voice tile that still shows its whole label (dot + "Contralto" at 12 pt). */
 const TILE_MIN = 92;
@@ -168,6 +169,17 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
     setShapesState(on);
     AsyncStorage.setItem(SHAPES_KEY, on ? '1' : '0').catch(() => {});
   };
+  // Sung sounds can carry a repeated pitch instead of starting it again; remembered on this device.
+  const [holdRepeats, setHoldRepeatsState] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem(HOLD_KEY)
+      .then((v) => v === '1' && setHoldRepeatsState(true))
+      .catch(() => {});
+  }, []);
+  const setHoldRepeats = (on: boolean) => {
+    setHoldRepeatsState(on);
+    AsyncStorage.setItem(HOLD_KEY, on ? '1' : '0').catch(() => {});
+  };
   const [active, setActive] = useState<{ voice: Voice; note: PracticeNote; holding: boolean; screenX: number } | null>(null);
   // Voice tiles: one row of four when the labels fit ("Contralto" included), else two rows of two.
   const [tilesW, setTilesW] = useState(0);
@@ -197,6 +209,7 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
     };
   }, [player, sound]);
   useEffect(() => player.setTempo(bpm), [player, bpm]);
+  useEffect(() => player.setHoldRepeats(holdRepeats), [player, holdRepeats]);
 
   // Follow-along, all on the UI thread (no JS work per frame). One shared beat clock drives both the
   // playhead and the scroll, so they can't fight: each frame it advances at the tempo, and the 120 ms
@@ -518,7 +531,7 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
 
       {/* Wraps onto a second line on narrow phones (iPhone SE) instead of running off the edge. */}
       <View style={styles.chipRow}>
-        <SoundMenu sound={sound} onChange={setSound} />
+        <SoundMenu sound={sound} onChange={setSound} holdRepeats={holdRepeats} onHoldRepeats={setHoldRepeats} />
         <Pressable onPress={() => setTapMode((m) => !m)} style={[styles.tapChip, tapMode && styles.tapChipOn]}>
           <Hand size={14} color={tapMode ? '#04131B' : Palette.text} />
           <ThemedText style={[styles.chipText, tapMode && { color: '#04131B' }]}>{t('practice.tapNote')}</ThemedText>
@@ -558,7 +571,19 @@ const SOUNDS: { id: Sound; label: StringKey; hint: StringKey; Icon: typeof Piano
 ];
 
 /** Sound picker: a button showing the current sound that opens a small menu of all of them. */
-function SoundMenu({ sound, onChange }: { sound: Sound; onChange: (s: Sound) => void }) {
+function SoundMenu({
+  sound,
+  onChange,
+  holdRepeats,
+  onHoldRepeats,
+}: {
+  sound: Sound;
+  onChange: (s: Sound) => void;
+  holdRepeats: boolean;
+  onHoldRepeats: (on: boolean) => void;
+}) {
+  // Only the sustained sounds hold a repeated pitch (a piano note fades, so it is struck again).
+  const holds = sound === 'choir' || sound === 'tone';
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const sheetEntering = useSheetEntering();
@@ -598,6 +623,19 @@ function SoundMenu({ sound, onChange }: { sound: Sound; onChange: (s: Sound) => 
                 {id === sound ? <Check size={18} color={Palette.cyan} /> : null}
               </Pressable>
             ))}
+            <View style={[styles.menuItem, styles.menuSwitch, !holds && { opacity: 0.5 }]}>
+              <View style={{ flex: 1 }}>
+                <ThemedText style={styles.menuItemText}>{t('practice.holdRepeats')}</ThemedText>
+                <ThemedText style={styles.mutedSmall}>{t('practice.holdRepeatsHint')}</ThemedText>
+              </View>
+              <Switch
+                value={holdRepeats}
+                onValueChange={onHoldRepeats}
+                trackColor={{ false: Palette.pill, true: Palette.cyan }}
+                thumbColor={Palette.text}
+                accessibilityLabel={t('practice.holdRepeats')}
+              />
+            </View>
             <ThemedText style={styles.menuCredit}>{t('practice.pianoCredit')}</ThemedText>
           </Reanimated.View>
         </View>
@@ -664,6 +702,7 @@ const styles = StyleSheet.create({
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 12 },
   menuItemOn: { backgroundColor: Palette.surface2 },
   menuItemText: { fontSize: 15, fontWeight: '600' },
+  menuSwitch: { marginTop: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Palette.pill, borderRadius: 0 },
   menuCredit: { color: Palette.muted, fontSize: 10, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 4 },
   tapChip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, borderWidth: 1, borderColor: Palette.line, paddingHorizontal: 10, paddingVertical: 8 },
   tapChipOn: { backgroundColor: Palette.cyan, borderColor: Palette.cyan },
