@@ -364,6 +364,8 @@
   width: 100%;
   max-width: 1440px;
   margin-inline: auto;
+  /* Behind the page's text: a floating note that strays over a label or a heading passes under it. */
+  z-index: -1;
   aspect-ratio: 100 / 118;
   --pw: 48cqw;
   --pt: 3cqw;
@@ -444,6 +446,52 @@
 @media (width < 48rem) {
   .deco {
     --travel: 0.6;
+  }
+}
+
+/* ---------- Staff waves ----------
+ * A wavy five-line staff behind the notes (`Staff` in ui.tsx). It drifts on scroll like a note
+ * (`--sy` times `--k`), fades out at both ends, and its wave slides slowly sideways: the drawing
+ * holds the wave twice, so moving it left by half its width loops without a seam.
+ */
+.staff {
+  position: absolute;
+  left: -6%;
+  display: block;
+  width: 112%;
+  overflow: clip;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  translate: 0 calc(var(--sy, 0) * var(--k, 0) * 1px);
+  will-change: translate;
+}
+.staff svg {
+  display: block;
+  width: 200%;
+  height: 100%;
+}
+.staff.far {
+  opacity: 0.6;
+  filter: blur(1px);
+}
+.staff.mid {
+  opacity: 0.85;
+}
+/* A staff's place down the page; the staff inside measures its scroll from here. */
+.field-staff {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 160px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes staff-flow {
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  .staff svg {
+    animation: staff-flow var(--flow, 100s) linear var(--shift, 0s) infinite;
   }
 }
 
@@ -783,7 +831,8 @@
     transition: none;
   }
   .stage-note,
-  .deco {
+  .deco,
+  .staff {
     translate: none;
   }
 }

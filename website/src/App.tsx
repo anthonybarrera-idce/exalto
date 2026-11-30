@@ -97,7 +97,7 @@ function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => 
     </>
   )
   return (
-    <header className="site-header wrap relative grid grid-cols-[auto_1fr] items-center gap-4 py-5 lg:grid-cols-[1fr_auto_1fr] lg:py-7">
+    <header className="site-header wrap relative z-10 grid grid-cols-[auto_1fr] items-center gap-4 py-5 lg:grid-cols-[1fr_auto_1fr] lg:py-7">
       <a href="/" aria-label="Exalto" className="justify-self-start rounded-md">
         <Logo />
       </a>
@@ -158,16 +158,16 @@ function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => 
 
 /* ---------- Hero ---------- */
 
-// The notes scattered behind the wordmark: place and size in % of the stage, tint, turn (deg) and
-// how far each one drifts as the page scrolls (`k`, in px per px scrolled).
+// The notes scattered behind the wordmark: place and size in % of the stage, tint and turn (deg).
+// A note's size is also its depth (see `Stage` in ui.tsx).
 const NOTES: StageNote[] = [
-  { head: 'oval', left: 16, top: 14, size: 10.4, tone: 'text-tint-amber', k: -0.12 },
-  { head: 'triangle', left: 8.5, top: 46, size: 7.6, tone: 'text-tint-teal', k: -0.3 },
-  { head: 'diamond', left: 30, top: 50, size: 8.3, tone: 'text-tint-sky', k: -0.2 },
-  { head: 'square', left: 64.6, top: 6, size: 6.7, tone: 'text-tint-orange', k: -0.26 },
-  { head: 'oval', left: 76, top: 26, size: 4.9, tone: 'text-tint-cyan', turn: 180, k: -0.4 },
-  { head: 'triangle', left: 72, top: 40, size: 11.8, tone: 'text-tint-peach', k: -0.08 },
-  { head: 'diamond', left: 57.6, top: 62, size: 4.4, tone: 'text-tint-ink', turn: 180, k: -0.34 },
+  { head: 'oval', left: 16, top: 14, size: 10.4, tone: 'text-tint-amber' },
+  { head: 'triangle', left: 8.5, top: 46, size: 7.6, tone: 'text-tint-teal' },
+  { head: 'diamond', left: 30, top: 50, size: 8.3, tone: 'text-tint-sky' },
+  { head: 'square', left: 64.6, top: 6, size: 6.7, tone: 'text-tint-orange' },
+  { head: 'oval', left: 76, top: 26, size: 4.9, tone: 'text-tint-cyan', turn: 180 },
+  { head: 'triangle', left: 72, top: 40, size: 11.8, tone: 'text-tint-peach' },
+  { head: 'diamond', left: 57.6, top: 62, size: 4.4, tone: 'text-tint-ink', turn: 180 },
 ]
 
 const LETTERS = 'EXALTO'.split('')

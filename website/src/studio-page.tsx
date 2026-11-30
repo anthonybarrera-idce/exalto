@@ -277,10 +277,10 @@ const LETTERS = 'STUDIO'.split('')
 
 // The notes behind the window, as on the home page's hero (see `StageNote` in ui.tsx).
 const NOTES: StageNote[] = [
-  { head: 'oval', left: 12, top: 20, size: 9, tone: 'text-tint-peach', k: -0.12 },
-  { head: 'triangle', left: 17, top: 48, size: 7, tone: 'text-tint-teal', k: -0.3 },
-  { head: 'square', left: 73, top: 6, size: 6, tone: 'text-tint-orange', k: -0.26 },
-  { head: 'diamond', left: 78, top: 44, size: 8.3, tone: 'text-tint-sky', k: -0.18 },
+  { head: 'oval', left: 12, top: 20, size: 9, tone: 'text-tint-peach' },
+  { head: 'triangle', left: 17, top: 48, size: 7, tone: 'text-tint-teal' },
+  { head: 'square', left: 73, top: 6, size: 6, tone: 'text-tint-orange' },
+  { head: 'diamond', left: 78, top: 44, size: 8.3, tone: 'text-tint-sky' },
 ]
 
 export function StudioPage({ lang }: { lang: Lang }) {

@@ -131,6 +131,52 @@ export function Deco({ head, className, speed, turn }: { head: Head; className: 
   )
 }
 
+/* ---------- Staff waves ----------
+ * The five lines of a music staff, drawn as one slow wave across the page behind the notes (see
+ * "Staff waves" in index.css). Like the notes they sit at three depths: a far staff is fine, soft
+ * and pale and lags behind the page; a near one is bolder and rises faster than it.
+ */
+const STAVES = {
+  far: { gap: 9, amp: 16, waves: 3, stroke: 1, k: 0.2, flow: 150 },
+  mid: { gap: 15, amp: 26, waves: 2, stroke: 1.25, k: 0.07, flow: 110 },
+  near: { gap: 24, amp: 38, waves: 2, stroke: 1.6, k: -0.14, flow: 80 },
+}
+export type Depth = keyof typeof STAVES
+
+// The wave is drawn twice side by side, so sliding it left by half its width loops without a seam.
+const STAFF_W = 2880
+function wave(y: number, amp: number, waves: number) {
+  let d = ''
+  for (let x = 0; x <= STAFF_W; x += 24) {
+    d += `${x ? 'L' : 'M'}${x},${(y + amp * Math.sin((x / STAFF_W) * waves * 4 * Math.PI)).toFixed(1)}`
+  }
+  return d
+}
+
+/**
+ * One wavy staff, filling its parent's width. `className` gives its place and colour, `turn` tilts
+ * it (deg), and `shift` starts the wave part-way along (0 to 1) so two staves don't rise together.
+ */
+export function Staff({ depth, className = '', turn = 0, shift = 0 }: { depth: Depth; className?: string; turn?: number; shift?: number }) {
+  const ref = useParallax('drift')
+  const s = STAVES[depth]
+  const h = s.gap * 4 + s.amp * 2 + 4
+  return (
+    <span
+      ref={ref}
+      aria-hidden="true"
+      className={`staff ${depth} ${className}`}
+      style={{ height: h, '--k': s.k, '--flow': `${s.flow}s`, '--shift': `${(-shift * s.flow).toFixed(0)}s`, rotate: turn ? `${turn}deg` : undefined } as CSSProperties}
+    >
+      <svg viewBox={`0 0 ${STAFF_W} ${h}`} preserveAspectRatio="none" fill="none" stroke="currentColor" strokeWidth={s.stroke}>
+        {[0, 1, 2, 3, 4].map((n) => (
+          <path key={n} d={wave(2 + s.amp + n * s.gap, s.amp, s.waves)} vectorEffect="non-scaling-stroke" />
+        ))}
+      </svg>
+    </span>
+  )
+}
+
 /* ---------- Note field ----------
  * Shape notes scattered down the whole page, behind the content, at three depths: far notes are
  * small, soft and pale and lag behind the page; near ones are large and rise faster than it; the
@@ -141,6 +187,8 @@ const DEPTHS = [
   { name: 'mid', min: 46, max: 68, k: 0.08 },
   { name: 'near', min: 92, max: 132, k: -0.22 },
 ]
+const FIELD_ORDER = [0, 1, 0, 2, 0, 1]
+const FIELD_STAVES: Depth[] = ['mid', 'far', 'near', 'far']
 const FIELD_HEADS: Head[] = ['oval', 'triangle', 'diamond', 'square']
 const FIELD_TONES = ['text-tint-peach', 'text-tint-teal', 'text-tint-amber', 'text-tint-sky', 'text-tint-orange', 'text-tint-cyan', 'text-tint-ink']
 
@@ -163,15 +211,25 @@ export function NoteField({ from = 260, gap = 290 }: { from?: number; gap?: numb
     return () => ro.disconnect()
   }, [gap])
   const count = Math.max(0, Math.floor((height - from - 120) / gap))
+  // A staff about every three notes, the far ones most often.
+  const staves = Math.max(0, Math.ceil((height - from - 200) / (gap * 3)))
   return (
     <div ref={ref} aria-hidden="true" className="note-field">
+      {Array.from({ length: staves }, (_, n) => {
+        const depth = FIELD_STAVES[n % FIELD_STAVES.length]
+        return (
+          <span key={`s${n}`} className="field-staff" style={{ top: from + 60 + n * gap * 3 }}>
+            <Staff depth={depth} className={depth === 'near' ? 'text-pill' : 'text-line'} turn={n % 2 ? 3 : -4} shift={(n * 0.37) % 1} />
+          </span>
+        )
+      })}
       {Array.from({ length: count }, (_, n) => {
         const r = (seed: number) => {
           const x = Math.sin((n + 1) * seed) * 10000
           return x - Math.floor(x)
         }
-        // Far, mid, near in turn, with the order shuffled a little so it doesn't read as a pattern.
-        const depth = DEPTHS[(n + (r(3.3) > 0.7 ? 1 : 0)) % DEPTHS.length]
+        // Half the notes are far, a third in the middle and the rest near.
+        const depth = DEPTHS[FIELD_ORDER[n % FIELD_ORDER.length]]
         const size = depth.min + r(7.1) * (depth.max - depth.min)
         // Notes keep to the page's edges, alternating sides; the small far ones may wander inward.
         const inward = depth.name === 'far' ? r(5.9) * 22 : r(5.9) * 7
@@ -197,9 +255,9 @@ export function NoteField({ from = 260, gap = 290 }: { from?: number; gap?: numb
 
 /* ---------- Hero stage notes ---------- */
 
-/** A note on a hero stage: place and size in % of the stage, tint, turn (deg) and how far it
- *  drifts as the page scrolls (`k`, in px per px scrolled). */
-export type StageNote = { head: Head; left: number; top: number; size: number; tone: string; turn?: number; k: number }
+/** A note on a hero stage: place and size in % of the stage, tint and turn (deg). Its size is
+ *  also its depth: see `Stage`. */
+export type StageNote = { head: Head; left: number; top: number; size: number; tone: string; turn?: number }
 
 // Each note moves on two loops at once: a wide wander and a smaller drift inside it. Each loop
 // has its own path, reach, pace, direction and starting point, and the two never share a length,
@@ -237,20 +295,46 @@ function wander(n: number) {
 }
 
 /**
- * A hero stage (`.stage`): its notes float on their own and drift at different speeds as the
- * page scrolls. The wordmark and the phone or window go in as children, over the notes.
+ * A hero stage (`.stage`): its notes float on their own and drift as the page scrolls. The
+ * wordmark and the phone or window go in as children, over the notes.
+ *
+ * The notes sit at different depths, told by their size: the smallest are far away, so they are
+ * soft and pale and barely move on scroll; the largest are close, sharp and move the most.
  */
 export function Stage({ notes, className = '', children }: { notes: StageNote[]; className?: string; children: ReactNode }) {
   const ref = useParallax('stage')
+  const sizes = notes.map((n) => n.size)
+  const small = Math.min(...sizes)
+  const span = Math.max(...sizes) - small || 1
   return (
     <div ref={ref as RefObject<HTMLDivElement | null>} className={`stage ${className}`} aria-hidden="true">
+      {/* Two staves wave across the stage, behind the notes. */}
+      <Staff depth="far" className="top-[10%] text-pill" turn={-3} />
+      <Staff depth="mid" className="top-[52%] text-pill" turn={2} shift={0.4} />
       {notes.map((n, idx) => {
         const w = wander(idx)
+        // 0 for the farthest note on the stage, 1 for the nearest. Squared, so most notes sit
+        // well back and only the largest come close.
+        const near = ((n.size - small) / span) ** 2
+        const blur = Math.max(0, 0.4 - near) * 5.5
         return (
           <span
             key={idx}
             className={`stage-note ${n.tone}`}
-            style={{ left: `${n.left}%`, top: `${n.top}%`, width: `${n.size}cqw`, rotate: n.turn ? `${n.turn}deg` : undefined, '--k': n.k, ...w.outer } as CSSProperties}
+            style={
+              {
+                left: `${n.left}%`,
+                top: `${n.top}%`,
+                // The deeper a note is, the smaller it looks.
+                width: `${(n.size * (0.76 + near * 0.24)).toFixed(2)}cqw`,
+                rotate: n.turn ? `${n.turn}deg` : undefined,
+                // px moved per px scrolled: far notes nearly keep their place, near ones rise fast.
+                '--k': (-(0.06 + near * 0.38)).toFixed(3),
+                opacity: (0.5 + near * 0.5).toFixed(2),
+                filter: blur ? `blur(${blur.toFixed(2)}px)` : undefined,
+                ...w.outer,
+              } as CSSProperties
+            }
           >
             <span className="stage-drift" style={{ ...w.inner, ...i(idx) } as CSSProperties}>
               <ShapeNote head={n.head} />
