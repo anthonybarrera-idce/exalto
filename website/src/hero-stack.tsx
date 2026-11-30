@@ -75,7 +75,7 @@ export function HeroStack({ lang, word }: { lang: Lang; word: ReactNode }) {
       cut()
       frame = performance.now() < until ? requestAnimationFrame(tick) : 0
     }
-    follow.current = (ms = 1200) => {
+    follow.current = (ms = 1600) => {
       until = Math.max(until, performance.now() + ms)
       if (!frame) frame = requestAnimationFrame(tick)
     }

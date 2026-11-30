@@ -552,7 +552,7 @@
   cursor: pointer;
   pointer-events: auto;
   transform: translate(-50%, -50%) rotateX(56deg) rotateZ(-36deg);
-  transition: transform 0.7s var(--ease-out);
+  transition: transform 0.9s var(--ease-out);
   /* Closed: how far each screen floats above the one below (--rise) and is set over to the right
    * (--step). Open: how big each screen is (--os) and how far it tucks under its neighbour (--lap). */
   --rise: 3cqw;
@@ -591,7 +591,7 @@
     )
     scale(1);
   transition:
-    transform 0.7s var(--ease-out),
+    transform 0.9s var(--ease-out),
     filter 0.4s ease;
   /* The screens deeper in the pile move a little later. */
   transition-delay: calc(var(--i) * 35ms);
@@ -618,10 +618,14 @@
 /* Hover opens it too, where there is a pointer that can hover (on a touch screen a tap would
  * leave the hover stuck on). */
 @media (hover: hover) {
+  /* It waits a moment before opening, so a pointer only passing over doesn't set it off. (A
+   * delay set here applies on the way in; closing starts at once.) */
   .stack:hover {
     transform: translate(-50%, -50%) rotateX(0deg) rotateZ(0deg);
+    transition-delay: 0.16s;
   }
   .stack:hover .stack-card {
+    transition-delay: calc(0.16s + var(--i) * 35ms);
     transform: translate(calc(var(--c) * (var(--cw) * var(--os) - var(--lap))), 0) scale(var(--os));
     filter: none;
   }
