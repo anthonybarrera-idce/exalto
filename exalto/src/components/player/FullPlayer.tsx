@@ -3,6 +3,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   View,
 } from 'react-native';
@@ -131,7 +132,15 @@ function AudioView({ onClose, artScrollY }: FullPlayerProps & { artScrollY?: Sha
         <ActionPill Icon={ThumbsUp} label={t('player.like')} onPress={toggleLike} />
         <ActionPill Icon={ListPlus} label={t('player.add')} onPress={() => openPicker(currentHymn)} />
         <ActionPill Icon={ListMusic} label={t('player.queue')} onPress={openQueue} />
-        <ActionPill Icon={Share2} label={t('player.share')} />
+        <ActionPill
+          Icon={Share2}
+          label={t('player.share')}
+          onPress={() => {
+            // Shares the hymn's page on exalto.app, which shows the lyrics and links to the app.
+            const url = `https://exalto.app/himno/${encodeURIComponent(currentHymn.id)}`;
+            Share.share(Platform.OS === 'ios' ? { url, message: currentHymn.title } : { message: `${currentHymn.title}\n${url}` }).catch(() => {});
+          }}
+        />
         <ActionPill Icon={Download} label={t('player.download')} />
       </ScrollView>
 
