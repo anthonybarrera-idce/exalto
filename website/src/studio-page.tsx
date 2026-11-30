@@ -1,7 +1,7 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import type { Lang } from './i18n.ts'
 import { LINKS } from './i18n.ts'
-import { FlowingStaff } from './music.tsx'
+import { Deco, SectionHead, TwoLines, ULink, i, useReveal } from './ui.tsx'
 
 type Step = { img: string; eyebrow: string; title: string; body: string; bullets: string[]; alt: string }
 type Card = { icon: string; title: string; body: string }
@@ -28,6 +28,18 @@ type StudioCopy = {
   ctaTitle: string
   ctaBody: string
   ctaButton: string
+  c: {
+    label: string
+    aside: string[]
+    tag: [string, string]
+    s1: [string, string]
+    stepOf: (n: number, of: number) => string
+    s2: [string, string]
+    filesLines: [string, string]
+    s3: [string, string]
+    closeLabel: string
+    closeLines: [string, string]
+  }
 }
 
 export const STUDIO_COPY: Record<Lang, StudioCopy> = {
@@ -134,6 +146,18 @@ export const STUDIO_COPY: Record<Lang, StudioCopy> = {
     ctaTitle: '¿Eres músico en tu iglesia?',
     ctaBody: 'Escríbenos para recibir Hymn Studio y tu acceso. Si eres compositor, pide el acceso de compositor desde la app Exalto.',
     ctaButton: 'Contáctanos',
+    c: {
+      label: 'Para músicos.',
+      aside: ['Para Mac y Windows.', 'En español y en inglés.'],
+      tag: ['De las diapositivas del culto.', 'A un himno listo para cantar.'],
+      s1: ['01 / Cómo funciona', 'Cinco pasos.'],
+      stepOf: (n, of) => `Paso ${n} de ${of}.`,
+      s2: ['02 / Los archivos', 'Para el equipo de música.'],
+      filesLines: ['Lo que obtienes', 'de cada himno.'],
+      s3: ['03 / Bueno saber', 'Antes de empezar.'],
+      closeLabel: 'Pide tu acceso.',
+      closeLines: ['¿Eres músico en tu iglesia?', 'Escríbenos.'],
+    },
   },
   en: {
     title: 'Hymn Studio',
@@ -234,156 +258,214 @@ export const STUDIO_COPY: Record<Lang, StudioCopy> = {
     ctaTitle: 'Are you a music leader in your church?',
     ctaBody: 'Write to us to get Hymn Studio and your access. Composers can request composer access in the Exalto app.',
     ctaButton: 'Contact us',
+    c: {
+      label: 'For music leaders.',
+      aside: ['For Mac and Windows.', 'In Spanish and English.'],
+      tag: ['From the slides on Sunday.', 'To a hymn ready to sing.'],
+      s1: ['01 / How it works', 'Five steps.'],
+      stepOf: (n, of) => `Step ${n} of ${of}.`,
+      s2: ['02 / The files', 'For the music team.'],
+      filesLines: ['What you get', 'for each hymn.'],
+      s3: ['03 / Good to know', 'Before you start.'],
+      closeLabel: 'Request your access.',
+      closeLines: ['Are you a music leader in your church?', 'Write to us.'],
+    },
   },
 }
 
-/** A desktop window screenshot, cropped to the window. */
-function Shot({ src, alt, eager, on }: { src: string; alt: string; eager?: boolean; on?: boolean }) {
-  return (
-    <img
-      src={src}
-      alt={alt}
-      width={1276}
-      height={787}
-      loading={eager ? 'eager' : 'lazy'}
-      decoding="async"
-      data-on={on}
-      aria-hidden={on === false ? true : undefined}
-      className="screen h-auto w-full rounded-[10px]"
-    />
-  )
-}
+const LETTERS = 'STUDIO'.split('')
 
 export function StudioPage({ lang }: { lang: Lang }) {
-  const c = STUDIO_COPY[lang]
+  const t = STUDIO_COPY[lang]
   const [active, setActive] = useState(0)
+  const root = useReveal<HTMLDivElement>()
   return (
-    <>
-      {/* Hero: the copy on the left, the Studio home screen running off the right edge. */}
-      <section aria-labelledby="page-title" className="relative overflow-x-clip">
-        <div className="wrap grid items-center gap-12 pt-8 lg:grid-cols-12 lg:gap-8 lg:pt-14">
-          <div className="flex flex-col items-start gap-6 lg:col-span-5">
-            <h1 id="page-title" className="rise text-(length:--text-display-s) text-text">
-              {c.lead}
-              {c.accent}
-            </h1>
-            <p style={{ '--i': 1 } as CSSProperties} className="rise lead">
-              {c.heroLead}
-            </p>
-            <div style={{ '--i': 2 } as CSSProperties} className="rise flex flex-wrap gap-3">
-              <a href={LINKS.studioDownload} className="btn btn-primary">
-                {c.download}
-              </a>
-              <a href="/contact" className="btn btn-quiet">
-                {c.access}
-              </a>
-            </div>
-            <p style={{ '--i': 3 } as CSSProperties} className="rise text-[14px] text-muted">
-              {c.platforms}
-            </p>
+    <div ref={root}>
+      {/* Hero: the app window with the STUDIO wordmark across it. */}
+      <section aria-labelledby="page-title" data-reveal className="relative">
+        <div className="wrap flex items-start justify-between gap-6 pt-4 lg:pt-6">
+          <p className="label fade text-text">{t.c.label}</p>
+          <p className="fade text-right text-[13px] leading-[19px] font-medium text-text" style={i(1)}>
+            {t.c.aside.map((l) => (
+              <span key={l} className="block">
+                {l}
+              </span>
+            ))}
+          </p>
+        </div>
+        <div className="stage stage-wide mt-6 lg:mt-0" aria-hidden="true">
+          <Deco head="oval" className="top-[20%] left-[12%] w-[9cqw] text-tint-amber" />
+          <Deco head="triangle" className="top-[48%] left-[17%] w-[7cqw] text-tint-ink" />
+          <Deco head="square" className="top-[6%] left-[73%] w-[6cqw] text-tint-ink" />
+          <Deco head="diamond" className="top-[44%] left-[78%] w-[8.3cqw] text-tint-cyan" />
+          <div className="stage-win">
+            {/* A light window on the light theme and a dark one on the dark theme, so the wordmark reads on both. */}
+            <picture>
+              <source srcSet="/img/studio-home.webp" media="(prefers-color-scheme: dark)" />
+              <img src="/img/studio-import.webp" alt="" width={1276} height={787} fetchPriority="high" />
+            </picture>
           </div>
-          <div style={{ '--i': 2 } as CSSProperties} className="rise lg:col-span-7 lg:w-[135%]">
-            <Shot src="/img/studio-home.webp" alt={c.heroAlt} eager />
+          <div className="word">
+            {LETTERS.map((ch, n) => (
+              <span key={n} style={i(n)}>
+                {ch}
+              </span>
+            ))}
           </div>
         </div>
-        <FlowingStaff id="studio-hero" mono wave className="mt-6 h-[120px] w-full lg:h-[160px]" opacity={0.25} />
+        <div className="wrap grid gap-8 pt-10 pb-6 lg:grid-cols-12 lg:items-end lg:pt-4">
+          <h1 id="page-title" className="text-[clamp(2rem,2.6vw+1rem,3.25rem)] text-text lg:col-span-7">
+            <TwoLines lines={t.c.tag} />
+          </h1>
+          <div className="flex flex-col items-start gap-6 lg:col-span-5 lg:col-start-8">
+            <p className="fade max-w-[340px] text-[16px] leading-[25px] text-text" style={i(2)}>
+              {t.heroLead}
+            </p>
+            <div className="fade flex flex-wrap gap-x-9 gap-y-5" style={i(3)}>
+              <ULink href={LINKS.studioDownload} down>
+                {t.download}
+              </ULink>
+              <ULink href="/contact">{t.access}</ULink>
+            </div>
+          </div>
+        </div>
       </section>
 
-      {/* How it works: five steps beside one screen that follows the open step. */}
-      <section aria-labelledby="studio-steps" className="wrap pt-16 lg:pt-24">
-        <h2 id="studio-steps" className="text-text">
-          {c.stepsTitle}
-        </h2>
-        <div className="mt-10 grid gap-10 lg:mt-14 lg:grid-cols-12 lg:gap-8">
-          <ol className="border-b border-line lg:col-span-5">
-            {c.steps.map((s, i) => {
-              const open = i === active
-              return (
-                <li key={s.img} className="border-t border-line">
-                  <h3>
+      {/* 01 · How it works: five steps beside the screen for the open step. */}
+      <section aria-labelledby="studio-steps" data-reveal className="wrap pt-24 lg:pt-36">
+        <SectionHead left={t.c.s1[0]} right={t.c.s1[1]} />
+        <div className="grid gap-12 pt-12 lg:grid-cols-12 lg:gap-8 lg:pt-20">
+          <div className="flex flex-col lg:col-span-5 lg:pt-6">
+            <h2 id="studio-steps" className="max-w-[6em] text-text">
+              <span className="line">
+                <span>{t.stepsTitle}.</span>
+              </span>
+            </h2>
+            <ol className="fade mt-10 border-b border-line" style={i(1)}>
+              {t.steps.map((s, n) => {
+                const open = n === active
+                return (
+                  <li key={s.img} className="border-t border-line">
                     <button
                       type="button"
                       aria-expanded={open}
-                      aria-controls={`studio-step-${i}`}
-                      onClick={() => setActive(i)}
-                      className={`flex w-full items-baseline gap-4 py-5 text-left transition-colors ${open ? 'text-text' : 'text-muted hover:text-text'}`}
+                      aria-controls={`studio-step-${n}`}
+                      onClick={() => setActive(n)}
+                      className="group flex w-full items-baseline gap-5 py-5 text-left"
                     >
-                      <span className="w-6 text-[15px] font-semibold tabular-nums">{i + 1}</span>
-                      <span>{s.title}</span>
+                      <span className="w-5 text-[11px] font-medium text-muted tabular-nums">0{n + 1}</span>
+                      <span className="flex-1 text-[21px] leading-[28px] font-medium tracking-[-0.02em] text-text">{s.title}.</span>
+                      <span
+                        aria-hidden="true"
+                        className={`text-[20px] leading-none transition-[transform,color] duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${open ? 'text-text' : 'text-muted'}`}
+                      >
+                        ↗
+                      </span>
                     </button>
-                  </h3>
-                  <div id={`studio-step-${i}`} hidden={!open} className="flex flex-col gap-4 pb-6 pl-10">
-                    <p className="text-[16px] leading-[25px] text-muted">{s.body}</p>
-                    <ul className="flex flex-col gap-2 text-[15px] leading-[23px] font-medium text-text">
-                      {s.bullets.map((b) => (
-                        <li key={b}>{b}</li>
-                      ))}
-                    </ul>
-                    <div className="pt-2 lg:hidden">
-                      <Shot src={s.img} alt={s.alt} />
+                    <div id={`studio-step-${n}`} className="fold" data-open={open}>
+                      <div>
+                        <div className="flex max-w-[420px] flex-col gap-3 pb-6 pl-10">
+                          <p className="text-[14px] leading-[22px] text-muted">{s.body}</p>
+                          <ul className="flex flex-col gap-1.5 text-[14px] leading-[22px] font-medium text-text">
+                            {s.bullets.map((b) => (
+                              <li key={b}>{b}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </li>
-              )
-            })}
-          </ol>
-          <div className="hidden lg:col-span-7 lg:block">
-            <div className="swap sticky top-8">
-              {c.steps.map((s, i) => (
-                <Shot key={s.img} src={s.img} alt={s.alt} on={i === active} />
-              ))}
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+          <div className="open relative self-start overflow-hidden bg-surface lg:sticky lg:top-8 lg:col-span-7">
+            <Deco head="oval" className="-top-[42%] right-[-8%] w-[46%] rotate-180 text-tint-amber" />
+            <div className="settle relative px-[7%] pt-[12%] pb-[16%]">
+              <div className="reel">
+                {t.steps.map((s, n) => (
+                  <img
+                    key={s.img}
+                    src={s.img}
+                    alt={s.alt}
+                    width={1276}
+                    height={787}
+                    loading="lazy"
+                    decoding="async"
+                    data-pos={n === active ? 'on' : n < active ? 'before' : 'after'}
+                    aria-hidden={n === active ? undefined : true}
+                    className="screen h-auto w-full rounded-[8px]"
+                  />
+                ))}
+              </div>
             </div>
+            <p className="label absolute bottom-5 left-6 text-text">{t.c.stepOf(active + 1, t.steps.length)}</p>
           </div>
         </div>
       </section>
 
-      {/* Files */}
-      <section aria-labelledby="studio-files" className="wrap grid gap-10 pt-24 lg:grid-cols-12 lg:gap-8 lg:pt-36">
-        <div className="flex flex-col gap-5 lg:col-span-5">
-          <h2 id="studio-files" className="text-text">
-            {c.filesTitle}
-          </h2>
-          <p className="lead">{c.filesBody}</p>
+      {/* 02 · The files */}
+      <section aria-labelledby="studio-files" data-reveal className="wrap pt-24 lg:pt-36">
+        <SectionHead left={t.c.s2[0]} right={t.c.s2[1]} />
+        <div className="grid gap-12 pt-12 lg:grid-cols-12 lg:gap-8 lg:pt-20">
+          <div className="lg:col-span-5">
+            <h2 id="studio-files" className="text-text">
+              <TwoLines lines={t.c.filesLines} />
+            </h2>
+            <p className="lead fade pt-6" style={i(2)}>
+              {t.filesBody}
+            </p>
+          </div>
+          <dl className="fade border-b border-line lg:col-span-6 lg:col-start-7" style={i(2)}>
+            {t.files.map((f, n) => (
+              <div key={f.title} className="flex flex-col gap-1 border-t border-line py-6 sm:flex-row sm:items-baseline sm:gap-5">
+                <span aria-hidden="true" className="w-5 text-[11px] font-medium text-muted tabular-nums">
+                  0{n + 1}
+                </span>
+                <dt className="text-[21px] leading-[28px] font-medium tracking-[-0.02em] text-text sm:w-[42%] sm:shrink-0">{f.title}</dt>
+                <dd className="text-[14px] leading-[22px] text-muted">{f.body}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
-        <dl className="border-b border-line lg:col-span-6 lg:col-start-7">
-          {c.files.map((f) => (
-            <div key={f.title} className="flex flex-col gap-1 border-t border-line py-5 sm:flex-row sm:items-baseline sm:gap-6">
-              <dt className="text-[19px] leading-[27px] font-semibold text-text sm:w-[45%] sm:shrink-0">{f.title}</dt>
-              <dd className="text-[16px] leading-[24px] text-muted">{f.body}</dd>
-            </div>
-          ))}
-        </dl>
       </section>
 
-      {/* Good to know */}
-      <section aria-labelledby="studio-info" className="wrap pt-24 lg:pt-36">
-        <h2 id="studio-info" className="text-text">
-          {c.infoTitle}
+      {/* 03 · Good to know */}
+      <section aria-labelledby="studio-info" data-reveal className="wrap pt-24 lg:pt-36">
+        <SectionHead left={t.c.s3[0]} right={t.c.s3[1]} />
+        <h2 id="studio-info" className="sr-only">
+          {t.infoTitle}
         </h2>
-        <ul className="mt-10 grid gap-5 md:grid-cols-3">
-          {c.info.map((f) => (
-            <li key={f.title} className="flex flex-col gap-3 rounded-[18px] border border-line bg-surface p-6 lg:p-7">
-              <h3 className="text-text">{f.title}</h3>
-              <p className="text-[16px] leading-[24px] text-muted">{f.body}</p>
+        <ul className="grid gap-12 pt-12 md:grid-cols-3 md:gap-10 lg:pt-20">
+          {t.info.map((f, n) => (
+            <li key={f.title} className="fade flex flex-col gap-4" style={i(n)}>
+              <span aria-hidden="true" className="text-[11px] font-medium text-muted tabular-nums">
+                0{n + 1}
+              </span>
+              <h3 className="max-w-[12em] text-[28px] leading-[32px] tracking-[-0.03em] text-text">{f.title}.</h3>
+              <p className="max-w-[340px] text-[15px] leading-[24px] text-muted">{f.body}</p>
             </li>
           ))}
         </ul>
       </section>
 
       {/* Contact band */}
-      <section aria-labelledby="studio-cta" className="mt-24 bg-surface lg:mt-36">
-        <div className="wrap flex flex-col gap-6 py-16 lg:flex-row lg:items-center lg:justify-between lg:gap-16 lg:py-20">
-          <div className="flex flex-col gap-4">
-            <h2 id="studio-cta" className="text-text">
-              {c.ctaTitle}
-            </h2>
-            <p className="lead">{c.ctaBody}</p>
-          </div>
-          <a href="/contact" className="btn btn-primary shrink-0 self-start lg:self-center">
-            {c.ctaButton}
-          </a>
+      <section aria-labelledby="studio-cta" data-reveal className="relative mt-24 overflow-hidden bg-surface lg:mt-36">
+        <Deco head="triangle" className="right-[-4%] bottom-[-22%] w-[28%] text-tint-amber max-lg:hidden" />
+        <Deco head="oval" className="top-[-34%] left-[56%] w-[10%] rotate-180 text-tint-cyan max-lg:hidden" />
+        <div className="wrap relative flex flex-col items-start py-20 lg:py-28">
+          <p className="label fade font-bold text-text">{t.c.closeLabel}</p>
+          <h2 id="studio-cta" className="pt-6 text-(length:--text-display-s) text-text">
+            <TwoLines lines={t.c.closeLines} />
+          </h2>
+          <p className="lead fade pt-8" style={i(2)}>
+            {t.ctaBody}
+          </p>
+          <span className="fade pt-8" style={i(3)}>
+            <ULink href="/contact">{t.ctaButton}</ULink>
+          </span>
         </div>
       </section>
-    </>
+    </div>
   )
 }

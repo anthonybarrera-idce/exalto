@@ -43,15 +43,6 @@
   --color-dark-tint-cyan: #12394a;
   --color-dark-tint-ink: #2e2419;
 
-  /* Hymn Studio's own dark greys, used on /studio (see .theme-studio). */
-  --color-studio-bg: #0a0a0a;
-  --color-studio-surface: #171717;
-  --color-studio-surface2: #262626;
-  --color-studio-line: #2a2a2a;
-  --color-studio-pill: #404040;
-  --color-studio-text: #fafafa;
-  --color-studio-muted: #a1a1a1;
-
   --text-display: clamp(2.5rem, 5vw + 1rem, 5.25rem);
   --text-display-s: clamp(2.25rem, 3.4vw + 1rem, 4.25rem);
   --text-section: clamp(2rem, 2.4vw + 1.2rem, 3.5rem);
@@ -382,6 +373,61 @@
   overflow: visible;
 }
 
+/* The Hymn Studio page's stage: the app window with the STUDIO wordmark across it. */
+.stage.stage-wide {
+  aspect-ratio: 100 / 74;
+  --ww: 90cqw;
+  --wt: 30cqw;
+  --ws: 25cqw;
+}
+@media (width >= 48rem) {
+  .stage.stage-wide {
+    aspect-ratio: 1440 / 520;
+    --ww: 52cqw;
+    --wt: 13.5cqw;
+    --ws: 20.8cqw;
+  }
+}
+.stage-win {
+  position: absolute;
+  left: 50%;
+  top: 1.5cqw;
+  width: var(--ww);
+  transform: translateX(-50%);
+  overflow: hidden;
+  border-radius: 0.8cqw;
+  box-shadow:
+    var(--shadow-screen),
+    0 0 0 1px var(--color-pill);
+}
+.stage-win img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Form fields: a label over a single underline. */
+.field {
+  width: 100%;
+  border-bottom: 1px solid var(--color-line);
+  background: transparent;
+  padding: 10px 0 14px;
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--color-text);
+  transition: border-color 200ms ease;
+}
+.field::placeholder {
+  color: var(--color-muted);
+}
+.field:hover {
+  border-color: var(--color-pill);
+}
+.field:focus {
+  border-color: var(--color-text);
+}
+
 /* ---------- Motion ----------
  * Lines rise out of a mask, rules draw from the left, panels open from the bottom. Each part
  * plays once, when its section scrolls into view (see useReveal in App.tsx).
@@ -426,10 +472,12 @@
     animation: rise-in 1.1s var(--ease-out) both;
     animation-delay: calc(0.15s + var(--i, 0) * 70ms);
   }
-  .stage-phone {
+  .stage-phone,
+  .stage-win {
     animation: open-up 1.2s 0.45s var(--ease-out) both;
   }
-  .stage-phone > img {
+  .stage-phone > img,
+  .stage-win img {
     animation: settle 1.6s 0.45s var(--ease-out) both;
   }
   /* The notes wander: each follows its own slow loop (see wander() in App.tsx). */
@@ -547,71 +595,6 @@
   }
   .stage-note {
     translate: none;
-  }
-}
-
-/* ---------- Studio page palette ----------
- * On /studio the site fades to Hymn Studio's neutral dark greys (the Studio app's own dark-mode
- * colours). Registering the colour tokens lets them animate.
- */
-@property --color-bg {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #faf7f2;
-}
-@property --color-surface {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #efe7da;
-}
-@property --color-surface2 {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #e6ded1;
-}
-@property --color-line {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #e3dccf;
-}
-@property --color-pill {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #cfc5b5;
-}
-@property --color-text {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #1a120a;
-}
-@property --color-muted {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #7a6f64;
-}
-
-:root.theme-studio {
-  --color-bg: var(--color-studio-bg);
-  --color-surface: var(--color-studio-surface);
-  --color-surface2: var(--color-studio-surface2);
-  --color-line: var(--color-studio-line);
-  --color-pill: var(--color-studio-pill);
-  --color-text: var(--color-studio-text);
-  --color-muted: var(--color-studio-muted);
-  --color-cyan: var(--color-studio-text);
-  --color-amber: var(--color-studio-text);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  :root {
-    transition:
-      --color-bg 1.2s ease,
-      --color-surface 1.2s ease,
-      --color-surface2 1.2s ease,
-      --color-line 1.2s ease,
-      --color-pill 1.2s ease,
-      --color-text 1.2s ease,
-      --color-muted 1.2s ease;
   }
 }
 

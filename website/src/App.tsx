@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import { COPY, LANG_STORAGE_KEY, LINKS, initialLang, type Copy, type Lang } from './i18n.ts'
 import { StudioPage } from './studio-page.tsx'
+import { ShapeNote, SectionHead, TwoLines, ULink, i, useReveal, type Head } from './ui.tsx'
 import { ContactPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, pageFromPath } from './pages.tsx'
-
-const i = (n: number) => ({ '--i': n }) as CSSProperties
 
 function Icon({ name, size = 24, className = '' }: { name: string; size?: number; className?: string }) {
   return (
@@ -26,18 +25,6 @@ function Logo({ small }: { small?: boolean }) {
       <img src="/exalto-mark.svg" alt="" aria-hidden="true" width={small ? 20.7 : 25.86} height={small ? 24 : 30} />
       Exalto
     </span>
-  )
-}
-
-/** An underlined link with an arrow. `down` points the arrow down-right. */
-function ULink({ href, children, down }: { href: string; children: ReactNode; down?: boolean }) {
-  return (
-    <a href={href} className="ulink text-text">
-      {children}
-      <span aria-hidden="true" className={`arrow ${down ? 'arrow-down' : ''}`}>
-        {down ? '↘' : '↗'}
-      </span>
-    </a>
   )
 }
 
@@ -127,21 +114,6 @@ function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => 
 }
 
 /* ---------- Hero ---------- */
-
-type Head = 'oval' | 'triangle' | 'diamond' | 'square'
-
-/** A shape note: its head and a stem that starts on the head. Drawn in a 100 × 215 box. */
-function ShapeNote({ head }: { head: Head }) {
-  return (
-    <svg viewBox="0 0 100 215" fill="currentColor" aria-hidden="true">
-      <rect x="96" y="0" width="4" height={head === 'triangle' ? 195 : 155} />
-      {head === 'oval' && <ellipse cx="50" cy="157" rx="50" ry="36" />}
-      {head === 'triangle' && <path d="M0,195 L50,115 L100,195 Z" />}
-      {head === 'diamond' && <path d="M50,110 L100,155 L50,200 L0,155 Z" />}
-      {head === 'square' && <path d="M0,117 H100 V193 H0 Z" />}
-    </svg>
-  )
-}
 
 // The notes scattered behind the wordmark: place and size in % of the stage, tint, turn (deg) and
 // how far each one drifts as the page scrolls (`k`, in px per px scrolled).
@@ -236,14 +208,7 @@ function Hero({ t, lang }: { t: Copy; lang: Lang }) {
 
       <div className="wrap grid gap-8 pt-10 pb-6 lg:grid-cols-12 lg:items-end lg:pt-4">
         <h1 id="hero-title" className="text-(length:--text-display-s) text-text lg:col-span-7">
-          <span className="line">
-            <span>{t.c.tag[0]}</span>
-          </span>
-          <span className="line">
-            <span className="serif-line" style={i(1)}>
-              {t.c.tag[1]}
-            </span>
-          </span>
+          <TwoLines lines={t.c.tag} />
         </h1>
         <div className="flex flex-col items-start gap-6 lg:col-span-4 lg:col-start-8">
           <p className="fade text-[16px] leading-[25px] text-text" style={i(2)}>
@@ -269,21 +234,6 @@ function Hero({ t, lang }: { t: Copy; lang: Lang }) {
 }
 
 /* ---------- Sections ---------- */
-
-/** The rule and the two small labels that open a numbered section. */
-function SectionHead({ left, right }: { left: string; right: string }) {
-  return (
-    <div>
-      <div className="rule h-px bg-line" />
-      <div className="flex justify-between gap-6 pt-5">
-        <p className="label fade text-text">{left}</p>
-        <p className="label fade text-right text-text" style={i(1)}>
-          {right}
-        </p>
-      </div>
-    </div>
-  )
-}
 
 // The phone renders are cropped to the phone body, so the rounded corners are drawn here.
 const PHONE_RADIUS = '10.3% / 4.76%'
@@ -403,14 +353,7 @@ function StudioSection({ t }: { t: Copy }) {
         <div className="flex flex-col items-start lg:col-span-4 lg:col-start-9">
           <p className="label fade font-bold text-text">{t.c.s2Label}</p>
           <h2 id="studio-title" className="pt-6 text-text">
-            <span className="line">
-              <span>{t.c.s2Title[0]}</span>
-            </span>
-            <span className="line">
-              <span className="serif-line" style={i(1)}>
-                {t.c.s2Title[1]}
-              </span>
-            </span>
+            <TwoLines lines={t.c.s2Title} />
           </h2>
           <p className="lead fade pt-6" style={i(2)}>
             {t.c.s2Body}
@@ -440,14 +383,7 @@ function Close({ t }: { t: Copy }) {
       <div className="wrap relative flex flex-col items-start py-20 lg:py-28">
         <p className="label fade font-bold text-text">{t.c.closeLabel}</p>
         <h2 id="cta-title" className="pt-6 text-(length:--text-display) text-text">
-          <span className="line">
-            <span>{t.c.close[0]}</span>
-          </span>
-          <span className="line">
-            <span className="serif-line" style={i(1)}>
-              {t.c.close[1]}
-            </span>
-          </span>
+          <TwoLines lines={t.c.close} />
         </h2>
         <p className="lead fade pt-8" style={i(2)}>
           {t.cta.body}
@@ -564,22 +500,6 @@ export default function App() {
     document.querySelector('meta[name="description"]')?.setAttribute('content', t.meta.description)
   }, [lang, t, page])
 
-  // Hymn Studio's page fades into the Studio app's neutral palette (see .theme-studio in index.css).
-  useEffect(() => {
-    if (page !== 'studio') return
-    const root = document.documentElement
-    const meta = document.querySelector('meta[name="theme-color"]')
-    // Let the page paint in Exalto's colours first, then transition.
-    const id = window.setTimeout(() => root.classList.add('theme-studio'), 150)
-    const before = meta?.getAttribute('content') ?? ''
-    meta?.setAttribute('content', '#0a0a0a')
-    return () => {
-      window.clearTimeout(id)
-      root.classList.remove('theme-studio')
-      meta?.setAttribute('content', before)
-    }
-  }, [page])
-
   // Links like /#features from a subpage load the page before React draws the section, so the
   // browser can't jump to it on its own. Scroll there once it exists.
   useEffect(() => {
@@ -624,23 +544,7 @@ export default function App() {
 }
 
 function Landing({ t, lang }: { t: Copy; lang: Lang }) {
-  // Each section plays its entrance once, when it scrolls into view.
-  const root = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const parts = root.current?.querySelectorAll<HTMLElement>('[data-reveal]') ?? []
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue
-          ;(e.target as HTMLElement).dataset.in = 'true'
-          io.unobserve(e.target)
-        }
-      },
-      { rootMargin: '0px 0px -12% 0px' },
-    )
-    parts.forEach((p) => io.observe(p))
-    return () => io.disconnect()
-  }, [])
+  const root = useReveal<HTMLDivElement>()
   return (
     <div ref={root}>
       <Hero t={t} lang={lang} />

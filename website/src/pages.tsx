@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import type { Lang } from './i18n.ts'
+import { Deco, SectionHead, TwoLines, ULink, i, useReveal } from './ui.tsx'
 
 export const CONTACT_EMAIL = 'contact@exalto.app'
 
@@ -408,116 +409,206 @@ export const PAGE_TITLES: Record<Lang, Record<PageKey, string>> = {
   en: { privacy: PRIVACY.en.title, terms: TERMS.en.title, support: SUPPORT.en.title, contact: CONTACT.en.title, studio: 'Hymn Studio' },
 }
 
+/* ---------- Page copy for the headings and labels ---------- */
+
+const HEADS: Record<
+  Lang,
+  {
+    legal: string
+    updated: string
+    privacy: [string, string]
+    terms: [string, string]
+    support: [string, string]
+    supportAside: string
+    more: string
+    contact: [string, string]
+    contactAside: string
+  }
+> = {
+  es: {
+    legal: 'Legal',
+    updated: 'Última actualización: ',
+    privacy: ['Política de', 'privacidad.'],
+    terms: ['Términos', 'de uso.'],
+    support: ['¿Cómo podemos', 'ayudarte?'],
+    supportAside: 'Preguntas frecuentes.',
+    more: 'Escríbenos.',
+    contact: ['Cuéntanos', 'qué necesitas.'],
+    contactAside: 'Te respondemos por correo.',
+  },
+  en: {
+    legal: 'Legal',
+    updated: 'Last updated: ',
+    privacy: ['Privacy', 'policy.'],
+    terms: ['Terms', 'of use.'],
+    support: ['How can we', 'help?'],
+    supportAside: 'Common questions.',
+    more: 'Write to us.',
+    contact: ['Tell us', 'what you need.'],
+    contactAside: 'We reply by email.',
+  },
+}
+
 /* ---------- Layout ---------- */
 
-function PageShell({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
+/** A subpage: the rule and labels, then a heading column beside the content column. */
+function PageShell({
+  left,
+  right,
+  lines,
+  intro,
+  aside,
+  children,
+}: {
+  left: string
+  right: string
+  lines: [string, string]
+  intro?: string
+  aside?: ReactNode
+  children: ReactNode
+}) {
+  const root = useReveal<HTMLDivElement>()
   return (
-    <section aria-labelledby="page-title" className="mx-auto max-w-[760px] px-5 pt-10 pb-20 lg:pt-16 lg:pb-28">
-      <h1
-        id="page-title"
-        className="text-[36px] leading-[42px] font-extrabold tracking-[-0.65px] text-text lg:text-[48px] lg:leading-[56px]"
-      >
-        {title}
-      </h1>
-      <p className="mt-4 text-[17px] leading-[28px] text-muted">{intro}</p>
-      <div className="mt-10">{children}</div>
-    </section>
+    <div ref={root} className="wrap pt-4 pb-24 lg:pt-6 lg:pb-32">
+      <section aria-labelledby="page-title" data-reveal>
+        <SectionHead left={left} right={right} />
+        <div className="grid gap-12 pt-12 lg:grid-cols-12 lg:gap-8 lg:pt-20">
+          <div className="relative lg:col-span-5">
+            <div className="lg:sticky lg:top-8">
+              <h1 id="page-title" className="text-(length:--text-display-s) text-text">
+                <TwoLines lines={lines} />
+              </h1>
+              {intro && (
+                <p className="lead fade pt-6" style={i(2)}>
+                  {intro}
+                </p>
+              )}
+              {aside}
+            </div>
+          </div>
+          <div className="fade lg:col-span-6 lg:col-start-7" style={i(2)}>
+            {children}
+          </div>
+        </div>
+      </section>
+    </div>
   )
 }
 
-function LegalBody({ sections, lang }: { sections: Section[]; lang: Lang }) {
+function LegalPage({ c, lines, lang }: { c: { title: string; intro: string; sections: Section[] }; lines: [string, string]; lang: Lang }) {
+  const h = HEADS[lang]
   return (
-    <>
-      <div className="flex flex-col gap-9">
-        {sections.map((s) => (
-          <div key={s.h} className="flex flex-col gap-3">
-            <h2 className="text-[20px] leading-[28px] font-bold text-text">{s.h}</h2>
-            {s.p.map((para, i) => {
-              const text = String(para)
-              // Paragraphs that end mid-sentence ("… write to ") get the contact address appended.
-              const withMail = text.endsWith(' ')
-              return (
-                <p key={i} className="text-[16px] leading-[27px] text-muted">
-                  {text}
-                  {withMail && (
-                    <>
-                      <Mail />.
-                    </>
-                  )}
-                </p>
-              )
-            })}
-          </div>
+    <PageShell
+      left={h.legal}
+      right={h.updated + UPDATED[lang]}
+      lines={lines}
+      aside={
+        <nav aria-label={c.title} className="fade hidden pt-10 lg:block" style={i(2)}>
+          <ol className="max-w-[420px] border-b border-line">
+            {c.sections.map((s, n) => (
+              <li key={s.h} className="border-t border-line">
+                <a href={`#sec-${n + 1}`} className="flex items-baseline gap-5 py-3 text-[15px] font-medium text-muted transition-colors hover:text-text">
+                  <span className="w-5 text-[11px] tabular-nums">{String(n + 1).padStart(2, '0')}</span>
+                  {s.h}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      }
+    >
+      <p className="text-[21px] leading-[31px] font-medium tracking-[-0.02em] text-text">{c.intro}</p>
+      <div className="mt-12 border-b border-line">
+        {c.sections.map((s, n) => (
+          <section key={s.h} id={`sec-${n + 1}`} aria-labelledby={`sec-${n + 1}-title`} className="flex gap-5 border-t border-line py-8">
+            <span aria-hidden="true" className="w-5 shrink-0 pt-3 text-[11px] font-medium text-muted tabular-nums">
+              {String(n + 1).padStart(2, '0')}
+            </span>
+            <div className="flex flex-col gap-4">
+              <h2 id={`sec-${n + 1}-title`} className="text-[30px] leading-[34px] tracking-[-0.035em] text-text">
+                {s.h}.
+              </h2>
+              {s.p.map((para, k) => {
+                const text = String(para)
+                // Paragraphs that end mid-sentence ("… write to ") get the contact address appended.
+                const withMail = text.endsWith(' ')
+                return (
+                  <p key={k} className="text-[16px] leading-[27px] text-muted">
+                    {text}
+                    {withMail && (
+                      <>
+                        <Mail />.
+                      </>
+                    )}
+                  </p>
+                )
+              })}
+            </div>
+          </section>
         ))}
       </div>
-      <p className="mt-12 border-t border-line pt-6 text-[14px] text-muted">
-        {lang === 'es' ? 'Última actualización: ' : 'Last updated: '}
-        {UPDATED[lang]}
-      </p>
-    </>
+    </PageShell>
   )
 }
 
 export function PrivacyPage({ lang }: { lang: Lang }) {
-  const c = PRIVACY[lang]
-  return (
-    <PageShell title={c.title} intro={c.intro}>
-      <LegalBody sections={c.sections} lang={lang} />
-    </PageShell>
-  )
+  return <LegalPage c={PRIVACY[lang]} lines={HEADS[lang].privacy} lang={lang} />
 }
 
 export function TermsPage({ lang }: { lang: Lang }) {
-  const c = TERMS[lang]
-  return (
-    <PageShell title={c.title} intro={c.intro}>
-      <LegalBody sections={c.sections} lang={lang} />
-    </PageShell>
-  )
+  return <LegalPage c={TERMS[lang]} lines={HEADS[lang].terms} lang={lang} />
 }
 
 export function SupportPage({ lang }: { lang: Lang }) {
   const c = SUPPORT[lang]
+  const h = HEADS[lang]
   return (
-    <PageShell title={c.title} intro={c.intro}>
-      <div className="flex flex-col gap-3">
-        {c.faqs.map((f) => (
-          <details
-            key={f.q}
-            className="group rounded-2xl border border-line bg-surface px-5 py-4 open:bg-surface2/60"
-          >
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[17px] font-semibold text-text [&::-webkit-details-marker]:hidden">
-              {f.q}
-              <span
-                aria-hidden="true"
-                className="text-[22px] leading-none text-muted transition-transform group-open:rotate-45"
-              >
+    <PageShell
+      left={c.title}
+      right={h.supportAside}
+      lines={h.support}
+      intro={c.intro}
+      aside={
+        <div aria-hidden="true" className="relative hidden h-[280px] lg:block">
+          <Deco head="triangle" className="top-[10%] left-[34%] w-[100px] text-tint-amber" />
+          <Deco head="oval" className="top-[38%] left-[2%] w-[64px] rotate-180 text-tint-cyan" />
+        </div>
+      }
+    >
+      <div className="border-b border-line">
+        {c.faqs.map((f, n) => (
+          <details key={f.q} className="group border-t border-line">
+            <summary className="flex cursor-pointer list-none items-baseline gap-5 py-5 [&::-webkit-details-marker]:hidden">
+              <span aria-hidden="true" className="w-5 text-[11px] font-medium text-muted tabular-nums">
+                {String(n + 1).padStart(2, '0')}
+              </span>
+              <span className="flex-1 text-[21px] leading-[28px] font-medium tracking-[-0.02em] text-text">{f.q}</span>
+              <span aria-hidden="true" className="text-[22px] leading-none text-muted transition-transform duration-300 group-open:rotate-45 group-open:text-text">
                 +
               </span>
             </summary>
-            <p className="mt-3 text-[16px] leading-[26px] text-muted">{f.a}</p>
+            <p className="max-w-[460px] pb-6 pl-10 text-[14px] leading-[22px] text-muted">{f.a}</p>
           </details>
         ))}
       </div>
-      <div className="mt-12 flex flex-col items-start gap-4 rounded-[20px] border border-line bg-surface p-7">
-        <h2 className="text-[22px] font-bold text-text">{c.moreTitle}</h2>
-        <p className="text-[16px] leading-[26px] text-muted">{c.moreBody}</p>
-        <a
-          href={PAGE_PATHS.contact}
-          className="btn btn-primary"
-        >
-          {c.cta}
-        </a>
+      <div className="relative mt-14 flex flex-col items-start overflow-hidden bg-surface p-8 lg:p-12">
+        <Deco head="diamond" className="top-[8%] right-[4%] w-[26%] text-tint-cyan" />
+        <h2 className="relative text-[clamp(1.75rem,2vw+1rem,2.75rem)] text-text">
+          <span className="block">{c.moreTitle}</span>
+          <span className="serif-line block">{h.more}</span>
+        </h2>
+        <p className="relative pt-4 text-[15px] leading-[24px] text-muted">{c.moreBody}</p>
+        <span className="relative pt-7">
+          <ULink href={PAGE_PATHS.contact}>{c.cta}</ULink>
+        </span>
       </div>
     </PageShell>
   )
 }
 
-const fieldClass =
-  'w-full rounded-xl border border-line bg-surface px-4 py-3 text-[16px] text-text placeholder:text-muted/70 focus:border-cyan focus:outline-none'
-
 export function ContactPage({ lang }: { lang: Lang }) {
   const c = CONTACT[lang]
+  const h = HEADS[lang]
   const [error, setError] = useState('')
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -537,60 +628,86 @@ export function ContactPage({ lang }: { lang: Lang }) {
     window.location.href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
   }
 
+  const num = (n: number) => (
+    <span aria-hidden="true" className="w-5 pt-1 text-[11px] font-medium text-muted tabular-nums">
+      0{n}
+    </span>
+  )
+
   return (
-    <PageShell title={c.title} intro={c.intro}>
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
-        <div className="flex flex-col gap-2">
-          <label htmlFor="contact-name" className="text-[14px] font-semibold text-text">
-            {c.name}
-          </label>
-          <input id="contact-name" name="name" type="text" autoComplete="name" className={fieldClass} />
+    <PageShell
+      left={c.title}
+      right={h.contactAside}
+      lines={h.contact}
+      intro={c.intro}
+      aside={
+        <div aria-hidden="true" className="relative hidden h-[300px] lg:block">
+          <Deco head="oval" className="top-[6%] left-[52%] w-[110px] text-tint-amber" />
+          <Deco head="diamond" className="top-[40%] left-[10%] w-[76px] text-tint-cyan" />
         </div>
-        <div className="flex flex-col gap-2">
-          <label htmlFor="contact-topic" className="text-[14px] font-semibold text-text">
-            {c.topic}
-          </label>
-          <select id="contact-topic" name="topic" className={fieldClass} defaultValue={c.topics[0]}>
-            {c.topics.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+      }
+    >
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-9">
+        <div className="flex gap-5">
+          {num(1)}
+          <div className="flex flex-1 flex-col">
+            <label htmlFor="contact-name" className="label text-text">
+              {c.name}
+            </label>
+            <input id="contact-name" name="name" type="text" autoComplete="name" className="field" />
+          </div>
         </div>
-        <div className="flex flex-col gap-2">
-          <label htmlFor="contact-message" className="text-[14px] font-semibold text-text">
-            {c.message}
-          </label>
-          <textarea
-            id="contact-message"
-            name="message"
-            rows={7}
-            required
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? 'contact-error' : 'contact-note'}
-            placeholder={c.placeholder}
-            className={`${fieldClass} resize-y`}
-          />
-          {error && (
-            <p id="contact-error" role="alert" className="text-[14px] font-medium text-amber">
-              {error}
-            </p>
-          )}
+        <div className="flex gap-5">
+          {num(2)}
+          <div className="flex flex-1 flex-col">
+            <label htmlFor="contact-topic" className="label text-text">
+              {c.topic}
+            </label>
+            <select id="contact-topic" name="topic" className="field" defaultValue={c.topics[0]}>
+              {c.topics.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div className="flex flex-col items-start gap-3 pt-2">
-          <button
-            type="submit"
-            className="btn btn-primary"
-          >
+        <div className="flex gap-5">
+          {num(3)}
+          <div className="flex flex-1 flex-col">
+            <label htmlFor="contact-message" className="label text-text">
+              {c.message}
+            </label>
+            <textarea
+              id="contact-message"
+              name="message"
+              rows={6}
+              required
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'contact-error' : 'contact-note'}
+              placeholder={c.placeholder}
+              className="field resize-y"
+            />
+            {error && (
+              <p id="contact-error" role="alert" className="pt-3 text-[14px] font-medium text-amber">
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-col items-start gap-5 pl-10">
+          <button type="submit" className="ulink text-text">
             {c.send}
+            <span aria-hidden="true" className="arrow">
+              ↗
+            </span>
           </button>
-          <p id="contact-note" className="text-[14px] leading-[22px] text-muted">
+          <p id="contact-note" className="max-w-[440px] text-[13px] leading-[20px] text-muted">
             {c.note} <Mail />.
           </p>
         </div>
       </form>
-      <p className="mt-10 border-t border-line pt-6 text-[15px] text-muted">
+      <p className="mt-12 border-t border-line pt-6 pl-10 text-[14px] text-muted">
         {c.direct} <Mail />.
       </p>
     </PageShell>
