@@ -362,7 +362,7 @@
 .stage-phone > .word {
   top: calc(var(--wt) - var(--pt));
   color: var(--color-over-phone);
-  opacity: 0.72;
+  opacity: 0.86;
 }
 .stage-note {
   position: absolute;
