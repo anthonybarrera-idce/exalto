@@ -387,3 +387,97 @@ export function LooseNotes({ notes, className = '' }: { notes: LooseNote[]; clas
     </div>
   )
 }
+
+/* ---------- Shape-note staff (the home hero) ---------- */
+
+type Head = 'oval' | 'triangle' | 'diamond' | 'square' | 'bowl' | 'flag'
+const HEAD_PATHS: Record<Exclude<Head, 'oval'>, string> = {
+  triangle: 'M-12,9 L0,-9 L12,9 Z',
+  diamond: 'M0,-10 L12,0 L0,10 L-12,0 Z',
+  square: 'M-11,-8.5 H11 V8.5 H-11 Z',
+  bowl: 'M-12,-6 H12 A12,12 0 0 1 -12,-6 Z',
+  flag: 'M-12,-9 L12,0 L-12,9 Z',
+}
+
+// Where each head's stem starts, so the stem always touches the head: [x, y] for a stem going up
+// and for one going down. Triangles join at a base corner, bowls at a top corner, flags on their edge.
+const STEM_FROM: Record<Head, { up: [number, number]; down: [number, number] }> = {
+  oval: { up: [10.4, -2], down: [-10.4, 2] },
+  triangle: { up: [11.2, 8.5], down: [-11.2, 8.5] },
+  diamond: { up: [11.2, 0], down: [-11.2, 0] },
+  square: { up: [10.3, 0], down: [-10.3, 0] },
+  bowl: { up: [11.2, -5.5], down: [-11.2, -5.5] },
+  flag: { up: [-11.2, 8.5], down: [-11.2, -8.5] },
+}
+
+// One tile of the tune, 1440 units long: [x, step from the middle line, head, accent colour token].
+const SHAPE_TILE = 1440
+const SHAPE_GAP = 18
+const SHAPE_NOTES: [number, number, Head, string?][] = [
+  [60, -3, 'triangle'],
+  [180, -1, 'oval'],
+  [290, 2, 'diamond'],
+  [400, 1, 'oval'],
+  [520, -2, 'square'],
+  [640, 2, 'bowl', 'var(--color-cyan)'],
+  [750, 0, 'oval'],
+  [860, 3, 'bowl'],
+  [960, 1, 'flag'],
+  [1080, -2, 'oval', 'var(--color-amber)'],
+  [1200, -3, 'triangle'],
+  [1320, 1, 'diamond'],
+]
+const shapeY = (x: number) => 150 + Math.sin((x / (SHAPE_TILE / 2)) * Math.PI * 2) * 24
+
+/**
+ * The hero's staff: five cream lines rolling edge to edge with shape notes riding them, one cyan
+ * and one amber. It is drawn across two tiles and slid left by one (see .staff-glide in index.css),
+ * so the loop has no seam; with reduced motion it stays still.
+ */
+export function ShapeStaff({ className = '' }: { className?: string }) {
+  const line = useMemo(() => {
+    let d = ''
+    for (let x = 0; x <= SHAPE_TILE * 2 + 40; x += 8) d += `${x === 0 ? 'M' : 'L'}${x},${shapeY(x).toFixed(2)}`
+    return d
+  }, [])
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox={`0 0 ${SHAPE_TILE} 300`}
+      preserveAspectRatio="xMidYMid slice"
+      className={`pointer-events-none text-text ${className}`}
+    >
+      <g className="staff-glide">
+        <g fill="none" stroke="currentColor" strokeWidth="1.4">
+          {[-2, -1, 0, 1, 2].map((i) => (
+            <path key={i} d={line} transform={`translate(0 ${i * SHAPE_GAP})`} />
+          ))}
+        </g>
+        {[0, 1].flatMap((tile) =>
+          SHAPE_NOTES.map(([x, step, head, accent]) => {
+            const nx = x + tile * SHAPE_TILE
+            const up = step <= 0
+            const [sx, sy] = STEM_FROM[head][up ? 'up' : 'down']
+            return (
+              <g
+                key={`${tile}-${x}`}
+                transform={`translate(${nx} ${(shapeY(nx) - step * (SHAPE_GAP / 2)).toFixed(1)})`}
+                style={accent ? { color: accent } : undefined}
+                fill="currentColor"
+                stroke="currentColor"
+              >
+                <line x1={sx} y1={sy} x2={sx} y2={up ? -58 : 58} strokeWidth="1.6" />
+                {head === 'oval' ? (
+                  <ellipse rx="12" ry="8.5" transform="rotate(-20)" stroke="none" />
+                ) : (
+                  <path d={HEAD_PATHS[head]} stroke="none" />
+                )}
+              </g>
+            )
+          }),
+        )}
+      </g>
+    </svg>
+  )
+}

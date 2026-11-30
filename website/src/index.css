@@ -228,6 +228,16 @@
   .staff-in {
     animation: staff-in 1.6s 0.3s cubic-bezier(0.3, 0.6, 0.2, 1) both;
   }
+
+  /* The hero staff glides left by one tile (1440 SVG units), then repeats without a seam. */
+  @keyframes staff-glide {
+    to {
+      transform: translateX(-1440px);
+    }
+  }
+  .staff-glide {
+    animation: staff-glide 72s linear infinite;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   html {

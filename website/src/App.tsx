@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { COPY, LANG_STORAGE_KEY, LINKS, initialLang, type Copy, type Lang } from './i18n.ts'
-import { FlowingStaff } from './music.tsx'
+import { ShapeStaff } from './music.tsx'
 import { StudioPage } from './studio-page.tsx'
 import { ContactPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, pageFromPath } from './pages.tsx'
 
@@ -133,12 +133,12 @@ function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => 
 function Hero({ t }: { t: Copy }) {
   return (
     <section aria-labelledby="hero-title" className="relative">
-      <div className="wrap flex flex-col items-center gap-6 pt-8 text-center lg:pt-14">
+      <div className="wrap flex flex-col items-center gap-6 pt-8 text-center lg:pt-[72px]">
         <h1 id="hero-title" className="rise text-text">
           <span className="block">{t.hero.titleLead}</span>
           <span className="block">{t.hero.titleAccent}</span>
         </h1>
-        <p style={{ '--i': 1 } as CSSProperties} className="rise lead">
+        <p style={{ '--i': 1 } as CSSProperties} className="rise lead lg:text-[21px]">
           {t.hero.lead}
         </p>
         <div style={{ '--i': 2 } as CSSProperties} className="rise flex flex-col items-center gap-4 lg:flex-row">
@@ -152,7 +152,7 @@ function Hero({ t }: { t: Copy }) {
         </p>
       </div>
       {/* The signature: a staff of shape notes flowing edge to edge under the headline. */}
-      <FlowingStaff id="hero" wave amp={30} scale={3.2} stretch={1.6} speed={20} className="staff-in mt-2 h-[180px] w-full lg:h-[250px]" opacity={0.6} />
+      <ShapeStaff className="staff-in h-[190px] w-full lg:h-[300px]" />
     </section>
   )
 }
