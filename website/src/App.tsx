@@ -155,6 +155,23 @@ const NOTES: { head: Head; left: number; top: number; size: number; tone: string
   { head: 'diamond', left: 57.6, top: 62, size: 4.4, tone: 'text-tint-ink', turn: 180, k: -0.34 },
 ]
 
+// Each note wanders on its own loop: a different reach, direction, pace and starting point, so
+// they never move together. The numbers come from the note's place in the list, not from chance,
+// so the page looks the same on every visit.
+function wander(n: number) {
+  const r = (seed: number) => {
+    const x = Math.sin((n + 1) * seed) * 10000
+    return x - Math.floor(x)
+  }
+  return {
+    '--fx': `${((r(12.9) * 2 - 1) * 2.6).toFixed(2)}cqw`,
+    '--fy': `${((r(78.2) * 2 - 1) * 2.2).toFixed(2)}cqw`,
+    '--fr': `${((r(37.7) * 2 - 1) * 7).toFixed(1)}deg`,
+    '--fd': `${(13 + r(4.1) * 12).toFixed(1)}s`,
+    '--fs': `${(-r(9.3) * 20).toFixed(1)}s`,
+  }
+}
+
 const LETTERS = 'EXALTO'.split('')
 const Word = () => (
   <div className="word">
@@ -205,7 +222,7 @@ function Hero({ t, lang }: { t: Copy; lang: Lang }) {
           <span
             key={idx}
             className={`stage-note ${n.tone}`}
-            style={{ left: `${n.left}%`, top: `${n.top}%`, width: `${n.size}cqw`, rotate: n.turn ? `${n.turn}deg` : undefined, '--k': n.k, ...i(idx) } as CSSProperties}
+            style={{ left: `${n.left}%`, top: `${n.top}%`, width: `${n.size}cqw`, rotate: n.turn ? `${n.turn}deg` : undefined, '--k': n.k, ...wander(idx), ...i(idx) } as CSSProperties}
           >
             <ShapeNote head={n.head} />
           </span>

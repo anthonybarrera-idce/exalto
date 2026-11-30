@@ -432,6 +432,28 @@
   .stage-phone > img {
     animation: settle 1.6s 0.45s var(--ease-out) both;
   }
+  /* The notes wander: each follows its own slow loop (see wander() in App.tsx). */
+  @keyframes wander {
+    0%,
+    100% {
+      transform: translate(0, 0) rotate(0deg);
+    }
+    22% {
+      transform: translate(var(--fx), calc(var(--fy) * -1)) rotate(var(--fr));
+    }
+    47% {
+      transform: translate(calc(var(--fx) * -0.7), calc(var(--fy) * 0.9)) rotate(calc(var(--fr) * -0.6));
+    }
+    71% {
+      transform: translate(calc(var(--fx) * 0.5), calc(var(--fy) * 1.3)) rotate(calc(var(--fr) * 0.4));
+    }
+    88% {
+      transform: translate(calc(var(--fx) * -1.1), calc(var(--fy) * -0.4)) rotate(calc(var(--fr) * -0.3));
+    }
+  }
+  .stage-note {
+    animation: wander var(--fd, 18s) ease-in-out var(--fs, 0s) infinite;
+  }
   .stage-note > svg {
     animation: pop-in 1s var(--ease-out) both;
     animation-delay: calc(0.5s + var(--i, 0) * 90ms);
