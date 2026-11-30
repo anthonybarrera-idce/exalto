@@ -397,30 +397,6 @@
 .word > span {
   display: inline-block;
 }
-.stage-phone {
-  position: absolute;
-  left: 50%;
-  top: var(--pt);
-  width: var(--pw);
-  aspect-ratio: 537 / 1166;
-  transform: translateX(-50%);
-  overflow: hidden;
-  border-radius: 10.3% / 4.76%;
-  box-shadow:
-    var(--shadow-screen),
-    0 0 0 1px var(--color-pill);
-}
-.stage-phone > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-/* The letters that cross the phone are a little see-through, so the screen shows behind them. */
-.stage-phone > .word {
-  top: calc(var(--wt) - var(--pt));
-  color: var(--color-over-phone);
-  opacity: 0.9;
-}
 .stage-note {
   position: absolute;
   translate: 0 calc(var(--sy, 0) * var(--k, 0) * 1px);
@@ -532,6 +508,145 @@
   }
 }
 
+/* ---------- Hero screen stack ----------
+ * The home hero: a pile of app screens stands in the wordmark (`HeroStack` in hero-stack.tsx).
+ * Closed, the pile is tilted, each screen a small step to the right of the one below. On hover
+ * or tap it stands up to face you and the screens line up in one row, overlapping a little. The
+ * wordmark's letters cross every screen in a pale tint, closed and open.
+ */
+.stage.stage-stack {
+  aspect-ratio: 100 / 120;
+  /* This stage takes the pointer, so it can't sit behind the page as the other one does; the
+   * hero's text is lifted above it instead (see Hero in App.tsx). */
+  z-index: auto;
+  --ws: 22cqw;
+  /* A screen's width. */
+  --cw: 34cqw;
+}
+@media (width >= 48rem) {
+  .stage.stage-stack {
+    aspect-ratio: 1440 / 600;
+    --ws: 20.8cqw;
+    --cw: 14cqw;
+  }
+}
+/* The wordmark sits in the middle of the stage, with its letters opened up. Every copy of it
+ * shares this rule, so the pale letters over the screens meet the dark ones behind. */
+.stage-stack .word {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  letter-spacing: 0.02em;
+}
+.stack-scene {
+  position: absolute;
+  inset: 0;
+  perspective: 220cqw;
+  pointer-events: none;
+}
+.stack {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--cw);
+  aspect-ratio: 537 / 1166;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translate(-50%, -50%) rotateX(56deg) rotateZ(-36deg);
+  transition: transform 0.7s var(--ease-out);
+  /* Closed: how far each screen floats above the one below (--rise) and is set over to the right
+   * (--step). Open: how big each screen is (--os) and how far it tucks under its neighbour (--lap). */
+  --rise: 3cqw;
+  --step: 1.6cqw;
+  /* Five screens side by side only fit a phone at about half size. */
+  --os: 0.52;
+  --lap: 1.6cqw;
+}
+@media (width >= 48rem) {
+  .stack {
+    --rise: 1.5cqw;
+    --step: 0.7cqw;
+    --os: 1;
+    --lap: 2.6cqw;
+  }
+}
+/* --i is 0 for the top screen. Steps are counted from the middle screen, so the pile stays
+ * centred. Every screen lies in the pile's one tilted plane and is only slid about in it: a step
+ * to the right is the mix (1 : 0.733) of the plane's two axes that comes out level on the page,
+ * and the lift above the screen below is the mix (0.872 : -1.2) that comes out straight up. No
+ * screen is moved in depth, so which one is in front is fixed by `z-index` and never changes
+ * while the pile opens or closes. */
+.stack-card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 10.3% / 4.76%;
+  background: var(--color-ink);
+  box-shadow:
+    0 0 0 1px var(--color-pill),
+    0 1.2cqw 2.6cqw -1cqw color-mix(in oklab, var(--color-ink) 55%, transparent);
+  z-index: calc(10 - var(--i));
+  transform: translate(
+      calc((2 - var(--i)) * (var(--step) + var(--rise) * 0.872)),
+      calc((2 - var(--i)) * (var(--step) * 0.733 - var(--rise) * 1.2))
+    )
+    scale(1);
+  transition:
+    transform 0.7s var(--ease-out),
+    filter 0.4s ease;
+  /* The screens deeper in the pile move a little later. */
+  transition-delay: calc(var(--i) * 35ms);
+}
+.stack-card:not(:first-child) {
+  filter: brightness(0.9);
+}
+.stack-card > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Open: the pile stands up and the screens line up in one row, the top screen in the middle and
+ * in front, as it was in the pile. --c is a screen's seat in the row: 0 in the middle, negative
+ * to the left. */
+.stack[data-open='true'] {
+  transform: translate(-50%, -50%) rotateX(0deg) rotateZ(0deg);
+}
+.stack[data-open='true'] .stack-card {
+  transform: translate(calc(var(--c) * (var(--cw) * var(--os) - var(--lap))), 0) scale(var(--os));
+  filter: none;
+}
+/* Hover opens it too, where there is a pointer that can hover (on a touch screen a tap would
+ * leave the hover stuck on). */
+@media (hover: hover) {
+  .stack:hover {
+    transform: translate(-50%, -50%) rotateX(0deg) rotateZ(0deg);
+  }
+  .stack:hover .stack-card {
+    transform: translate(calc(var(--c) * (var(--cw) * var(--os) - var(--lap))), 0) scale(var(--os));
+    filter: none;
+  }
+}
+/* The pale letters: a flat copy of the wordmark over the whole stage, cut by the script to the
+ * outline of every screen. Hidden until the first cut is made. */
+.stack-over {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.stack-over[data-on='true'] {
+  opacity: 1;
+}
+.stack-over > .word {
+  color: var(--color-over-phone);
+  opacity: 0.9;
+}
+/* A point on a screen's outline, measured by the script. */
+.stack-dot {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
 /* The Hymn Studio page's stage: the app window with the STUDIO wordmark across it. */
 .stage.stage-wide {
   aspect-ratio: 100 / 74;
@@ -631,12 +746,38 @@
     animation: rise-in 1.1s var(--ease-out) both;
     animation-delay: calc(0.15s + var(--i, 0) * 70ms);
   }
-  /* The phone waits until the letters have risen, then opens. */
-  .stage-phone {
-    animation: open-up 1.2s 0.9s var(--ease-out) both;
+  /* The screens come in from the top one after another, the bottom of the pile first, once the
+   * letters are rising. Each drops down onto the pile and fades in over most of its fall. The
+   * move uses `translate`, which is its own property, so it adds to the screen's `transform`;
+   * it is a slide in the pile's plane that comes out straight down on the page. */
+  /* One smooth move on a soft spring: the screen eases down, drifts just past its place (under 2%
+   * of the fall) and eases back, with no second rebound. Browsers without `linear()` keep the
+   * plain ease-out from the line above it. */
+  @keyframes stack-drop {
+    from {
+      opacity: 0;
+      translate: 29.6cqw -40.8cqw;
+    }
   }
-  .stage-phone > img {
-    animation: settle 1.6s 0.9s var(--ease-out) both;
+  .stack-card {
+    animation: stack-drop 1.4s var(--ease-out) both;
+    animation-timing-function: linear(
+      0,
+      0.006,
+      0.025 2.8%,
+      0.101 6.1%,
+      0.539 18.9%,
+      0.721 25.3%,
+      0.849 31.5%,
+      0.937 38.1%,
+      0.968 41.8%,
+      0.991 45.7%,
+      1.006 50.1%,
+      1.015 55%,
+      1.017 63.9%,
+      1.001
+    );
+    animation-delay: calc(0.7s + (4 - var(--i)) * 0.06s);
   }
   .stage-win {
     animation: open-up 1.2s 0.45s var(--ease-out) both;
@@ -834,6 +975,10 @@
   .deco,
   .staff {
     translate: none;
+  }
+  .stack,
+  .stack-card {
+    transition: none;
   }
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { COPY, LANG_STORAGE_KEY, LINKS, initialLang, type Copy, type Lang } from './i18n.ts'
 import { StudioPage } from './studio-page.tsx'
+import { HeroStack } from './hero-stack.tsx'
 import { Deco, NoteField, SectionHead, Stage, TwoLines, ULink, i, useReveal, type StageNote } from './ui.tsx'
 import { ComposersPage, ContactPage, HymnPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, hymnIdFromPath, pageFromPath } from './pages.tsx'
 
@@ -184,7 +185,8 @@ const Word = () => (
 function Hero({ t, lang }: { t: Copy; lang: Lang }) {
   return (
     <section aria-labelledby="hero-title" data-reveal className="relative">
-      <div className="wrap flex items-start justify-between gap-6 pt-4 lg:pt-6">
+      {/* The hero's text sits above the stage (`relative z-1`), so a floating note passes under it. */}
+      <div className="wrap relative z-1 flex items-start justify-between gap-6 pt-4 lg:pt-6">
         <p className="label fade text-text">{t.c.label}</p>
         <p className="fade text-right text-[13px] leading-[19px] font-medium text-text" style={i(1)}>
           {t.c.aside.map((l) => (
@@ -195,16 +197,13 @@ function Hero({ t, lang }: { t: Copy; lang: Lang }) {
         </p>
       </div>
 
-      {/* The signature: the wordmark with the app standing in it, shape notes scattered behind. */}
-      <Stage notes={NOTES} className="mt-6 lg:mt-0">
+      {/* The signature: the wordmark with a pile of app screens standing in it, shape notes scattered behind. */}
+      <Stage notes={NOTES} className="stage-stack mt-6 lg:mt-0">
         <Word />
-        <div className="stage-phone">
-          <img src={`/img/phone-practice-${lang}.webp`} alt="" width={537} height={1166} fetchPriority="high" />
-          <Word />
-        </div>
+        <HeroStack lang={lang} word={<Word />} />
       </Stage>
 
-      <div className="wrap grid gap-8 pt-10 pb-6 lg:grid-cols-12 lg:items-end lg:pt-4">
+      <div className="wrap relative z-1 grid gap-8 pt-10 pb-6 lg:grid-cols-12 lg:items-end lg:pt-4">
         <h1 id="hero-title" className="text-(length:--text-display-s) text-text lg:col-span-7">
           <TwoLines lines={t.c.tag} />
         </h1>
