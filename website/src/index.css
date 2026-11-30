@@ -358,9 +358,11 @@
   height: 100%;
   object-fit: cover;
 }
+/* The letters that cross the phone are a little see-through, so the screen shows behind them. */
 .stage-phone > .word {
   top: calc(var(--wt) - var(--pt));
   color: var(--color-over-phone);
+  opacity: 0.72;
 }
 .stage-note {
   position: absolute;
