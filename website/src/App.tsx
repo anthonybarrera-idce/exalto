@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { COPY, LANG_STORAGE_KEY, LINKS, initialLang, type Copy, type Lang } from './i18n.ts'
 import { StudioPage } from './studio-page.tsx'
-import { ShapeNote, SectionHead, TwoLines, ULink, i, useReveal, type Head } from './ui.tsx'
+import { Deco, NoteField, SectionHead, Stage, TwoLines, ULink, i, useReveal, type StageNote } from './ui.tsx'
 import { ComposersPage, ContactPage, HymnPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, hymnIdFromPath, pageFromPath } from './pages.tsx'
 
 function Icon({ name, size = 24, className = '' }: { name: string; size?: number; className?: string }) {
@@ -160,50 +160,15 @@ function Nav({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => 
 
 // The notes scattered behind the wordmark: place and size in % of the stage, tint, turn (deg) and
 // how far each one drifts as the page scrolls (`k`, in px per px scrolled).
-const NOTES: { head: Head; left: number; top: number; size: number; tone: string; turn?: number; k: number }[] = [
+const NOTES: StageNote[] = [
   { head: 'oval', left: 16, top: 14, size: 10.4, tone: 'text-tint-amber', k: -0.12 },
-  { head: 'triangle', left: 8.5, top: 46, size: 7.6, tone: 'text-tint-ink', k: -0.3 },
-  { head: 'diamond', left: 30, top: 50, size: 8.3, tone: 'text-tint-cyan', k: -0.2 },
-  { head: 'square', left: 64.6, top: 6, size: 6.7, tone: 'text-tint-ink', k: -0.26 },
+  { head: 'triangle', left: 8.5, top: 46, size: 7.6, tone: 'text-tint-teal', k: -0.3 },
+  { head: 'diamond', left: 30, top: 50, size: 8.3, tone: 'text-tint-sky', k: -0.2 },
+  { head: 'square', left: 64.6, top: 6, size: 6.7, tone: 'text-tint-orange', k: -0.26 },
   { head: 'oval', left: 76, top: 26, size: 4.9, tone: 'text-tint-cyan', turn: 180, k: -0.4 },
-  { head: 'triangle', left: 72, top: 40, size: 11.8, tone: 'text-tint-amber', k: -0.08 },
+  { head: 'triangle', left: 72, top: 40, size: 11.8, tone: 'text-tint-peach', k: -0.08 },
   { head: 'diamond', left: 57.6, top: 62, size: 4.4, tone: 'text-tint-ink', turn: 180, k: -0.34 },
 ]
-
-// Each note moves on two loops at once: a wide wander and a smaller drift inside it. Each loop
-// has its own path, reach, pace, direction and starting point, and the two never share a length,
-// so a note's path takes minutes to repeat and no two notes move alike. The numbers come from
-// the note's place in the list, not from chance, so the page looks the same on every visit.
-const PATHS = ['wander-a', 'wander-b', 'wander-c', 'wander-d']
-function wander(n: number) {
-  const r = (seed: number) => {
-    const x = Math.sin((n + 1) * seed) * 10000
-    return x - Math.floor(x)
-  }
-  const spread = (seed: number, max: number) => (r(seed) * 2 - 1) * max
-  // Keep every reach away from zero so no note sits nearly still.
-  const reach = (seed: number, min: number, max: number) => (r(seed) > 0.5 ? 1 : -1) * (min + r(seed + 1) * (max - min))
-  return {
-    outer: {
-      '--fx': `${reach(12.9, 1.6, 4.2).toFixed(2)}cqw`,
-      '--fy': `${reach(78.2, 1.2, 3.4).toFixed(2)}cqw`,
-      '--fr': `${spread(37.7, 16).toFixed(1)}deg`,
-      '--fz': (0.9 + r(21.3) * 0.25).toFixed(2),
-      animationName: PATHS[Math.floor(r(5.7) * PATHS.length)],
-      animationDuration: `${(11 + r(4.1) * 17).toFixed(1)}s`,
-      animationDelay: `${(-r(9.3) * 30).toFixed(1)}s`,
-      animationDirection: r(2.3) > 0.5 ? 'normal' : 'reverse',
-    },
-    inner: {
-      '--gx': `${reach(55.1, 0.5, 1.8).toFixed(2)}cqw`,
-      '--gy': `${reach(91.7, 0.6, 2.2).toFixed(2)}cqw`,
-      '--gr': `${spread(63.9, 9).toFixed(1)}deg`,
-      animationDuration: `${(5 + r(31.4) * 8).toFixed(1)}s`,
-      animationDelay: `${(-r(17.6) * 12).toFixed(1)}s`,
-      animationDirection: r(8.8) > 0.5 ? 'alternate' : 'alternate-reverse',
-    },
-  }
-}
 
 const LETTERS = 'EXALTO'.split('')
 const Word = () => (
@@ -217,25 +182,6 @@ const Word = () => (
 )
 
 function Hero({ t, lang }: { t: Copy; lang: Lang }) {
-  const stage = useRef<HTMLDivElement>(null)
-  // The notes drift at different speeds as the page scrolls (off when motion is reduced).
-  useEffect(() => {
-    const el = stage.current
-    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    let frame = 0
-    const update = () => {
-      frame = 0
-      el.style.setProperty('--sy', String(Math.min(window.scrollY, 1400)))
-    }
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update)
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      cancelAnimationFrame(frame)
-      window.removeEventListener('scroll', onScroll)
-    }
-  }, [])
   return (
     <section aria-labelledby="hero-title" data-reveal className="relative">
       <div className="wrap flex items-start justify-between gap-6 pt-4 lg:pt-6">
@@ -250,27 +196,13 @@ function Hero({ t, lang }: { t: Copy; lang: Lang }) {
       </div>
 
       {/* The signature: the wordmark with the app standing in it, shape notes scattered behind. */}
-      <div ref={stage} className="stage mt-6 lg:mt-0" aria-hidden="true">
-        {NOTES.map((n, idx) => {
-          const w = wander(idx)
-          return (
-            <span
-              key={idx}
-              className={`stage-note ${n.tone}`}
-              style={{ left: `${n.left}%`, top: `${n.top}%`, width: `${n.size}cqw`, rotate: n.turn ? `${n.turn}deg` : undefined, '--k': n.k, ...w.outer } as CSSProperties}
-            >
-              <span className="stage-drift" style={{ ...w.inner, ...i(idx) } as CSSProperties}>
-                <ShapeNote head={n.head} />
-              </span>
-            </span>
-          )
-        })}
+      <Stage notes={NOTES} className="mt-6 lg:mt-0">
         <Word />
         <div className="stage-phone">
           <img src={`/img/phone-practice-${lang}.webp`} alt="" width={537} height={1166} fetchPriority="high" />
           <Word />
         </div>
-      </div>
+      </Stage>
 
       <div className="wrap grid gap-8 pt-10 pb-6 lg:grid-cols-12 lg:items-end lg:pt-4">
         <h1 id="hero-title" className="text-(length:--text-display-s) text-text lg:col-span-7">
@@ -363,9 +295,7 @@ function AppSection({ t, lang }: { t: Copy; lang: Lang }) {
         </div>
 
         <div className="open relative overflow-hidden bg-surface lg:col-span-6 lg:col-start-7">
-          <span aria-hidden="true" className="absolute -top-[30%] right-[-12%] w-[62%] rotate-180 text-tint-amber">
-            <ShapeNote head="oval" />
-          </span>
+          <Deco head="oval" className="-top-[30%] right-[-12%] w-[62%] rotate-180 text-tint-amber" />
           <div className="settle relative px-[22%] pt-[9%] pb-[14%]">
             {/* The phones ride a vertical reel: the open one in view, earlier ones above, later ones below. */}
             <div className="reel">
@@ -451,9 +381,7 @@ function StudioSection({ t }: { t: Copy }) {
       <SectionHead left={t.c.s2[0]} right={t.c.s2[1]} />
       <div className="grid gap-12 pt-12 lg:grid-cols-12 lg:items-center lg:gap-8 lg:pt-20">
         <div className="open relative overflow-hidden bg-surface lg:col-span-7">
-          <span aria-hidden="true" className="absolute bottom-[-34%] left-[-10%] w-[38%] text-tint-cyan">
-            <ShapeNote head="diamond" />
-          </span>
+          <Deco head="diamond" className="bottom-[-34%] left-[-10%] w-[38%] text-tint-cyan" />
           <div className="settle relative px-[6%] pt-[11%] pb-[14%]">
             <img
               src={shot.img}
@@ -491,12 +419,9 @@ function StudioSection({ t }: { t: Copy }) {
 function Close({ t }: { t: Copy }) {
   return (
     <section id="download" aria-labelledby="cta-title" data-reveal className="relative mt-24 overflow-hidden bg-surface lg:mt-36">
-      <span aria-hidden="true" className="absolute right-[-4%] bottom-[-22%] w-[30%] text-tint-amber max-lg:hidden">
-        <ShapeNote head="triangle" />
-      </span>
-      <span aria-hidden="true" className="absolute top-[-34%] left-[54%] w-[10%] rotate-180 text-tint-cyan max-lg:hidden">
-        <ShapeNote head="oval" />
-      </span>
+      <Deco head="triangle" className="right-[-4%] bottom-[-22%] w-[30%] text-tint-amber max-lg:hidden" />
+      {/* Only its head shows under the top edge: it comes down into view, never away. */}
+      <Deco head="oval" className="top-[-34%] left-[54%] w-[10%] rotate-180 text-tint-cyan max-lg:hidden" speed={-0.05} />
       <div className="wrap relative flex flex-col items-start py-20 lg:py-28">
         <p className="label fade font-bold text-text">{t.c.closeLabel}</p>
         <h2 id="cta-title" className="pt-6 text-(length:--text-display) text-text">
@@ -686,7 +611,11 @@ export default function App() {
         {t.skip}
       </a>
       <Nav t={t} lang={lang} setLang={setLang} />
-      <main id="main" tabIndex={-1} className="outline-none">
+      <main id="main" tabIndex={-1} className="relative isolate outline-none">
+        {/* Notes drifting behind the page. Not on the pages meant for reading: the legal texts and a shared hymn. */}
+        {page !== 'privacy' && page !== 'terms' && page !== 'hymn' && (
+          <NoteField key={page ?? 'home'} from={page === null || page === 'studio' ? 900 : 260} />
+        )}
         {page === 'privacy' && <PrivacyPage lang={lang} />}
         {page === 'terms' && <TermsPage lang={lang} />}
         {page === 'support' && <SupportPage lang={lang} />}

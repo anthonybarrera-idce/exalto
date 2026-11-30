@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 
 /** Sets the stagger step (`--i`) an entrance uses for its delay. */
 export const i = (n: number) => ({ '--i': n }) as CSSProperties
@@ -30,12 +30,236 @@ export function ShapeNote({ head }: { head: Head }) {
   )
 }
 
-/** A pale shape note placed behind the content. `className` gives its place, width and tint. */
-export function Deco({ head, className }: { head: Head; className: string }) {
+/* ---------- Scroll parallax ----------
+ * One scroll listener for the whole site moves every decorative note (see "Scroll parallax" in
+ * index.css). Each note gets `--sy`, a distance in px, and multiplies it by its own speed `--k`:
+ *  - a `Deco` note: how far the middle of its anchor (its parent, or the nearest
+ *    `[data-parallax-anchor]`) has passed the middle of the window; zero when centred.
+ *  - a hero stage: how far the page has scrolled, shared by all the notes on the stage.
+ * Nothing runs when motion is reduced.
+ */
+const drifting = new Set<HTMLElement>()
+const stages = new Set<HTMLElement>()
+let frame = 0
+let queued = false
+let watcher: ResizeObserver | null = null
+
+function measure() {
+  frame = 0
+  queued = false
+  const vh = window.innerHeight
+  // Read every position first, then write, so the browser lays the page out once.
+  const next: [HTMLElement, string][] = []
+  for (const el of drifting) {
+    const anchor = el.closest<HTMLElement>('[data-parallax-anchor]') ?? el.parentElement
+    if (!anchor) continue
+    const r = anchor.getBoundingClientRect()
+    if (!r.width && !r.height) continue
+    // Past the window's edge the note can't be seen: hold it at the edge value.
+    const reach = (vh + r.height) / 2
+    const d = Math.max(-reach, Math.min(reach, vh / 2 - (r.top + r.height / 2)))
+    next.push([el, d.toFixed(1)])
+  }
+  const sy = String(Math.min(window.scrollY, 1400))
+  for (const el of stages) next.push([el, sy])
+  for (const [el, v] of next) if (el.style.getPropertyValue('--sy') !== v) el.style.setProperty('--sy', v)
+}
+const onScroll = () => {
+  if (!frame) frame = requestAnimationFrame(measure)
+}
+
+/** Moves the element with the page: `stage` shares the scroll distance, `drift` measures its own. */
+function useParallax(kind: 'drift' | 'stage') {
+  const ref = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const set = kind === 'stage' ? stages : drifting
+    if (!drifting.size && !stages.size) {
+      window.addEventListener('scroll', onScroll, { passive: true })
+      window.addEventListener('resize', onScroll, { passive: true })
+      // The page can grow or shrink without scrolling (images, opened answers).
+      watcher = new ResizeObserver(onScroll)
+      watcher.observe(document.body)
+    }
+    set.add(el)
+    // Place it before the first paint, once for all the notes mounted together.
+    if (!queued) {
+      queued = true
+      queueMicrotask(measure)
+    }
+    return () => {
+      set.delete(el)
+      if (drifting.size || stages.size) return
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      watcher?.disconnect()
+      watcher = null
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+  }, [kind])
+  return ref
+}
+
+// Speeds for notes that don't name one: px moved per px scrolled. Most rise a little faster than
+// the page, some lag behind it, so neighbours seem to sit at different depths.
+const SPEEDS = [-0.09, 0.06, -0.05, -0.12, 0.04, -0.07, 0.08, -0.1]
+function speedFor(key: string) {
+  let h = 0
+  for (let n = 0; n < key.length; n++) h = (h * 31 + key.charCodeAt(n)) >>> 0
+  return SPEEDS[h % SPEEDS.length]
+}
+
+/**
+ * A pale shape note placed behind the content. `className` gives its place, width and tint.
+ * It drifts as its section scrolls by: `speed` is px moved per px scrolled (negative rises faster
+ * than the page, positive lags behind it, 0 stays put). Left out, the note gets one of a few
+ * speeds picked from its place and shape, so it is the same on every visit.
+ */
+export function Deco({ head, className, speed, turn }: { head: Head; className: string; speed?: number; turn?: number }) {
+  const ref = useParallax('drift')
   return (
-    <span aria-hidden="true" className={`pointer-events-none absolute ${className}`}>
+    <span
+      ref={ref}
+      aria-hidden="true"
+      className={`deco pointer-events-none absolute ${className}`}
+      style={{ '--k': speed ?? speedFor(head + className), rotate: turn ? `${turn}deg` : undefined } as CSSProperties}
+    >
       <ShapeNote head={head} />
     </span>
+  )
+}
+
+/* ---------- Note field ----------
+ * Shape notes scattered down the whole page, behind the content, at three depths: far notes are
+ * small, soft and pale and lag behind the page; near ones are large and rise faster than it; the
+ * middle ones sit in between. Scrolling pulls the layers apart (see "Note field" in index.css).
+ */
+const DEPTHS = [
+  { name: 'far', min: 24, max: 38, k: 0.24 },
+  { name: 'mid', min: 46, max: 68, k: 0.08 },
+  { name: 'near', min: 92, max: 132, k: -0.22 },
+]
+const FIELD_HEADS: Head[] = ['oval', 'triangle', 'diamond', 'square']
+const FIELD_TONES = ['text-tint-peach', 'text-tint-teal', 'text-tint-amber', 'text-tint-sky', 'text-tint-orange', 'text-tint-cyan', 'text-tint-ink']
+
+/**
+ * Fills its parent (which must be `relative isolate`) with drifting notes, one about every `gap`
+ * px from `from` px down, so a longer page gets more of them. Each note's place, size and depth
+ * come from its number in the list, not from chance: the page looks the same on every visit.
+ */
+export function NoteField({ from = 260, gap = 290 }: { from?: number; gap?: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    // Rounded, so the notes aren't laid out again for every small change in the page's height.
+    const read = () => setHeight(Math.floor(el.offsetHeight / gap) * gap)
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [gap])
+  const count = Math.max(0, Math.floor((height - from - 120) / gap))
+  return (
+    <div ref={ref} aria-hidden="true" className="note-field">
+      {Array.from({ length: count }, (_, n) => {
+        const r = (seed: number) => {
+          const x = Math.sin((n + 1) * seed) * 10000
+          return x - Math.floor(x)
+        }
+        // Far, mid, near in turn, with the order shuffled a little so it doesn't read as a pattern.
+        const depth = DEPTHS[(n + (r(3.3) > 0.7 ? 1 : 0)) % DEPTHS.length]
+        const size = depth.min + r(7.1) * (depth.max - depth.min)
+        // Notes keep to the page's edges, alternating sides; the small far ones may wander inward.
+        const inward = depth.name === 'far' ? r(5.9) * 22 : r(5.9) * 7
+        const side = n % 2 ? `${(90 - inward).toFixed(1)}%` : `${(2 + inward).toFixed(1)}%`
+        return (
+          <span
+            key={n}
+            className={`field-note ${depth.name}`}
+            style={{ top: from + n * gap + (r(11.7) - 0.5) * gap * 0.5, left: side, '--w': size.toFixed(0) } as CSSProperties}
+          >
+            <Deco
+              head={FIELD_HEADS[Math.floor(r(2.9) * FIELD_HEADS.length)]}
+              className={`top-0 left-0 w-full ${FIELD_TONES[n % FIELD_TONES.length]}`}
+              speed={depth.k * (0.8 + r(8.3) * 0.4)}
+              turn={(r(4.7) > 0.72 ? 180 : 0) + Math.round((r(6.1) - 0.5) * 28)}
+            />
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+/* ---------- Hero stage notes ---------- */
+
+/** A note on a hero stage: place and size in % of the stage, tint, turn (deg) and how far it
+ *  drifts as the page scrolls (`k`, in px per px scrolled). */
+export type StageNote = { head: Head; left: number; top: number; size: number; tone: string; turn?: number; k: number }
+
+// Each note moves on two loops at once: a wide wander and a smaller drift inside it. Each loop
+// has its own path, reach, pace, direction and starting point, and the two never share a length,
+// so a note's path takes minutes to repeat and no two notes move alike. The numbers come from
+// the note's place in the list, not from chance, so the page looks the same on every visit.
+const PATHS = ['wander-a', 'wander-b', 'wander-c', 'wander-d']
+function wander(n: number) {
+  const r = (seed: number) => {
+    const x = Math.sin((n + 1) * seed) * 10000
+    return x - Math.floor(x)
+  }
+  const spread = (seed: number, max: number) => (r(seed) * 2 - 1) * max
+  // Keep every reach away from zero so no note sits nearly still.
+  const reach = (seed: number, min: number, max: number) => (r(seed) > 0.5 ? 1 : -1) * (min + r(seed + 1) * (max - min))
+  return {
+    outer: {
+      '--fx': `${reach(12.9, 1.6, 4.2).toFixed(2)}cqw`,
+      '--fy': `${reach(78.2, 1.2, 3.4).toFixed(2)}cqw`,
+      '--fr': `${spread(37.7, 16).toFixed(1)}deg`,
+      '--fz': (0.9 + r(21.3) * 0.25).toFixed(2),
+      animationName: PATHS[Math.floor(r(5.7) * PATHS.length)],
+      animationDuration: `${(11 + r(4.1) * 17).toFixed(1)}s`,
+      animationDelay: `${(-r(9.3) * 30).toFixed(1)}s`,
+      animationDirection: r(2.3) > 0.5 ? 'normal' : 'reverse',
+    },
+    inner: {
+      '--gx': `${reach(55.1, 0.5, 1.8).toFixed(2)}cqw`,
+      '--gy': `${reach(91.7, 0.6, 2.2).toFixed(2)}cqw`,
+      '--gr': `${spread(63.9, 9).toFixed(1)}deg`,
+      animationDuration: `${(5 + r(31.4) * 8).toFixed(1)}s`,
+      animationDelay: `${(-r(17.6) * 12).toFixed(1)}s`,
+      animationDirection: r(8.8) > 0.5 ? 'alternate' : 'alternate-reverse',
+    },
+  }
+}
+
+/**
+ * A hero stage (`.stage`): its notes float on their own and drift at different speeds as the
+ * page scrolls. The wordmark and the phone or window go in as children, over the notes.
+ */
+export function Stage({ notes, className = '', children }: { notes: StageNote[]; className?: string; children: ReactNode }) {
+  const ref = useParallax('stage')
+  return (
+    <div ref={ref as RefObject<HTMLDivElement | null>} className={`stage ${className}`} aria-hidden="true">
+      {notes.map((n, idx) => {
+        const w = wander(idx)
+        return (
+          <span
+            key={idx}
+            className={`stage-note ${n.tone}`}
+            style={{ left: `${n.left}%`, top: `${n.top}%`, width: `${n.size}cqw`, rotate: n.turn ? `${n.turn}deg` : undefined, '--k': n.k, ...w.outer } as CSSProperties}
+          >
+            <span className="stage-drift" style={{ ...w.inner, ...i(idx) } as CSSProperties}>
+              <ShapeNote head={n.head} />
+            </span>
+          </span>
+        )
+      })}
+      {children}
+    </div>
   )
 }
 

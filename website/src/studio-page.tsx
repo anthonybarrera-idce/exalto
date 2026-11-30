@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Lang } from './i18n.ts'
 import { LINKS } from './i18n.ts'
-import { Deco, SectionHead, TwoLines, ULink, i, useReveal } from './ui.tsx'
+import { Deco, SectionHead, Stage, TwoLines, ULink, i, useReveal, type StageNote } from './ui.tsx'
 
 type Step = { img: string; eyebrow: string; title: string; body: string; bullets: string[]; alt: string }
 type Card = { icon: string; title: string; body: string }
@@ -275,6 +275,14 @@ export const STUDIO_COPY: Record<Lang, StudioCopy> = {
 
 const LETTERS = 'STUDIO'.split('')
 
+// The notes behind the window, as on the home page's hero (see `StageNote` in ui.tsx).
+const NOTES: StageNote[] = [
+  { head: 'oval', left: 12, top: 20, size: 9, tone: 'text-tint-peach', k: -0.12 },
+  { head: 'triangle', left: 17, top: 48, size: 7, tone: 'text-tint-teal', k: -0.3 },
+  { head: 'square', left: 73, top: 6, size: 6, tone: 'text-tint-orange', k: -0.26 },
+  { head: 'diamond', left: 78, top: 44, size: 8.3, tone: 'text-tint-sky', k: -0.18 },
+]
+
 export function StudioPage({ lang }: { lang: Lang }) {
   const t = STUDIO_COPY[lang]
   const [active, setActive] = useState(0)
@@ -293,11 +301,7 @@ export function StudioPage({ lang }: { lang: Lang }) {
             ))}
           </p>
         </div>
-        <div className="stage stage-wide mt-6 lg:mt-0" aria-hidden="true">
-          <Deco head="oval" className="top-[20%] left-[12%] w-[9cqw] text-tint-amber" />
-          <Deco head="triangle" className="top-[48%] left-[17%] w-[7cqw] text-tint-ink" />
-          <Deco head="square" className="top-[6%] left-[73%] w-[6cqw] text-tint-ink" />
-          <Deco head="diamond" className="top-[44%] left-[78%] w-[8.3cqw] text-tint-cyan" />
+        <Stage notes={NOTES} className="stage-wide mt-6 lg:mt-0">
           <div className="stage-win">
             {/* A light window on the light theme and a dark one on the dark theme, so the wordmark reads on both. */}
             <img src="/img/studio-import.webp" alt="" width={1276} height={787} fetchPriority="high" className="only-light" />
@@ -310,7 +314,7 @@ export function StudioPage({ lang }: { lang: Lang }) {
               </span>
             ))}
           </div>
-        </div>
+        </Stage>
         <div className="wrap grid gap-8 pt-10 pb-6 lg:grid-cols-12 lg:items-end lg:pt-4">
           <h1 id="page-title" className="text-[clamp(2rem,2.6vw+1rem,3.25rem)] text-text lg:col-span-7">
             <TwoLines lines={t.c.tag} />
@@ -450,7 +454,7 @@ export function StudioPage({ lang }: { lang: Lang }) {
       {/* Contact band */}
       <section aria-labelledby="studio-cta" data-reveal className="relative mt-24 overflow-hidden bg-surface lg:mt-36">
         <Deco head="triangle" className="right-[-4%] bottom-[-22%] w-[28%] text-tint-amber max-lg:hidden" />
-        <Deco head="oval" className="top-[-34%] left-[56%] w-[10%] rotate-180 text-tint-cyan max-lg:hidden" />
+        <Deco head="oval" className="top-[-34%] left-[56%] w-[10%] rotate-180 text-tint-cyan max-lg:hidden" speed={-0.05} />
         <div className="wrap relative flex flex-col items-start py-20 lg:py-28">
           <p className="label fade font-bold text-text">{t.c.closeLabel}</p>
           <h2 id="studio-cta" className="pt-6 text-(length:--text-display-s) text-text">

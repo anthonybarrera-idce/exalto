@@ -28,6 +28,14 @@
   --color-tint-amber: #f3dfc2;
   --color-tint-cyan: #cdeefb;
   --color-tint-ink: #e6ded1;
+  /* More of the palette for the notes: its deep teal, sky, light amber and orange, each mixed
+   * into the page's own background so it stays soft on the light theme and on the dark one. */
+  --color-teal: #014e67;
+  --color-peach: #f5c080;
+  --color-tint-teal: color-mix(in oklab, var(--color-teal) 38%, var(--color-bg));
+  --color-tint-sky: color-mix(in oklab, var(--color-sky) 42%, var(--color-bg));
+  --color-tint-peach: color-mix(in oklab, var(--color-peach) 72%, var(--color-bg));
+  --color-tint-orange: color-mix(in oklab, var(--color-orange) 58%, var(--color-bg));
   --color-over-phone: #faf7f2;
 
   /* Exalto's warm dark theme. */
@@ -42,6 +50,11 @@
   --color-dark-tint-amber: #4a3520;
   --color-dark-tint-cyan: #12394a;
   --color-dark-tint-ink: #2e2419;
+  /* On the dark theme the warm tints are mixed in less, so they don't glare behind the text. */
+  --color-dark-tint-teal: color-mix(in oklab, var(--color-teal) 62%, var(--color-dark-bg));
+  --color-dark-tint-sky: color-mix(in oklab, var(--color-sky) 26%, var(--color-dark-bg));
+  --color-dark-tint-peach: color-mix(in oklab, var(--color-peach) 30%, var(--color-dark-bg));
+  --color-dark-tint-orange: color-mix(in oklab, var(--color-orange) 34%, var(--color-dark-bg));
 
   --text-display: clamp(2.5rem, 5vw + 1rem, 5.25rem);
   --text-display-s: clamp(2.25rem, 3.4vw + 1rem, 4.25rem);
@@ -72,6 +85,10 @@
     --color-tint-amber: var(--color-dark-tint-amber);
     --color-tint-cyan: var(--color-dark-tint-cyan);
     --color-tint-ink: var(--color-dark-tint-ink);
+    --color-tint-teal: var(--color-dark-tint-teal);
+    --color-tint-sky: var(--color-dark-tint-sky);
+    --color-tint-peach: var(--color-dark-tint-peach);
+    --color-tint-orange: var(--color-dark-tint-orange);
     --color-over-phone: var(--color-dark-pill);
     color-scheme: dark;
   }
@@ -97,6 +114,10 @@
   --color-tint-amber: var(--color-dark-tint-amber);
   --color-tint-cyan: var(--color-dark-tint-cyan);
   --color-tint-ink: var(--color-dark-tint-ink);
+  --color-tint-teal: var(--color-dark-tint-teal);
+  --color-tint-sky: var(--color-dark-tint-sky);
+  --color-tint-peach: var(--color-dark-tint-peach);
+  --color-tint-orange: var(--color-dark-tint-orange);
   --color-over-phone: var(--color-dark-pill);
   color-scheme: dark;
 }
@@ -346,15 +367,15 @@
   aspect-ratio: 100 / 118;
   --pw: 48cqw;
   --pt: 3cqw;
-  --wt: 60cqw;
   --ws: 25cqw;
+  /* The wordmark sits across the middle of the phone (and so of the stage). */
+  --wt: calc(var(--pt) + var(--pw) * 1166 / 537 / 2 - var(--ws) / 2);
 }
 @media (width >= 48rem) {
   .stage {
     aspect-ratio: 1440 / 530;
     --pw: 15.6cqw;
     --pt: 1cqw;
-    --wt: 12.6cqw;
     --ws: 20.8cqw;
   }
 }
@@ -407,6 +428,60 @@
   width: 100%;
   height: auto;
   overflow: visible;
+}
+
+/* ---------- Scroll parallax ----------
+ * A decorative note (`Deco` in ui.tsx) drifts up or down as its section scrolls by. `--sy` is
+ * how far the section's middle has passed the window's middle, in px (zero when centred), and
+ * `--k` is the note's own speed, so notes side by side move apart as if at different depths.
+ * `translate` is its own property: it adds to a note's `rotate` instead of replacing it.
+ */
+.deco {
+  translate: 0 calc(var(--sy, 0) * var(--k, 0) * var(--travel, 1) * 1px);
+  will-change: translate;
+}
+/* Panels are small on a phone: the notes move less, so they stay where they were placed. */
+@media (width < 48rem) {
+  .deco {
+    --travel: 0.6;
+  }
+}
+
+/* ---------- Note field ----------
+ * Notes scattered down the whole page behind the content (`NoteField` in ui.tsx). Depth is told
+ * three ways at once: size, how soft and pale the note is, and how fast it moves on scroll.
+ */
+.note-field {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: clip;
+  pointer-events: none;
+}
+.field-note {
+  position: absolute;
+  width: calc(var(--w) * var(--field-scale, 1) * 1px);
+  aspect-ratio: 100 / 215;
+}
+.field-note.far {
+  opacity: 0.6;
+  filter: blur(1.5px);
+}
+.field-note.mid {
+  opacity: 0.8;
+}
+/* The notes travel further here than in a panel, on a phone too. */
+.field-note > .deco {
+  --travel: 1;
+}
+/* On a phone the page's edges are where the text is: smaller, paler notes stay out of its way. */
+@media (width < 48rem) {
+  .note-field {
+    opacity: 0.7;
+  }
+  .field-note {
+    --field-scale: 0.7;
+  }
 }
 
 /* The Hymn Studio page's stage: the app window with the STUDIO wordmark across it. */
@@ -508,11 +583,16 @@
     animation: rise-in 1.1s var(--ease-out) both;
     animation-delay: calc(0.15s + var(--i, 0) * 70ms);
   }
-  .stage-phone,
+  /* The phone waits until the letters have risen, then opens. */
+  .stage-phone {
+    animation: open-up 1.2s 0.9s var(--ease-out) both;
+  }
+  .stage-phone > img {
+    animation: settle 1.6s 0.9s var(--ease-out) both;
+  }
   .stage-win {
     animation: open-up 1.2s 0.45s var(--ease-out) both;
   }
-  .stage-phone > img,
   .stage-win img {
     animation: settle 1.6s 0.45s var(--ease-out) both;
   }
@@ -702,7 +782,8 @@
   .ulink > .arrow {
     transition: none;
   }
-  .stage-note {
+  .stage-note,
+  .deco {
     translate: none;
   }
 }
