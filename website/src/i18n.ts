@@ -68,6 +68,26 @@ export type Copy = {
   }
   path: { label: string; composersLink: string; steps: { who: string; what: string; body: string }[] }
   switcher: { label: string; tabs: string[]; listsAlt: string }
+  c: {
+    app: string
+    iphone: string
+    label: string
+    aside: string[]
+    side: string
+    tag: [string, string]
+    heroBody: string
+    scroll: string
+    s1: [string, string]
+    s1Hint: string
+    s1Caption: string
+    s2: [string, string]
+    s2Label: string
+    s2Title: [string, string]
+    s2Body: string
+    s2Caption: string
+    closeLabel: string
+    close: [string, string]
+  }
   cta: { title: string; body: string; phoneAlt: string }
   footer: { privacy: string; terms: string; support: string; contact: string; label: string; colophon: string }
 }
@@ -244,6 +264,28 @@ export const COPY: Record<Lang, Copy> = {
       tabs: ['Leer', 'Escuchar', 'Ensayar', 'Buscar', 'Listas'],
       listsAlt: 'La Biblioteca de Exalto con las listas y los himnos que siguen.',
     },
+    c: {
+      app: 'La app',
+      iphone: 'Para iPhone',
+      label: 'El himnario de tu iglesia.',
+      aside: ['Para leer, escuchar y ensayar.', 'En español y en inglés.'],
+      side: 'Himnos de siempre, cantos nuevos.',
+      tag: ['Himnos nuevos.', 'Para cantar juntos.'],
+      heroBody:
+        'Los himnos de siempre y cantos nuevos de compositores de la iglesia. Lee la letra, escúchalos y aprende tu voz.',
+      scroll: 'Ver la app',
+      s1: ['01 / La app', 'Hecha para el domingo.'],
+      s1Hint: 'Elige una función',
+      s1Caption: 'El himnario, en tu bolsillo.',
+      s2: ['02 / Hymn Studio', 'Para músicos.'],
+      s2Label: 'Exalto Hymn Studio.',
+      s2Title: ['Tus diapositivas.', 'Himnos listos para cantar.'],
+      s2Body:
+        'La app de escritorio lee las diapositivas o el PDF de un himno y crea la partitura para piano, la letra y el audio de práctica para cada voz.',
+      s2Caption: 'De diapositivas a partitura.',
+      closeLabel: 'Descárgala gratis.',
+      close: ['Canta con tu iglesia.', 'Donde estés.'],
+    },
     cta: {
       title: 'Canta con tu iglesia, donde estés.',
       body: 'Gratis en iPhone y Android. Empieza a cantar como invitado, o crea una cuenta para guardar tus listas y favoritos.',
@@ -418,6 +460,28 @@ export const COPY: Record<Lang, Copy> = {
       label: 'App features',
       tabs: ['Read', 'Listen', 'Practice', 'Search', 'Playlists'],
       listsAlt: 'The Exalto Library with playlists and the hymns up next.',
+    },
+    c: {
+      app: 'The app',
+      iphone: 'For iPhone',
+      label: 'Your church’s hymnal.',
+      aside: ['To read, listen and practice.', 'In Spanish and English.'],
+      side: 'The hymns you know, and new ones.',
+      tag: ['New hymns.', 'To sing together.'],
+      heroBody:
+        'The hymns you know and new songs from composers in the church. Read the lyrics, listen and learn your part.',
+      scroll: 'See the app',
+      s1: ['01 / The app', 'Made for Sunday.'],
+      s1Hint: 'Pick a feature',
+      s1Caption: 'The hymnal, in your pocket.',
+      s2: ['02 / Hymn Studio', 'For music leaders.'],
+      s2Label: 'Exalto Hymn Studio.',
+      s2Title: ['Your slides.', 'Hymns ready to sing.'],
+      s2Body:
+        'The desktop app reads a hymn’s slides or PDF and builds the piano score, the lyrics and practice audio for each voice.',
+      s2Caption: 'From slides to a score.',
+      closeLabel: 'Free to download.',
+      close: ['Sing with your church.', 'Wherever you are.'],
     },
     cta: {
       title: 'Sing with your church, wherever you are.',

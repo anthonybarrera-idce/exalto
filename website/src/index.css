@@ -1,28 +1,47 @@
-/* Hallmark · shape: Map/Diagram · genre: atmospheric · theme: brand · redesign: full
- * paper: oklch(19% 0.02 65) · accent: oklch(76% 0.15 230) · display: Plus Jakarta Sans · body: Plus Jakarta Sans · hero: Stage · nav: edge-aligned · footer: colophon block · signature: the full-bleed staff of shape notes flowing behind the practice phone
- * axes: dark-warm/geometric-sans/cyan · posture: Stage · contrast: pass · fold: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V4 · weakest: R, the feature switcher and Studio steps now change one real screen instead of repeating cards */
-/* Hallmark · dropped arrow-right, check, search · decorative icons cut with the bullet lists and outline buttons they sat in */
-/* Hallmark · dropped cta, features-title, listen, practice, studio-how · section ids nothing links to; #features, #hymnals, #composers, #studio and #download are kept */
-/* Hallmark · dropped {href} · the prop of the old GradientButton and OutlineButton components; every real link is kept */
+/* Exalto website · Redesign C: a light editorial page (dark when the system is dark).
+ * Small capital labels and the italic serif second line are part of this style. */
 @import "tailwindcss";
 @import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource/instrument-serif/400-italic.css";
 
-/* Exalto palette, from the Figma variables (exalto/*). Every colour on the site comes from here. */
+/* Every colour on the site comes from these tokens. The values here are the light theme;
+ * the dark theme and the Hymn Studio page swap them below. */
 @theme {
   --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
 
-  --color-text: #f0e0d1;
-  --color-muted: #958a7f;
-  --color-ink: #0f0a05;
-  --color-cyan: #04c1ff;
-  --color-amber: #f5c080;
+  --color-bg: #faf7f2;
+  --color-text: #1a120a;
+  --color-muted: #7a6f64;
+  --color-line: #e3dccf;
+  --color-pill: #cfc5b5;
+  --color-surface: #efe7da;
+  --color-surface2: #e6ded1;
+  --color-cyan: #0a8fc0;
+  --color-amber: #c97c1e;
   --color-orange: #eda145;
-  --color-bg: #1a120a;
-  --color-pill: #5a4632;
-  --color-line: #3a2c20;
-  --color-surface: #221a11;
-  --color-surface2: #2e2419;
+  /* Fixed colours: the same in both themes. */
+  --color-ink: #0f0a05;
+  --color-cream: #f0e0d1;
+  --color-sky: #04c1ff;
+  /* Pale tints for the shape notes, and the wordmark where it crosses the phone. */
+  --color-tint-amber: #f3dfc2;
+  --color-tint-cyan: #cdeefb;
+  --color-tint-ink: #e6ded1;
+  --color-over-phone: #faf7f2;
+
+  /* Exalto's warm dark theme. */
+  --color-dark-bg: #1a120a;
+  --color-dark-text: #f0e0d1;
+  --color-dark-muted: #958a7f;
+  --color-dark-line: #3a2c20;
+  --color-dark-pill: #5a4632;
+  --color-dark-surface: #221a11;
+  --color-dark-surface2: #2e2419;
+  --color-dark-amber: #f5c080;
+  --color-dark-tint-amber: #4a3520;
+  --color-dark-tint-cyan: #12394a;
+  --color-dark-tint-ink: #2e2419;
 
   /* Hymn Studio's own dark greys, used on /studio (see .theme-studio). */
   --color-studio-bg: #0a0a0a;
@@ -34,14 +53,31 @@
   --color-studio-muted: #a1a1a1;
 
   --text-display: clamp(2.5rem, 5vw + 1rem, 5.25rem);
-  --text-hero: clamp(2.5rem, 3.4vw + 1rem, 4.25rem);
-  --text-display-s: clamp(2.25rem, 3.4vw + 1rem, 3.75rem);
-  --text-section: clamp(1.875rem, 2vw + 1.1rem, 2.75rem);
+  --text-display-s: clamp(2.25rem, 3.4vw + 1rem, 4.25rem);
+  --text-section: clamp(2rem, 2.4vw + 1.2rem, 3.5rem);
   --text-title: clamp(1.25rem, 0.6vw + 1rem, 1.5rem);
-  --text-lead: clamp(1.0625rem, 0.3vw + 1rem, 1.25rem);
+  --text-lead: clamp(1rem, 0.2vw + 0.95rem, 1.125rem);
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --shadow-screen: 0 30px 60px -24px var(--color-ink);
+  --shadow-screen: 0 30px 60px -24px color-mix(in oklab, var(--color-ink) 45%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: var(--color-dark-bg);
+    --color-text: var(--color-dark-text);
+    --color-muted: var(--color-dark-muted);
+    --color-line: var(--color-dark-line);
+    --color-pill: var(--color-dark-pill);
+    --color-surface: var(--color-dark-surface);
+    --color-surface2: var(--color-dark-surface2);
+    --color-cyan: var(--color-sky);
+    --color-amber: var(--color-dark-amber);
+    --color-tint-amber: var(--color-dark-tint-amber);
+    --color-tint-cyan: var(--color-dark-tint-cyan);
+    --color-tint-ink: var(--color-dark-tint-ink);
+    --color-over-phone: var(--color-dark-text);
+  }
 }
 
 @layer base {
@@ -63,12 +99,11 @@
   h1,
   h2,
   h3 {
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    line-height: 1.08;
+    font-weight: 500;
+    letter-spacing: -0.045em;
+    line-height: 1.04;
     overflow-wrap: break-word;
     min-width: 0;
-    text-wrap: balance;
   }
   h1 {
     font-size: var(--text-display);
@@ -79,7 +114,7 @@
   h3 {
     font-size: var(--text-title);
     line-height: 1.2;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
   p {
     text-wrap: pretty;
@@ -87,7 +122,7 @@
   :focus-visible {
     outline: 2px solid var(--color-cyan);
     outline-offset: 3px;
-    border-radius: 6px;
+    border-radius: 4px;
   }
   [id] {
     scroll-margin-top: 24px;
@@ -104,7 +139,7 @@
 /* One container for the whole site: at wide screens the gutters grow, the measure does not. */
 @utility wrap {
   width: 100%;
-  max-width: 1240px;
+  max-width: 1320px;
   margin-inline: auto;
   padding-inline: 20px;
   @media (width >= 64rem) {
@@ -114,12 +149,29 @@
 
 @utility lead {
   font-size: var(--text-lead);
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--color-muted);
-  max-width: 34em;
+  max-width: 30em;
 }
 
-/* Controls: one primary, one quiet. */
+/* The small capital labels that open each part of the page. */
+@utility label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* The second line of a two-line heading, in italic serif. */
+@utility serif-line {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.1em;
+  letter-spacing: -0.02em;
+}
+
+/* Controls. The solid buttons are used on the Studio and support pages. */
 @utility btn {
   display: inline-flex;
   align-items: center;
@@ -138,10 +190,10 @@
   }
 }
 @utility btn-primary {
-  background: var(--color-cyan);
-  color: var(--color-ink);
+  background: var(--color-text);
+  color: var(--color-bg);
   &:hover {
-    background: color-mix(in oklab, var(--color-cyan) 86%, var(--color-text));
+    background: color-mix(in oklab, var(--color-text) 86%, var(--color-bg));
   }
 }
 @utility btn-quiet {
@@ -164,6 +216,41 @@
   }
 }
 
+/* The underlined link with an arrow: on hover the line is redrawn and the arrow steps out. */
+.ulink {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 28px;
+  padding-bottom: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ulink::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 1px;
+  background: currentColor;
+  transform-origin: left;
+}
+.ulink > .arrow {
+  display: inline-block;
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 320ms var(--ease-out);
+}
+.ulink:hover > .arrow {
+  transform: translate(3px, -3px);
+}
+.ulink:hover > .arrow-down {
+  transform: translate(3px, 3px);
+}
+.ulink:active {
+  opacity: 0.7;
+}
+
 /* A phone or desktop screenshot, cropped to the screen: lifted off the page. */
 @utility screen {
   box-shadow:
@@ -178,44 +265,223 @@
 .swap > * {
   grid-area: 1 / 1;
   opacity: 0;
-  transition: opacity 320ms ease;
+  transition: opacity 420ms ease;
 }
 .swap > [data-on='true'] {
   opacity: 1;
 }
 
-/* The feature carousel: phones slide between the front, the wings and off stage. */
-.carousel-phone {
-  transform-origin: 50% 50%;
+/* A row that opens: the body grows from nothing without measuring it in script. */
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
   transition:
-    transform 520ms var(--ease-out),
-    opacity 520ms var(--ease-out);
+    grid-template-rows 420ms var(--ease-out),
+    opacity 320ms ease;
 }
-
-/* The path of a hymn: each stop lights up as it scrolls into view. */
-.stop {
-  color: var(--color-muted);
-  transition:
-    color 500ms ease,
-    opacity 500ms ease;
+.fold > * {
+  overflow: hidden;
 }
-.stop > div {
-  opacity: 0.55;
-  transition: opacity 500ms ease;
-}
-.stop[data-lit='true'] {
-  color: var(--color-text);
-}
-.stop[data-lit='true']:last-child {
-  color: var(--color-cyan);
-}
-.stop[data-lit='true'] > div {
+.fold[data-open='true'] {
+  grid-template-rows: 1fr;
   opacity: 1;
 }
 
-/* ---------- Motion ---------- */
+/* ---------- Hero stage ----------
+ * The wordmark, the phone and the scattered notes share one stage. Everything is sized in the
+ * stage's own width (cqw), so the letters that cross the phone always line up with the letters
+ * behind it.
+ */
+.stage {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  aspect-ratio: 100 / 118;
+  --pw: 48cqw;
+  --pt: 3cqw;
+  --wt: 60cqw;
+  --ws: 25cqw;
+}
+@media (width >= 48rem) {
+  .stage {
+    aspect-ratio: 1440 / 530;
+    --pw: 15.6cqw;
+    --pt: 1cqw;
+    --wt: 12.6cqw;
+    --ws: 20.8cqw;
+  }
+}
+.word {
+  position: absolute;
+  left: 50%;
+  top: var(--wt);
+  transform: translateX(-50%);
+  overflow: hidden;
+  font-size: var(--ws);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+  color: var(--color-text);
+}
+.word > span {
+  display: inline-block;
+}
+.stage-phone {
+  position: absolute;
+  left: 50%;
+  top: var(--pt);
+  width: var(--pw);
+  aspect-ratio: 537 / 1166;
+  transform: translateX(-50%);
+  overflow: hidden;
+  border-radius: 10.3% / 4.76%;
+  box-shadow:
+    var(--shadow-screen),
+    0 0 0 1px var(--color-pill);
+}
+.stage-phone > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stage-phone > .word {
+  top: calc(var(--wt) - var(--pt));
+  color: var(--color-over-phone);
+}
+.stage-note {
+  position: absolute;
+  translate: 0 calc(var(--sy, 0) * var(--k, 0) * 1px);
+}
+.stage-note > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* ---------- Motion ----------
+ * Lines rise out of a mask, rules draw from the left, panels open from the bottom. Each part
+ * plays once, when its section scrolls into view (see useReveal in App.tsx).
+ */
+.line {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.12em;
+  margin-bottom: -0.12em;
+}
+.line > span {
+  display: block;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  /* Hero content rises in once on load. */
+  /* Hero: letters rise one by one, the phone opens from the bottom, the notes pop in. */
+  @keyframes rise-in {
+    from {
+      transform: translateY(105%);
+    }
+  }
+  @keyframes open-up {
+    from {
+      clip-path: inset(100% 0 0 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+  @keyframes settle {
+    from {
+      transform: scale(1.18);
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.6) translateY(24px);
+    }
+  }
+  .word > span {
+    animation: rise-in 1.1s var(--ease-out) both;
+    animation-delay: calc(0.15s + var(--i, 0) * 70ms);
+  }
+  .stage-phone {
+    animation: open-up 1.2s 0.45s var(--ease-out) both;
+  }
+  .stage-phone > img {
+    animation: settle 1.6s 0.45s var(--ease-out) both;
+  }
+  .stage-note > svg {
+    animation: pop-in 1s var(--ease-out) both;
+    animation-delay: calc(0.5s + var(--i, 0) * 90ms);
+  }
+
+  [data-reveal] .line > span {
+    transform: translateY(110%);
+    transition: transform 1s var(--ease-out);
+    transition-delay: calc(var(--i, 0) * 90ms);
+  }
+  [data-reveal] .fade {
+    opacity: 0;
+    transform: translateY(18px);
+    transition:
+      opacity 0.9s ease,
+      transform 0.9s var(--ease-out);
+    transition-delay: calc(0.15s + var(--i, 0) * 90ms);
+  }
+  [data-reveal] .rule {
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 1.2s var(--ease-out);
+  }
+  [data-reveal] .open {
+    clip-path: inset(100% 0 0 0);
+    transition: clip-path 1.2s var(--ease-out);
+    transition-delay: 0.1s;
+  }
+  [data-reveal] .open > .settle {
+    transform: scale(1.12);
+    transition: transform 1.6s var(--ease-out);
+    transition-delay: 0.1s;
+  }
+  [data-reveal][data-in='true'] .line > span,
+  [data-reveal][data-in='true'] .fade,
+  [data-reveal][data-in='true'] .open > .settle {
+    opacity: 1;
+    transform: none;
+  }
+  [data-reveal][data-in='true'] .rule {
+    transform: scaleX(1);
+  }
+  [data-reveal][data-in='true'] .open {
+    clip-path: inset(0);
+  }
+
+  .ulink:hover::after {
+    animation: redraw 0.7s var(--ease-out);
+  }
+  @keyframes redraw {
+    0% {
+      transform: scaleX(1);
+      transform-origin: right;
+    }
+    45% {
+      transform: scaleX(0);
+      transform-origin: right;
+    }
+    46% {
+      transform: scaleX(0);
+      transform-origin: left;
+    }
+    100% {
+      transform: scaleX(1);
+      transform-origin: left;
+    }
+  }
+
+  /* Subpage heroes rise in once on load. */
   @keyframes rise {
     from {
       opacity: 0;
@@ -226,79 +492,60 @@
     animation: rise 0.8s var(--ease-out) both;
     animation-delay: calc(var(--i, 0) * 90ms);
   }
-
-  /* The hero staff draws in from the left. */
-  @keyframes staff-in {
-    from {
-      opacity: 0;
-      clip-path: inset(0 100% 0 0);
-    }
-  }
-  .staff-in {
-    animation: staff-in 1.6s 0.3s cubic-bezier(0.3, 0.6, 0.2, 1) both;
-  }
-
-  /* The hero staff glides left by one tile (1440 SVG units), then repeats without a seam. */
-  @keyframes staff-glide {
-    to {
-      transform: translateX(-1440px);
-    }
-  }
-  .staff-glide {
-    animation: staff-glide 72s linear infinite;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .swap > *,
-  .carousel-phone,
-  .stop,
-  .stop > div,
-  .btn {
+  .fold,
+  .btn,
+  .ulink > .arrow {
     transition: none;
+  }
+  .stage-note {
+    translate: none;
   }
 }
 
 /* ---------- Studio page palette ----------
- * On /studio the site fades from Exalto's warm browns to Hymn Studio's neutral dark greys
- * (the Studio app's own dark-mode colours). Registering the colour tokens lets them animate.
+ * On /studio the site fades to Hymn Studio's neutral dark greys (the Studio app's own dark-mode
+ * colours). Registering the colour tokens lets them animate.
  */
 @property --color-bg {
   syntax: '<color>';
   inherits: true;
-  initial-value: #1a120a;
+  initial-value: #faf7f2;
 }
 @property --color-surface {
   syntax: '<color>';
   inherits: true;
-  initial-value: #221a11;
+  initial-value: #efe7da;
 }
 @property --color-surface2 {
   syntax: '<color>';
   inherits: true;
-  initial-value: #2e2419;
+  initial-value: #e6ded1;
 }
 @property --color-line {
   syntax: '<color>';
   inherits: true;
-  initial-value: #3a2c20;
+  initial-value: #e3dccf;
 }
 @property --color-pill {
   syntax: '<color>';
   inherits: true;
-  initial-value: #5a4632;
+  initial-value: #cfc5b5;
 }
 @property --color-text {
   syntax: '<color>';
   inherits: true;
-  initial-value: #f0e0d1;
+  initial-value: #1a120a;
 }
 @property --color-muted {
   syntax: '<color>';
   inherits: true;
-  initial-value: #958a7f;
+  initial-value: #7a6f64;
 }
 
 :root.theme-studio {
