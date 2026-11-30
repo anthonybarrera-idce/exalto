@@ -76,7 +76,7 @@
     --color-tint-amber: var(--color-dark-tint-amber);
     --color-tint-cyan: var(--color-dark-tint-cyan);
     --color-tint-ink: var(--color-dark-tint-ink);
-    --color-over-phone: var(--color-dark-text);
+    --color-over-phone: var(--color-dark-pill);
   }
 }
 

@@ -22,9 +22,9 @@ function Icon({ name, size = 24, className = '' }: { name: string; size?: number
 
 function Logo({ small }: { small?: boolean }) {
   return (
-    <span className={`flex items-baseline gap-[3px] font-extrabold tracking-[-0.03em] text-text ${small ? 'text-[20px]' : 'text-[24px]'}`}>
+    <span className={`flex items-center font-extrabold tracking-[-0.03em] text-text ${small ? 'gap-2 text-[20px]' : 'gap-2.5 text-[24px]'}`}>
+      <img src="/exalto-mark.svg" alt="" aria-hidden="true" width={small ? 20.7 : 25.86} height={small ? 24 : 30} />
       Exalto
-      <span aria-hidden="true" className="size-[7px] rounded-full bg-orange" />
     </span>
   )
 }
