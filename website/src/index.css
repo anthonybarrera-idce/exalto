@@ -271,6 +271,21 @@
   opacity: 1;
 }
 
+/* The phone reel: phones slide in from below and leave upward (or the reverse, going back). */
+.reel {
+  display: grid;
+}
+.reel > * {
+  grid-area: 1 / 1;
+  transition: transform 900ms var(--ease-out);
+}
+.reel > [data-pos='before'] {
+  transform: translateY(-140%);
+}
+.reel > [data-pos='after'] {
+  transform: translateY(140%);
+}
+
 /* A row that opens: the body grows from nothing without measuring it in script. */
 .fold {
   display: grid;
@@ -498,6 +513,7 @@
     scroll-behavior: auto;
   }
   .swap > *,
+  .reel > *,
   .fold,
   .btn,
   .ulink > .arrow {

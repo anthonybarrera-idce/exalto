@@ -275,7 +275,9 @@ function AppSection({ t, lang }: { t: Copy; lang: Lang }) {
   const f = t.features.items
   const rows = [
     { title: f[0].title + '.', body: f[0].body, shot: 'lyrics', alt: t.hero.phonesAlt.lyrics },
+    { title: f[1].title + '.', body: f[1].body, shot: 'queue', alt: t.listen.alt },
     { title: t.practice.title, body: t.practice.body, shot: 'practice', alt: t.practice.alt },
+    { title: f[4].title + '.', body: f[4].body, shot: 'hymns', alt: t.hero.phonesAlt.list },
     { title: f[5].title + '.', body: f[5].body, shot: 'playlists', alt: t.switcher.listsAlt },
   ]
   const [active, setActive] = useState(0)
@@ -332,7 +334,8 @@ function AppSection({ t, lang }: { t: Copy; lang: Lang }) {
             <ShapeNote head="oval" />
           </span>
           <div className="settle relative px-[22%] pt-[9%] pb-[14%]">
-            <div className="swap">
+            {/* The phones ride a vertical reel: the open one in view, earlier ones above, later ones below. */}
+            <div className="reel">
               {rows.map((r, n) => (
                 <img
                   key={r.shot}
@@ -342,7 +345,7 @@ function AppSection({ t, lang }: { t: Copy; lang: Lang }) {
                   height={1166}
                   loading="lazy"
                   decoding="async"
-                  data-on={n === active}
+                  data-pos={n === active ? 'on' : n < active ? 'before' : 'after'}
                   aria-hidden={n === active ? undefined : true}
                   className="screen h-auto w-full"
                   style={{ borderRadius: PHONE_RADIUS }}
