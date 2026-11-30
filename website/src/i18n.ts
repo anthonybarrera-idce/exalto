@@ -80,6 +80,8 @@ export type Copy = {
     s1: [string, string]
     s1Hint: string
     s1Caption: string
+    sPath: [string, string]
+    pathLines: [string, string]
     s2: [string, string]
     s2Label: string
     s2Title: [string, string]
@@ -279,7 +281,9 @@ export const COPY: Record<Lang, Copy> = {
       s1: ['01 / La app', 'Hecha para el domingo.'],
       s1Hint: 'Elige una función',
       s1Caption: 'El himnario, en tu bolsillo.',
-      s2: ['02 / Hymn Studio', 'Para músicos.'],
+      sPath: ['02 / El camino de un himno', 'Cuatro pasos.'],
+      pathLines: ['Del compositor', 'a toda la iglesia.'],
+      s2: ['03 / Hymn Studio', 'Para músicos.'],
       s2Label: 'Exalto Hymn Studio.',
       s2Title: ['Tus diapositivas.', 'Himnos listos para cantar.'],
       s2Body:
@@ -478,7 +482,9 @@ export const COPY: Record<Lang, Copy> = {
       s1: ['01 / The app', 'Made for Sunday.'],
       s1Hint: 'Pick a feature',
       s1Caption: 'The hymnal, in your pocket.',
-      s2: ['02 / Hymn Studio', 'For music leaders.'],
+      sPath: ['02 / The path of a hymn', 'Four steps.'],
+      pathLines: ['From the composer', 'to the whole church.'],
+      s2: ['03 / Hymn Studio', 'For music leaders.'],
       s2Label: 'Exalto Hymn Studio.',
       s2Title: ['Your slides.', 'Hymns ready to sing.'],
       s2Body:

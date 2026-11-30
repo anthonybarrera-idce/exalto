@@ -127,20 +127,38 @@ const NOTES: { head: Head; left: number; top: number; size: number; tone: string
   { head: 'diamond', left: 57.6, top: 62, size: 4.4, tone: 'text-tint-ink', turn: 180, k: -0.34 },
 ]
 
-// Each note wanders on its own loop: a different reach, direction, pace and starting point, so
-// they never move together. The numbers come from the note's place in the list, not from chance,
-// so the page looks the same on every visit.
+// Each note moves on two loops at once: a wide wander and a smaller drift inside it. Each loop
+// has its own path, reach, pace, direction and starting point, and the two never share a length,
+// so a note's path takes minutes to repeat and no two notes move alike. The numbers come from
+// the note's place in the list, not from chance, so the page looks the same on every visit.
+const PATHS = ['wander-a', 'wander-b', 'wander-c', 'wander-d']
 function wander(n: number) {
   const r = (seed: number) => {
     const x = Math.sin((n + 1) * seed) * 10000
     return x - Math.floor(x)
   }
+  const spread = (seed: number, max: number) => (r(seed) * 2 - 1) * max
+  // Keep every reach away from zero so no note sits nearly still.
+  const reach = (seed: number, min: number, max: number) => (r(seed) > 0.5 ? 1 : -1) * (min + r(seed + 1) * (max - min))
   return {
-    '--fx': `${((r(12.9) * 2 - 1) * 2.6).toFixed(2)}cqw`,
-    '--fy': `${((r(78.2) * 2 - 1) * 2.2).toFixed(2)}cqw`,
-    '--fr': `${((r(37.7) * 2 - 1) * 7).toFixed(1)}deg`,
-    '--fd': `${(13 + r(4.1) * 12).toFixed(1)}s`,
-    '--fs': `${(-r(9.3) * 20).toFixed(1)}s`,
+    outer: {
+      '--fx': `${reach(12.9, 1.6, 4.2).toFixed(2)}cqw`,
+      '--fy': `${reach(78.2, 1.2, 3.4).toFixed(2)}cqw`,
+      '--fr': `${spread(37.7, 16).toFixed(1)}deg`,
+      '--fz': (0.9 + r(21.3) * 0.25).toFixed(2),
+      animationName: PATHS[Math.floor(r(5.7) * PATHS.length)],
+      animationDuration: `${(11 + r(4.1) * 17).toFixed(1)}s`,
+      animationDelay: `${(-r(9.3) * 30).toFixed(1)}s`,
+      animationDirection: r(2.3) > 0.5 ? 'normal' : 'reverse',
+    },
+    inner: {
+      '--gx': `${reach(55.1, 0.5, 1.8).toFixed(2)}cqw`,
+      '--gy': `${reach(91.7, 0.6, 2.2).toFixed(2)}cqw`,
+      '--gr': `${spread(63.9, 9).toFixed(1)}deg`,
+      animationDuration: `${(5 + r(31.4) * 8).toFixed(1)}s`,
+      animationDelay: `${(-r(17.6) * 12).toFixed(1)}s`,
+      animationDirection: r(8.8) > 0.5 ? 'alternate' : 'alternate-reverse',
+    },
   }
 }
 
@@ -190,15 +208,20 @@ function Hero({ t, lang }: { t: Copy; lang: Lang }) {
 
       {/* The signature: the wordmark with the app standing in it, shape notes scattered behind. */}
       <div ref={stage} className="stage mt-6 lg:mt-0" aria-hidden="true">
-        {NOTES.map((n, idx) => (
-          <span
-            key={idx}
-            className={`stage-note ${n.tone}`}
-            style={{ left: `${n.left}%`, top: `${n.top}%`, width: `${n.size}cqw`, rotate: n.turn ? `${n.turn}deg` : undefined, '--k': n.k, ...wander(idx), ...i(idx) } as CSSProperties}
-          >
-            <ShapeNote head={n.head} />
-          </span>
-        ))}
+        {NOTES.map((n, idx) => {
+          const w = wander(idx)
+          return (
+            <span
+              key={idx}
+              className={`stage-note ${n.tone}`}
+              style={{ left: `${n.left}%`, top: `${n.top}%`, width: `${n.size}cqw`, rotate: n.turn ? `${n.turn}deg` : undefined, '--k': n.k, ...w.outer } as CSSProperties}
+            >
+              <span className="stage-drift" style={{ ...w.inner, ...i(idx) } as CSSProperties}>
+                <ShapeNote head={n.head} />
+              </span>
+            </span>
+          )
+        })}
         <Word />
         <div className="stage-phone">
           <img src={`/img/phone-practice-${lang}.webp`} alt="" width={537} height={1166} fetchPriority="high" />
@@ -323,6 +346,57 @@ function AppSection({ t, lang }: { t: Copy; lang: Lang }) {
           <p className="label absolute bottom-5 left-6 text-text">{t.c.s1Caption}</p>
         </div>
       </div>
+    </section>
+  )
+}
+
+// Shape-note heads for the four stops of a hymn's path: triangle, diamond, square, round.
+const STOP_HEADS = ['M0,20 L12,1 L24,20 Z', 'M12,0 L24,11 L12,22 L0,11 Z', 'M0,2 H24 V20 H0 Z', 'M12,2 a12.5,9 0 1,0 0.01,0 Z']
+
+function PathSection({ t }: { t: Copy }) {
+  const links = [
+    { href: LINKS.support, label: t.path.composersLink },
+    { href: LINKS.studioHowItWorks, label: t.studio.how },
+    null,
+    { href: '/#download', label: t.nav.cta },
+  ]
+  const last = t.path.steps.length - 1
+  return (
+    <section aria-labelledby="path-title" data-reveal className="wrap pt-24 lg:pt-36">
+      <SectionHead left={t.c.sPath[0]} right={t.c.sPath[1]} />
+      <div className="grid gap-8 pt-12 lg:grid-cols-12 lg:items-end lg:pt-20">
+        <h2 id="path-title" className="text-text lg:col-span-7">
+          <TwoLines lines={t.c.pathLines} />
+        </h2>
+        <p className="lead fade lg:col-span-4 lg:col-start-9" style={i(2)}>
+          {t.features.body}
+        </p>
+      </div>
+      <ol aria-label={t.path.label} className="grid gap-x-8 gap-y-10 pt-14 sm:grid-cols-2 lg:grid-cols-4 lg:pt-20">
+        {t.path.steps.map((s, n) => (
+          <li key={s.who} className="flex flex-col gap-5">
+            {/* One line runs through every stop; each note head sits on it, above its card. */}
+            <span aria-hidden="true" className="relative flex h-7 items-center justify-center">
+              <span className={`rule absolute top-1/2 h-px bg-pill ${n === 0 ? 'left-0' : '-left-4'} ${n === last ? 'right-0' : '-right-4'}`} />
+              <svg viewBox="0 0 24 22" width="24" height="22" fill="currentColor" className={`fade relative ${n === last ? 'text-cyan' : 'text-text'}`} style={i(n + 2)}>
+                <path d={STOP_HEADS[n]} />
+              </svg>
+            </span>
+            <div className="fade flex flex-1 flex-col gap-3 bg-surface p-7" style={i(n + 2)}>
+              <p className={`label ${n === last ? 'text-cyan' : 'text-muted'}`}>
+                0{n + 1} / {s.who}
+              </p>
+              <h3 className="text-[25px] leading-[30px] tracking-[-0.03em] text-text">{s.what}.</h3>
+              <p className="text-[15px] leading-[24px] text-muted">{s.body}</p>
+              {links[n] && (
+                <span className="mt-auto pt-4">
+                  <ULink href={links[n].href}>{links[n].label}</ULink>
+                </span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
     </section>
   )
 }
@@ -549,6 +623,7 @@ function Landing({ t, lang }: { t: Copy; lang: Lang }) {
     <div ref={root}>
       <Hero t={t} lang={lang} />
       <AppSection t={t} lang={lang} />
+      <PathSection t={t} />
       <StudioSection t={t} />
       <Close t={t} />
     </div>
