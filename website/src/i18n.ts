@@ -255,9 +255,9 @@ export const COPY: Record<Lang, Copy> = {
       label: 'Cómo llega un himno a Exalto',
       composersLink: 'Para compositores',
       steps: [
-        { who: 'Compositor', what: 'Escribe el himno', body: 'Si escribes himnos, pide acceso de compositor desde la app.' },
+        { who: 'Compositor', what: 'Pide acceso de compositor', body: 'Si escribes himnos, pídelo desde la app. Un administrador de la iglesia aprueba tu solicitud una sola vez.' },
         { who: 'Hymn Studio', what: 'De diapositivas a partitura', body: 'Lee el .pptx o PDF y crea la partitura, la letra y el audio de las 4 voces.' },
-        { who: 'Revisión', what: 'La iglesia lo revisa', body: 'Un administrador de la iglesia revisa cada himno antes de publicarse.' },
+        { who: 'Publicación', what: 'Lo publica en su himnario', body: 'Los compositores aprobados publican sus himnos directamente, con su nombre.' },
         { who: 'Exalto', what: 'Todos lo cantan', body: 'Lee la letra, escúchalo y aprende tu voz. En español y en inglés.' },
       ],
     },
@@ -271,7 +271,7 @@ export const COPY: Record<Lang, Copy> = {
     c: {
       app: 'La app',
       iphone: 'Para iPhone',
-      label: 'El himnario de tu iglesia.',
+      label: 'Un himnario para la Iglesia de Cristo.',
       aside: ['Para leer, escuchar y ensayar.', 'En español y en inglés.'],
       side: 'Himnos de siempre, cantos nuevos.',
       tag: ['Himnos nuevos.', 'Para cantar juntos.'],
@@ -303,7 +303,7 @@ export const COPY: Record<Lang, Copy> = {
       support: 'Soporte',
       contact: 'Contacto',
       label: 'Pie de página',
-      colophon: 'Exalto es un himnario digital para leer, escuchar y ensayar los himnos que canta tu iglesia, en español y en inglés. © 2026 Exalto.',
+      colophon: 'Exalto es un himnario digital para la Iglesia de Cristo: para leer, escuchar y ensayar los himnos que cantamos, en español y en inglés. © 2026 Exalto.',
     },
   },
   en: {
@@ -456,9 +456,9 @@ export const COPY: Record<Lang, Copy> = {
       label: 'How a hymn reaches Exalto',
       composersLink: 'For composers',
       steps: [
-        { who: 'Composer', what: 'Writes the hymn', body: 'If you write hymns, request composer access from the app.' },
+        { who: 'Composer', what: 'Requests composer access', body: 'If you write hymns, ask for it in the app. A church admin approves your request once.' },
         { who: 'Hymn Studio', what: 'From slides to a score', body: 'Reads the .pptx or PDF and builds the score, the lyrics and audio for all 4 voices.' },
-        { who: 'Review', what: 'The church reviews it', body: 'A church admin reviews every hymn before it’s published.' },
+        { who: 'Publishing', what: 'Publishes to their hymnal', body: 'Approved composers publish their hymns directly, under their name.' },
         { who: 'Exalto', what: 'Everyone sings it', body: 'Read the lyrics, listen and learn your part. In Spanish and English.' },
       ],
     },
@@ -472,7 +472,7 @@ export const COPY: Record<Lang, Copy> = {
     c: {
       app: 'The app',
       iphone: 'For iPhone',
-      label: 'Your church’s hymnal.',
+      label: 'A hymnal for the Church of Christ.',
       aside: ['To read, listen and practice.', 'In Spanish and English.'],
       side: 'The hymns you know, and new ones.',
       tag: ['New hymns.', 'To sing together.'],
@@ -504,7 +504,7 @@ export const COPY: Record<Lang, Copy> = {
       support: 'Support',
       contact: 'Contact',
       label: 'Footer',
-      colophon: 'Exalto is a digital hymnal for reading, hearing and practicing the hymns your church sings, in Spanish and English. © 2026 Exalto.',
+      colophon: 'Exalto is a digital hymnal for the Church of Christ: for reading, hearing and practicing the hymns we sing, in Spanish and English. © 2026 Exalto.',
     },
   },
 }
