@@ -22,3 +22,6 @@ exalto/.git-empty-backup/
 services/hymn-studio/dist/
 services/hymn-studio/build/
 studio/release/
+
+# fastlane deliver preview of the store listing
+/Preview.html
