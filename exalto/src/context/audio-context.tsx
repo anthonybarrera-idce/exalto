@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useReducer, useRef }
 
 import { useViewMode } from '@/context/view-mode-context';
 import { getAutoPlay } from '@/lib/playback-settings';
+import { countUsage } from '@/lib/usage';
 
 export interface LyricSection {
   type: 'verse' | 'chorus' | 'bridge';
@@ -226,6 +227,13 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   stateRef.current = state;
   const positionRef = useRef(0);
   positionRef.current = status.currentTime;
+  /** The hymn whose play was already counted since it was opened (lib/usage.ts): one per open or repeat. */
+  const playCounted = useRef<string | null>(null);
+  const countPlay = useCallback((id: string | undefined) => {
+    if (!id || playCounted.current === id) return;
+    playCounted.current = id;
+    countUsage('plays', id);
+  }, []);
 
   useEffect(() => {
     setAudioModeAsync({
@@ -243,6 +251,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       extra: { unshuffled?: Hymn[] | null; shuffle?: boolean } = {},
     ) => {
       const hymn = queue[startIndex];
+      countUsage('views', hymn.id);
+      playCounted.current = null;
       dispatch({ type: 'LOAD', hymn, queue, queueIndex: startIndex, ...extra });
       const uri = resolveAudioUri(hymn, stateRef.current.soundStyle);
       // Play when asked (the play button, or continuing through a queue), otherwise follow the
@@ -252,13 +262,14 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       if (play) {
         setViewMode('audio');
         player.play();
+        countPlay(hymn.id);
       } else {
         player.pause();
         setViewMode('hymnal');
         dispatch({ type: 'EXPAND' });
       }
     },
-    [player, setViewMode],
+    [player, setViewMode, countPlay],
   );
 
   const loadHymn = useCallback(
@@ -296,7 +307,10 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     [openAt],
   );
 
-  const play = useCallback(() => player.play(), [player]);
+  const play = useCallback(() => {
+    player.play();
+    countPlay(stateRef.current.currentHymn?.id);
+  }, [player, countPlay]);
   const pause = useCallback(() => player.pause(), [player]);
   const seekTo = useCallback((secs: number) => player.seekTo(secs), [player]);
 
@@ -335,8 +349,10 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!status.didJustFinish) return;
     if (stateRef.current.repeatMode === 'one') {
+      playCounted.current = null;
       player.seekTo(0);
       player.play();
+      countPlay(stateRef.current.currentHymn?.id);
       return;
     }
     // The hymn played to its end, so the queue keeps playing.
@@ -344,7 +360,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       player.pause();
       player.seekTo(0);
     }
-  }, [status.didJustFinish, advance, player]);
+  }, [status.didJustFinish, advance, player, countPlay]);
 
   const setSoundStyle = useCallback(
     (style: SoundStyle) => {

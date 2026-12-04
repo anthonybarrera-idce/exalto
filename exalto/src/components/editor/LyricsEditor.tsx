@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, ClipboardPaste, MoreVertical, Plus, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Switch } from '@/components/ui/switch';
 
 import { AccountColors, PageHeader, PillButton } from '@/components/account/ui';
 import { ThemedText } from '@/components/themed-text';
@@ -8,6 +9,7 @@ import { FontFamily, Palette, Spacing } from '@/constants/theme';
 import type { LyricSection } from '@/context/audio-context';
 import { useLocale } from '@/context/locale-context';
 import { numberVerses, splitLyrics } from '@/lib/editing';
+import { toggle } from '@/lib/haptics';
 
 type Block = { key: string; type: LyricSection['type']; text: string };
 let nextKey = 0;
@@ -143,7 +145,7 @@ export function LyricsEditor({
         </Pressable>
         <View style={styles.repeat}>
           <ThemedText style={[styles.muted, styles.flex]}>{t('lyrics.repeatChorus')}</ThemedText>
-          <Switch value={repeat} onValueChange={setRepeat} trackColor={{ false: Palette.pill, true: Palette.cyan }} thumbColor={Palette.text} />
+          <Switch value={repeat} onValueChange={(v) => { toggle(v); setRepeat(v); }} />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

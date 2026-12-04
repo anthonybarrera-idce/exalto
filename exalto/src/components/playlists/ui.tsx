@@ -11,6 +11,7 @@ import { HymnArt } from '@/components/ui/hymn-art';
 import { BrandGradient, Palette, Spacing } from '@/constants/theme';
 import type { Hymn } from '@/context/audio-context';
 import { useLocale } from '@/context/locale-context';
+import { select, tap } from '@/lib/haptics';
 
 /** Figma playlist art: the Exalto blue gradient with a note. */
 export const PlaylistGradient = ['#0F6F95', '#04C1FF', '#EDA145'] as const;
@@ -53,7 +54,7 @@ export function HymnLine({ hymn, size = 40, highlight, onPress, accessibilityLab
   );
   if (!onPress) return <View style={styles.line}>{body}</View>;
   return (
-    <Pressable style={styles.line} onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? hymn.title}>
+    <Pressable style={styles.line} onPress={() => { tap(); onPress(); }} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? hymn.title}>
       {body}
     </Pressable>
   );
@@ -109,6 +110,8 @@ export function BottomSheet({ visible, onClose, closeLabel, children, tall }: { 
         })
         .onEnd((e) => {
           if (e.velocityY > FLICK_VELOCITY || y.value > sheetHeight.value * CLOSE_SHARE) {
+            // The drag let go past the point of no return: the sheet is closing.
+            runOnJS(select)();
             // Carry on at about the finger's speed for the rest of the way, then let the parent close it.
             const end = sheetHeight.value + bottomGap;
             const ms = Math.min(CLOSE_MS, Math.max(140, ((end - y.value) / Math.max(e.velocityY, 1200)) * 1000));

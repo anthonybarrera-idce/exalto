@@ -9,6 +9,7 @@ import { useAuth } from '@/context/auth-context';
 import { type Language, useLocale } from '@/context/locale-context';
 import { authErrorKey } from '@/lib/auth/errors';
 import { HANDLE_PATTERN, HandleTakenError, isHandleAvailable, normalizeHandle, suggestHandle } from '@/lib/auth/profile';
+import { success } from '@/lib/haptics';
 
 type Availability = 'idle' | 'checking' | 'ok' | 'taken' | 'invalid';
 
@@ -50,6 +51,7 @@ export function ProfileEditPage({ onBack, onDone }: { onBack?: () => void; onDon
     setBusy(true);
     try {
       await saveProfile({ displayName: name, handle, church });
+      success();
       onDone();
     } catch (e) {
       if (e instanceof HandleTakenError) setAvailability('taken');

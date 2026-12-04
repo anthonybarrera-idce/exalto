@@ -20,6 +20,7 @@ import { EASE_OUT, FADE_MS } from "@/components/ui/transitions";
 import { BrandGradient, MiniPlayerHeight, Palette, Spacing } from "@/constants/theme";
 import { useViewMode } from "@/context/view-mode-context";
 import { useAudio } from "@/hooks/use-audio";
+import { tap } from "@/lib/haptics";
 import { PLAYER_ART_MAX, playerAreaWidth, useIsDesktop } from "@/hooks/use-desktop";
 import { FullPlayer } from "./FullPlayer";
 import { MiniPlayer } from "./MiniPlayer";
@@ -138,6 +139,8 @@ export function PlayerModal() {
       const to = v > 0.6 ? 1 : v < -0.6 ? 0 : p > 0.5 ? 1 : 0;
       target.value = to;
       progress.value = withSpring(to, { ...SPRING, velocity: v });
+      // A drag that opens or closes the sheet lands with a light tap; one that springs back doesn't.
+      if (to !== Math.round(dragStart.value)) runOnJS(tap)();
       runOnJS(to ? expandPlayer : collapsePlayer)();
     };
     return Gesture.Pan()

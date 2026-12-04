@@ -2,10 +2,11 @@ import { GripVertical } from 'lucide-react-native';
 import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 
 import { Palette } from '@/constants/theme';
 import { useLocale } from '@/context/locale-context';
+import { drop, pickUp, tick } from '@/lib/haptics';
 
 type Props<T> = {
   data: T[];
@@ -26,6 +27,15 @@ type Props<T> = {
 export function ReorderableList<T>({ data, keyOf, rowHeight, renderRow, labelOf, onMove }: Props<T>) {
   const active = useSharedValue(-1);
   const dragY = useSharedValue(0);
+  const count = data.length;
+  // A tick each time the dragged row passes over a neighbour (not per frame: only when its landing place changes).
+  useAnimatedReaction(
+    () => (active.value < 0 ? -1 : Math.min(count - 1, Math.max(0, Math.round(active.value + dragY.value / rowHeight)))),
+    (to, prev) => {
+      if (to >= 0 && prev != null && prev >= 0 && to !== prev) runOnJS(tick)();
+    },
+    [count, rowHeight],
+  );
   return (
     <View>
       {data.map((item, index) => (
@@ -67,7 +77,10 @@ function Row({
   const { t } = useLocale();
 
   const finish = (from: number, to: number) => {
-    if (from !== to) onMove(from, to);
+    if (from !== to) {
+      drop();
+      onMove(from, to);
+    }
     active.value = -1;
     dragY.value = 0;
   };
@@ -78,6 +91,8 @@ function Row({
         .onStart(() => {
           active.value = index;
           dragY.value = 0;
+          // Picking a row up.
+          runOnJS(pickUp)();
         })
         .onUpdate((e) => {
           dragY.value = e.translationY;

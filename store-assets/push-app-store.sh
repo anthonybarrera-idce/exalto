@@ -17,13 +17,15 @@
 # Options (env vars):
 #   LOCALE_ES / LOCALE_EN  App Store locale codes to fill (default es-MX / en-US). The script
 #                          checks they already exist on the listing and stops if not.
+#                          Set LOCALE_EN= (empty) to upload Spanish only.
 #   DRY_RUN=1              Only build the upload folders and print them; no network calls.
 set -euo pipefail
 
 APP_ID="com.iglesiadecristoenelgin.idchimnos"
 VERSION="3.0.0"
 LOCALE_ES="${LOCALE_ES:-es-MX}"
-LOCALE_EN="${LOCALE_EN:-en-US}"
+LOCALE_EN="${LOCALE_EN-en-US}"
+PAIRS=("$LOCALE_ES:es"); [[ -n "$LOCALE_EN" ]] && PAIRS+=("$LOCALE_EN:en")
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SHOTS="$HERE/app-store/6.9in"
 NOTES="$HERE/release-notes"
@@ -32,10 +34,13 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 # --- Build the folders fastlane deliver expects -------------------------------------------
-for pair in "$LOCALE_ES:es" "$LOCALE_EN:en"; do
+for pair in "${PAIRS[@]}"; do
   loc="${pair%%:*}"; src="${pair##*:}"
   mkdir -p "$WORK/metadata/$loc" "$WORK/screenshots/$loc"
   cp "$NOTES/$src.txt" "$WORK/metadata/$loc/release_notes.txt"
+  # Full listing text for this language, when store-assets/metadata/<locale>/ exists
+  # (description, keywords, subtitle, URLs…). Files there win over the release notes above.
+  if [[ -d "$HERE/metadata/$loc" ]]; then cp "$HERE/metadata/$loc"/*.txt "$WORK/metadata/$loc/"; fi
   for f in "$SHOTS/$src"/0*.jpg; do
     cp "$f" "$WORK/screenshots/$loc/$(basename "$f")"
   done
@@ -66,23 +71,36 @@ PY
 
 export FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_HIDE_CHANGELOG=1
 
-# --- Make sure both locales already exist on the listing --------------------------------------
+# --- Check the listing's languages ------------------------------------------------------------
+# Spanish must already exist. A language that's missing is added only when its full listing
+# text is in store-assets/metadata/<locale>/ (Apple needs a description, keywords and URLs).
 echo "Checking the listing's languages…"
 fastlane deliver download_metadata \
   --api_key_path "$WORK/api_key.json" --app_identifier "$APP_ID" --platform ios \
   --metadata_path "$WORK/current" --force >/dev/null
 found="$(cd "$WORK/current" && for d in */; do d="${d%/}"; [[ "$d" == review_information || "$d" == trade_representative_contact_information ]] || echo "$d"; done)"
-for loc in "$LOCALE_ES" "$LOCALE_EN"; do
-  if ! grep -qx "$loc" <<<"$found"; then
+for pair in "${PAIRS[@]}"; do
+  loc="${pair%%:*}"
+  grep -qx "$loc" <<<"$found" && continue
+  if [[ -f "$WORK/metadata/$loc/description.txt" && -f "$WORK/metadata/$loc/keywords.txt" ]]; then
+    echo "The listing has no '$loc' yet; it will be added."
+    # Keep the app name the same in the new language unless a name.txt was provided.
+    if [[ ! -f "$WORK/metadata/$loc/name.txt" && -f "$WORK/current/$LOCALE_ES/name.txt" ]]; then
+      cp "$WORK/current/$LOCALE_ES/name.txt" "$WORK/metadata/$loc/name.txt"
+      echo "  Using the Spanish app name for '$loc': $(cat "$WORK/metadata/$loc/name.txt")"
+    fi
+  else
     echo "The listing has no '$loc' language. Languages found:"; sed 's/^/  /' <<<"$found"
-    echo "Re-run with LOCALE_ES=… / LOCALE_EN=… set to codes from that list."
+    echo "Add its text in store-assets/metadata/$loc/, or set LOCALE_ES=… / LOCALE_EN=… to codes from that list."
     exit 1
   fi
 done
 
 # --- Upload ---------------------------------------------------------------------------------
 # deliver shows an HTML preview and asks you to confirm before it changes anything.
-# overwrite_screenshots replaces the existing screenshots in these two languages.
+# overwrite_screenshots replaces the existing screenshots in the uploaded languages.
+# Run from the temp folder with an empty Deliverfile so deliver doesn't offer to "set up" a project.
+mkdir -p "$WORK/run" && : > "$WORK/run/Deliverfile" && cd "$WORK/run"
 fastlane deliver \
   --api_key_path "$WORK/api_key.json" \
   --app_identifier "$APP_ID" --platform ios \
@@ -94,5 +112,6 @@ fastlane deliver \
   --run_precheck_before_submit false
 
 echo
-echo "Done. In App Store Connect, still do by hand: App Privacy, privacy policy URL,"
-echo "App Review notes, and attach the build once 'eas submit' has finished processing."
+echo "Done. In App Store Connect, still do by hand: App Privacy, App Review notes,"
+echo "the header and search-result images (store-assets/app-store/creative/), and attach the"
+echo "build once 'eas submit' has finished processing."

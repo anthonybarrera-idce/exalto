@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Palette, Spacing } from '@/constants/theme';
 import { useLocale } from '@/context/locale-context';
 import { SIDEBAR_WIDTH, useIsDesktop } from '@/hooks/use-desktop';
+import { useFeatures } from '@/lib/features';
 
 /** Widest the screens get on desktop; wider windows centre them. */
 const CONTENT_MAX_WIDTH = 1120;
@@ -26,6 +27,10 @@ const TABS: { name: string; href: '/' | '/hymns' | '/discover' | '/library'; Ico
 export default function AppTabs() {
   const { t } = useLocale();
   const desktop = useIsDesktop();
+  // "Discover tab" feature (admin → Features). Off: its button isn't drawn. The route stays registered so
+  // /discover still resolves, and the screen itself sends people to Hymns (app/discover.tsx).
+  const { discover } = useFeatures();
+  const hidden = (name: string) => name === 'discover' && !discover;
 
   if (desktop) {
     return (
@@ -34,7 +39,7 @@ export default function AppTabs() {
           <Sidebar>
             {TABS.map((tab) => (
               <TabTrigger key={tab.name} name={tab.name} href={tab.href} asChild>
-                <SidebarButton Icon={tab.Icon} label={t(tab.label)} />
+                <SidebarButton Icon={tab.Icon} label={t(tab.label)} hidden={hidden(tab.name)} />
               </TabTrigger>
             ))}
           </Sidebar>
@@ -54,7 +59,7 @@ export default function AppTabs() {
         <CustomTabList>
           {TABS.map((tab) => (
             <TabTrigger key={tab.name} name={tab.name} href={tab.href} asChild>
-              <IconTabButton Icon={tab.Icon} label={t(tab.label)} />
+              <IconTabButton Icon={tab.Icon} label={t(tab.label)} hidden={hidden(tab.name)} />
             </TabTrigger>
           ))}
         </CustomTabList>
@@ -63,11 +68,13 @@ export default function AppTabs() {
   );
 }
 
-function IconTabButton({ Icon, label, isFocused, ref, ...props }: TabTriggerSlotProps & { Icon: LucideIcon; label: string }) {
+function IconTabButton({ Icon, label, hidden, isFocused, ref, ...props }: TabTriggerSlotProps & { Icon: LucideIcon; label: string; hidden?: boolean }) {
+  if (hidden) return null;
   // expo-router still types this ref as the View component, not the instance RN 0.88's strict types expect.
   return (
     <Pressable {...props} ref={ref as unknown as Ref<ComponentRef<typeof Pressable>>} accessibilityLabel={label} style={({ pressed }) => [styles.tabButton, pressed && styles.pressed]}>
-      <Icon size={24} color={isFocused ? Palette.cyan : Palette.amber} strokeWidth={1.8} />
+      {/* Same lucide outlines as the Figma "Store / Tab bar" (127:7644); its 1.58 stroke at 19px is 2 at 24px. */}
+      <Icon size={24} color={isFocused ? Palette.cyan : Palette.amber} strokeWidth={2} />
     </Pressable>
   );
 }
@@ -92,7 +99,8 @@ function Sidebar(props: TabListProps) {
   );
 }
 
-function SidebarButton({ Icon, label, isFocused, ref, ...props }: TabTriggerSlotProps & { Icon: LucideIcon; label: string }) {
+function SidebarButton({ Icon, label, hidden, isFocused, ref, ...props }: TabTriggerSlotProps & { Icon: LucideIcon; label: string; hidden?: boolean }) {
+  if (hidden) return null;
   return (
     <Pressable
       {...props}

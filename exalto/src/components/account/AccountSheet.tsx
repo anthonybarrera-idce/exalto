@@ -1,7 +1,9 @@
 import Constants from 'expo-constants';
-import { Check, ChevronRight, Globe, Headphones, Info, ListMusic, LogOut, Music2, Trash2, UserRound } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Check, ChevronRight, FlaskConical, Globe, Headphones, Info, ListMusic, LogOut, Music2, Trash2, UserRound } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
+import { useGlobalSearchParams } from 'expo-router';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch } from '@/components/ui/switch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BecomeComposerPage, ComposerProfilePage, MyHymnsPage } from '@/components/account/ComposerPages';
@@ -10,6 +12,7 @@ import { HymnalEditorPage } from '@/components/editor/HymnalEditorPage';
 import { HymnEditorPage } from '@/components/editor/HymnEditorPage';
 import { ProfileEditPage } from '@/components/account/ProfileEditPage';
 import { EmailPage, WelcomePage } from '@/components/account/SignInPages';
+import { splashDone } from '@/components/app-splash';
 import { AccountColors, accountStyles, Avatar, Message, PageHeader } from '@/components/account/ui';
 import { ThemedText } from '@/components/themed-text';
 import { PageStack } from '@/components/ui/transitions';
@@ -19,11 +22,15 @@ import { type LanguagePreference, useLocale } from '@/context/locale-context';
 import type { StringKey } from '@/i18n/strings';
 import { authErrorKey } from '@/lib/auth/errors';
 import { watchComposerRequest, type ComposerRequest } from '@/lib/composers';
+import { useEarlyAccess, useFeatures } from '@/lib/features';
 import { useAutoPlay } from '@/lib/playback-settings';
+import { commit, select, toggle, useHapticsEnabled } from '@/lib/haptics';
+import { guestChosen, rememberGuest } from '@/lib/welcome-gate';
 
 /** One sheet for settings and everything account-related; pages swap inside it (no stacked modals). */
 export function AccountSheet() {
-  const { sheetPage, openAccount, closeAccount, needsSetup, user, profile, composerUid, editTarget } = useAuth();
+  const { sheetPage, openAccount, closeAccount, needsSetup, user, profile, composerUid, editTarget, ready } = useAuth();
+  const { composers: composersOn } = useFeatures();
   // Editors go back where they were opened from (Manage hymns), or close when opened from the Hymns tab.
   const editorBack = () => (editTarget?.returnTo ? openAccount(editTarget.returnTo) : closeAccount());
   const insets = useSafeAreaInsets();
@@ -33,18 +40,58 @@ export function AccountSheet() {
   const page = sheetPage ?? held;
   const toSettings = () => openAccount('settings');
 
-  // Once a sign-in lands and the profile has loaded: new accounts set up their profile, others see settings.
+  // Sign-in first (lib/welcome-gate.ts): opening the app signed out shows the welcome page, unless this person
+  // already chose to go on without an account here, or the app was opened by a shared hymn link (`?hymn=`).
+  const { hymn: linkedHymn } = useGlobalSearchParams<{ hymn?: string }>();
+  const openedByLink = useRef(Boolean(linkedHymn));
+  const [fromLaunch, setFromLaunch] = useState(false);
+  const launchChecked = useRef(false);
+  useEffect(() => {
+    if (!ready || launchChecked.current) return;
+    launchChecked.current = true;
+    if (user || openedByLink.current) return;
+    let live = true;
+    // Wait for the splash to fade (the sheet would open over it), but never more than a few seconds.
+    Promise.all([guestChosen(), Promise.race([splashDone, new Promise((r) => setTimeout(r, 3000))])]).then(([chosen]) => {
+      if (!live || chosen) return;
+      setFromLaunch(true);
+      openAccount('welcome');
+    });
+    return () => {
+      live = false;
+    };
+  }, [ready, user, openAccount]);
+
+  // Closing the sheet without signing in (Continue without an account, Back or a swipe down) is the guest choice.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (sheetPage) wasOpen.current = true;
+    else if (wasOpen.current) {
+      wasOpen.current = false;
+      setFromLaunch(false);
+      if (ready && !user) rememberGuest();
+    }
+  }, [sheetPage, ready, user]);
+
+  // Once a sign-in lands and the profile has loaded: new accounts set up their profile; others see settings, or
+  // go straight into the app when the welcome page was shown at launch.
   const signedIn = Boolean(user && profile);
   useEffect(() => {
-    if (signedIn && (sheetPage === 'welcome' || sheetPage === 'email')) openAccount(needsSetup ? 'edit' : 'settings');
-  }, [signedIn, sheetPage, needsSetup, openAccount]);
+    if (!signedIn || (sheetPage !== 'welcome' && sheetPage !== 'email')) return;
+    if (needsSetup) openAccount('edit');
+    else if (fromLaunch) closeAccount();
+    else openAccount('settings');
+  }, [signedIn, sheetPage, needsSetup, fromLaunch, openAccount, closeAccount]);
 
   function renderPage(p: AccountPage) {
+    // "Composers" feature off (admin → Features): the composer pages fall back to Settings.
+    if (!composersOn && (p === 'composer' || p === 'becomeComposer')) return <SettingsPage />;
     switch (p) {
       case 'settings':
         return <SettingsPage />;
       case 'welcome':
-        return <WelcomePage onBack={toSettings} onEmail={() => openAccount('email')} onGuest={closeAccount} />;
+        // Opened at launch there's no Settings behind it: Back goes on without an account, like the link below.
+        return <WelcomePage onBack={fromLaunch ? closeAccount : toSettings} onEmail={() => openAccount('email')} onGuest={closeAccount} />;
       case 'email':
         return <EmailPage onBack={() => openAccount('welcome')} />;
       case 'edit':
@@ -109,14 +156,18 @@ const LANGUAGES: { value: LanguagePreference; label: string }[] = [
 function SettingsPage() {
   const { t, preference, setPreference } = useLocale();
   const [autoPlay, setAutoPlay] = useAutoPlay();
+  const [hapticsOn, setHapticsOn] = useHapticsEnabled();
   const { user, profile, openAccount, closeAccount, signOut, isComposer, canEditAll, openComposer, displayRole } = useAuth();
+  const { composers: composersOn } = useFeatures();
+  // Features this person has early as a tester (admin → Features → Testers).
+  const early = useEarlyAccess();
   const [request, setRequest] = useState<ComposerRequest | null>(null);
   const uid = user?.uid;
   useEffect(() => {
     setRequest(null);
-    if (!uid || isComposer) return;
+    if (!uid || isComposer || !composersOn) return;
     return watchComposerRequest(uid, setRequest);
-  }, [uid, isComposer]);
+  }, [uid, isComposer, composersOn]);
   const version = Constants.expoConfig?.version ?? '';
   const [error, setError] = useState<string | null>(null);
   const name = profile?.displayName || user?.displayName || user?.email || '';
@@ -124,6 +175,7 @@ function SettingsPage() {
 
   async function doSignOut() {
     setError(null);
+    commit();
     try {
       await signOut();
     } catch (e) {
@@ -177,6 +229,17 @@ function SettingsPage() {
           </Pressable>
         )}
         {user && <ThemedText style={styles.hint}>{t('account.synced')}</ThemedText>}
+        {user && early.length > 0 && (
+          <View style={styles.early}>
+            <FlaskConical size={16} color={Palette.amber} />
+            <View style={styles.flex}>
+              <ThemedText style={styles.earlyText}>
+                {t('early.line', { features: early.map((k) => t(`early.${k}` as StringKey)).join(', ') })}
+              </ThemedText>
+              <ThemedText style={styles.hint}>{t('early.hint')}</ThemedText>
+            </View>
+          </View>
+        )}
 
         {user && (isComposer || canEditAll) && (
           <>
@@ -205,7 +268,7 @@ function SettingsPage() {
             <ThemedText style={styles.hint}>{t('creator.studioHint')}</ThemedText>
           </>
         )}
-        {user && !isComposer && !canEditAll && (
+        {user && composersOn && !isComposer && !canEditAll && (
           <View style={[styles.group, styles.gapTop]}>
             <Pressable onPress={() => openAccount('becomeComposer')} style={styles.option} accessibilityRole="button">
               <View style={styles.rowStart}>
@@ -220,23 +283,47 @@ function SettingsPage() {
           </View>
         )}
 
-        <View style={styles.sectionHead}>
-          <Headphones size={18} color={Palette.amber} />
-          <ThemedText style={styles.sectionTitle}>{t('settings.playback')}</ThemedText>
-        </View>
-        <View style={styles.group}>
-          <View style={styles.option}>
-            <ThemedText style={[styles.optionText, styles.flexText]}>{t('settings.autoPlay')}</ThemedText>
-            <Switch
-              value={autoPlay}
-              onValueChange={setAutoPlay}
-              trackColor={{ false: Palette.pill, true: Palette.cyan }}
-              thumbColor="#FFFFFF"
-              accessibilityLabel={t('settings.autoPlay')}
-            />
+        {/* Auto-play is for signed-in people; on the web (no haptics) a signed-out person has nothing here. */}
+        {(user || Platform.OS !== 'web') && (
+          <View style={styles.sectionHead}>
+            <Headphones size={18} color={Palette.amber} />
+            <ThemedText style={styles.sectionTitle}>{t('settings.playback')}</ThemedText>
           </View>
-        </View>
-        <ThemedText style={[styles.hint, styles.gapBottom]}>{t('settings.autoPlayHint')}</ThemedText>
+        )}
+        {user && (
+          <>
+            <View style={styles.group}>
+              <View style={styles.option}>
+                <ThemedText style={[styles.optionText, styles.flexText]}>{t('settings.autoPlay')}</ThemedText>
+                <Switch
+                  value={autoPlay}
+                  onValueChange={(on) => {
+                    toggle(on);
+                    setAutoPlay(on);
+                  }}
+                  accessibilityLabel={t('settings.autoPlay')}
+                />
+              </View>
+            </View>
+            <ThemedText style={[styles.hint, styles.gapBottom]}>{t('settings.autoPlayHint')}</ThemedText>
+          </>
+        )}
+        {/* Phones only: a browser has nothing to vibrate. */}
+        {Platform.OS !== 'web' && (
+          <>
+            <View style={styles.group}>
+              <View style={styles.option}>
+                <ThemedText style={[styles.optionText, styles.flexText]}>{t('settings.haptics')}</ThemedText>
+                <Switch
+                  value={hapticsOn}
+                  onValueChange={setHapticsOn}
+                  accessibilityLabel={t('settings.haptics')}
+                />
+              </View>
+            </View>
+            <ThemedText style={[styles.hint, styles.gapBottom]}>{t('settings.hapticsHint')}</ThemedText>
+          </>
+        )}
 
         <View style={styles.sectionHead}>
           <Globe size={18} color={Palette.amber} />
@@ -248,7 +335,10 @@ function SettingsPage() {
             return (
               <Pressable
                 key={o.value}
-                onPress={() => setPreference(o.value)}
+                onPress={() => {
+                  if (!on) select();
+                  setPreference(o.value);
+                }}
                 style={[styles.option, i > 0 && styles.divider]}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: on }}>
@@ -313,10 +403,12 @@ const styles = StyleSheet.create({
   chipCyan: { backgroundColor: Palette.cyan, borderColor: Palette.cyan },
   chipText: { color: Palette.text, fontSize: 13, lineHeight: 18, fontWeight: '700' },
   gapTop: { marginTop: Spacing.four },
+  early: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, marginTop: Spacing.one },
+  earlyText: { color: Palette.text, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginTop: Spacing.two },
   sectionTitle: { color: Palette.text, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   group: { backgroundColor: Palette.surface, borderRadius: 14, borderWidth: 1, borderColor: Palette.line },
-  option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52, paddingHorizontal: Spacing.three },
+  option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52, paddingVertical: 10, paddingHorizontal: Spacing.three },
   rowStart: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   divider: { borderTopWidth: 1, borderTopColor: Palette.line },
   dividerBelow: { borderBottomWidth: 1, borderBottomColor: Palette.line },

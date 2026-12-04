@@ -12,6 +12,7 @@ import { useHymns } from '@/context/hymns-context';
 import { useLocale } from '@/context/locale-context';
 import { usePlaylists } from '@/context/playlists-context';
 import { useAudio } from '@/hooks/use-audio';
+import { tap } from '@/lib/haptics';
 
 const ROW_HEIGHT = 52;
 
@@ -60,12 +61,12 @@ export function PlaylistDetail({ id, onBack }: { id: string; onBack: () => void 
             <ThemedText style={listStyles.sub}>{plural('library.count', items.length)}</ThemedText>
             {items.length ? (
               <View style={styles.actions}>
-                <Pressable onPress={() => playAll(items)} style={styles.playBtn} accessibilityRole="button">
+                <Pressable onPress={() => { tap(); playAll(items); }} style={styles.playBtn} accessibilityRole="button">
                   <Play size={14} color="#04131B" fill="#04131B" />
                   <ThemedText style={styles.playText}>{t('playlists.play')}</ThemedText>
                 </Pressable>
                 {playable > 1 ? (
-                  <Pressable onPress={() => playAll(items, { shuffle: true })} style={styles.shuffleBtn} accessibilityRole="button">
+                  <Pressable onPress={() => { tap(); playAll(items, { shuffle: true }); }} style={styles.shuffleBtn} accessibilityRole="button">
                     <ThemedText style={styles.shuffleText}>{t('playlists.shuffle')}</ThemedText>
                   </Pressable>
                 ) : null}

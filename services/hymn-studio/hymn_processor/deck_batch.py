@@ -342,11 +342,26 @@ def _make_note(item: dict) -> note.GeneralNote:
     return n
 
 
+# Characters XML can't hold (a PDF's text layer sometimes carries U+FFFE): they'd make the MusicXML unreadable.
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
 def _add_lyric(n: note.GeneralNote, item: dict, number: int) -> None:
-    syl = (item.get("syllable") or item.get("lyric") or "").strip().strip("-_").strip()
+    syl = _NOT_XML.sub("", item.get("syllable") or item.get("lyric") or "").strip().strip("-_").strip()
     if syl and isinstance(n, note.Note):
         syllabic = item.get("syllabic") if item.get("syllabic") in ("single", "begin", "middle", "end") else "single"
         n.lyrics.append(note.Lyric(text=syl, number=number, syllabic=syllabic))
+
+
+def write_score(score: stream.Score, fmt: str, path: Path) -> None:
+    """Write the score; if music21 trips over an overfull measure while tying notes across bars
+    (a misread duration), write it as read so the hymn still converts and can be fixed in Review."""
+    from music21.exceptions21 import StreamException
+
+    try:
+        score.write(fmt, fp=str(path))
+    except StreamException:
+        score.write(fmt, fp=str(path), makeNotation=False)
 
 
 def build_piano_score(title: str, credits: list[str], pages: list[dict], extra_verses: list[list[dict]]) -> stream.Score:
@@ -663,10 +678,10 @@ def convert_hymn(
     pages[0]["tempo_bpm"] = bpm
     score = build_piano_score(title, credits, pages, extra_pages)
     xml_path = res.out_dir / f"{res.slug}.musicxml"
-    score.write("musicxml", fp=str(xml_path))
+    write_score(score, "musicxml", xml_path)
     res.files["musicxml"] = xml_path
     mid_path = res.out_dir / f"{res.slug}.mid"
-    score.write("midi", fp=str(mid_path))
+    write_score(score, "midi", mid_path)
     res.files["midi"] = mid_path
     if render_audio:
         from .piano_render import render
@@ -1041,8 +1056,8 @@ def rebuild_score(hymn_dir: str | Path) -> dict[str, Path]:
     score = build_piano_score(review.get("title") or hymn.get("title", ""), credits, pages, extra)
     slug = d.name
     xml, mid = d / f"{slug}.musicxml", d / f"{slug}.mid"
-    score.write("musicxml", fp=str(xml))
-    score.write("midi", fp=str(mid))
+    write_score(score, "musicxml", xml)
+    write_score(score, "midi", mid)
     from .practice import write_practice
 
     out = {"musicxml": xml, "midi": mid}

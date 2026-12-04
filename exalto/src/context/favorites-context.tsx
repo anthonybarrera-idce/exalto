@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { useAuth } from '@/context/auth-context';
 import { addFavorites, removeFavorite } from '@/lib/auth/profile';
+import { toggle as toggleHaptic } from '@/lib/haptics';
+import { countUsage } from '@/lib/usage';
 
 const KEY = 'exalto.favorites.v1';
 
@@ -63,7 +65,10 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   const toggle = useCallback(
     (id: string) => {
       const liked = idsRef.current.includes(id);
+      toggleHaptic(!liked);
       apply(liked ? idsRef.current.filter((x) => x !== id) : [id, ...idsRef.current]);
+      // Only the person's own tap counts, not syncing favorites between phone and account.
+      countUsage('favorites', id, liked ? -1 : 1);
       if (uid) (liked ? removeFavorite(uid, id) : addFavorites(uid, [id])).catch(() => {});
     },
     [uid, apply],

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Lang } from './i18n.ts'
 import { LINKS } from './i18n.ts'
+import { SOON, Soon, useFeatures } from './features.tsx'
 import { Deco, SectionHead, Stage, TwoLines, ULink, i, useReveal, type StageNote } from './ui.tsx'
 
 type Step = { img: string; eyebrow: string; title: string; body: string; bullets: string[]; alt: string }
@@ -287,6 +288,9 @@ export function StudioPage({ lang }: { lang: Lang }) {
   const t = STUDIO_COPY[lang]
   const [active, setActive] = useState(0)
   const root = useReveal<HTMLDivElement>()
+  // Until the "Composers" feature is on (see features.tsx) Studio is coming soon: the page still shows how it
+  // works, without the download, access and contact actions.
+  const { composers: open } = useFeatures()
   return (
     <div ref={root}>
       {/* Hero: the app window with the STUDIO wordmark across it. */}
@@ -323,12 +327,19 @@ export function StudioPage({ lang }: { lang: Lang }) {
             <p className="fade max-w-[340px] text-[16px] leading-[25px] text-text" style={i(2)}>
               {t.heroLead}
             </p>
-            <div className="fade flex flex-wrap gap-x-9 gap-y-5" style={i(3)}>
-              <ULink href={LINKS.studioDownload} down>
-                {t.download}
-              </ULink>
-              <ULink href="/contact">{t.access}</ULink>
-            </div>
+            {open ? (
+              <div className="fade flex flex-wrap gap-x-9 gap-y-5" style={i(3)}>
+                <ULink href={LINKS.studioDownload} down>
+                  {t.download}
+                </ULink>
+                <ULink href="/contact">{t.access}</ULink>
+              </div>
+            ) : (
+              <div className="fade flex max-w-[340px] flex-col gap-3" style={i(3)}>
+                <Soon lang={lang} />
+                <p className="text-[14px] leading-[22px] text-muted">{SOON[lang].studio}</p>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -456,16 +467,31 @@ export function StudioPage({ lang }: { lang: Lang }) {
         <Deco head="triangle" className="right-[-4%] bottom-[-22%] w-[28%] text-tint-amber max-lg:hidden" />
         <Deco head="oval" className="top-[-34%] left-[56%] w-[10%] rotate-180 text-tint-cyan max-lg:hidden" speed={-0.05} />
         <div className="wrap relative flex flex-col items-start py-20 lg:py-28">
-          <p className="label fade font-bold text-text">{t.c.closeLabel}</p>
-          <h2 id="studio-cta" className="pt-6 text-(length:--text-display-s) text-text">
-            <TwoLines lines={t.c.closeLines} />
-          </h2>
-          <p className="lead fade pt-8" style={i(2)}>
-            {t.ctaBody}
-          </p>
-          <span className="fade pt-8" style={i(3)}>
-            <ULink href="/contact">{t.ctaButton}</ULink>
-          </span>
+          {open ? (
+            <>
+              <p className="label fade font-bold text-text">{t.c.closeLabel}</p>
+              <h2 id="studio-cta" className="pt-6 text-(length:--text-display-s) text-text">
+                <TwoLines lines={t.c.closeLines} />
+              </h2>
+              <p className="lead fade pt-8" style={i(2)}>
+                {t.ctaBody}
+              </p>
+              <span className="fade pt-8" style={i(3)}>
+                <ULink href="/contact">{t.ctaButton}</ULink>
+              </span>
+            </>
+          ) : (
+            <>
+              <h2 id="studio-cta" className="text-(length:--text-display-s) text-text">
+                <span className="line">
+                  <span>{SOON[lang].label}.</span>
+                </span>
+              </h2>
+              <p className="lead fade pt-8" style={i(2)}>
+                {SOON[lang].studio}
+              </p>
+            </>
+          )}
         </div>
       </section>
     </div>

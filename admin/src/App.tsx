@@ -6,6 +6,7 @@ import { AuditLogPage } from "@/pages/audit-log"
 import { ComingSoonPage } from "@/pages/coming-soon"
 import { ComposerRequestsPage } from "@/pages/composer-requests"
 import { DashboardPage } from "@/pages/dashboard"
+import { FeaturesPage } from "@/pages/features"
 import { HymnEditorPage } from "@/pages/hymn-editor"
 import { HymnalsPage } from "@/pages/hymnals"
 import { HymnsPage } from "@/pages/hymns"
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="users" element={<UsersPage />} />
           <Route path="composer-requests" element={<ComposerRequestsPage />} />
           <Route path="studio-access" element={<StudioAccessPage />} />
+          <Route path="features" element={<FeaturesPage />} />
           <Route path="settings" element={<TeamPage />} />
           {LATER.map((p) => (
             <Route key={p.path} path={p.path} element={<ComingSoonPage {...p} />} />

@@ -7,10 +7,12 @@ import { BottomSheet, HymnLine, listStyles, PlaylistArt } from '@/components/pla
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette } from '@/constants/theme';
 import type { Hymn } from '@/context/audio-context';
+import { useAuth } from '@/context/auth-context';
 import { useFavorites } from '@/context/favorites-context';
 import { useLocale } from '@/context/locale-context';
 import { usePlaylists, type MenuExtra } from '@/context/playlists-context';
 import { useAudio } from '@/hooks/use-audio';
+import { select, success, tap } from '@/lib/haptics';
 
 /**
  * The hymn sheet, once at the root (app/_layout.tsx), opened for a hymn through usePlaylists(). The ⋮ menu and
@@ -20,10 +22,12 @@ import { useAudio } from '@/hooks/use-audio';
 export function PlaylistSheets() {
   const { t } = useLocale();
   const { menuHymn, pickerHymn, closeMenu, closePicker } = usePlaylists();
-  const open = pickerHymn ?? menuHymn;
+  const { user } = useAuth();
+  // "Add to playlist" needs an account: a guest (or someone who just signed out) never sees the picker.
+  const open = (user ? pickerHymn : null) ?? menuHymn;
+  const page = useLast(open ? (user && pickerHymn ? 'picker' : 'menu') : null);
   // Keep the last hymn and page on screen while the sheet slides closed.
   const hymn = useLast(open);
-  const page = useLast(open ? (pickerHymn ? 'picker' : 'menu') : null);
   return (
     <BottomSheet
       visible={open !== null}
@@ -60,6 +64,7 @@ function PickerPage({ hymn }: { hymn: Hymn }) {
   function createList() {
     if (!name.trim()) return;
     create(name, { hymnIds: [hymn.id] });
+    success();
     setNaming(false);
     setName('');
   }
@@ -97,7 +102,7 @@ function PickerPage({ hymn }: { hymn: Hymn }) {
           </Pressable>
         </View>
       ) : (
-        <Pressable onPress={() => setNaming(true)} style={styles.newRow} accessibilityRole="button">
+        <Pressable onPress={() => { tap(); setNaming(true); }} style={styles.newRow} accessibilityRole="button">
           <Plus size={18} color={Palette.cyan} />
           <ThemedText style={styles.newText}>{t('playlists.new')}</ThemedText>
         </Pressable>
@@ -119,7 +124,15 @@ function PickerPage({ hymn }: { hymn: Hymn }) {
               name={p.name}
               count={plural('library.count', p.hymnIds.length)}
               on={on}
-              onPress={() => (on ? removeHymn(p.id, hymn.id) : addHymn(p.id, hymn.id))}
+              onPress={() => {
+                if (on) {
+                  select();
+                  removeHymn(p.id, hymn.id);
+                } else {
+                  success();
+                  addHymn(p.id, hymn.id);
+                }
+              }}
               label={t(on ? 'playlists.removeHymn' : 'playlists.addHymn', {
                 title: hymn.title,
                 name: p.name,
@@ -159,7 +172,10 @@ function MenuPage({ hymn }: { hymn: Hymn }) {
   const { t } = useLocale();
   const { closeMenu, openPicker, menuExtra } = usePlaylists();
   const { playNext, addToQueue } = useAudio();
+  // Playlists need an account; guests get only the queue actions.
+  const { user } = useAuth();
   const run = (fn: () => void) => () => {
+    tap();
     closeMenu();
     fn();
   };
@@ -171,7 +187,7 @@ function MenuPage({ hymn }: { hymn: Hymn }) {
       <View style={listStyles.divider} />
       <MenuItem Icon={ListStart} label={t('queue.playNext')} onPress={run(() => playNext(hymn))} />
       <MenuItem Icon={ListEnd} label={t('queue.add')} onPress={run(() => addToQueue(hymn))} />
-      <MenuItem Icon={ListPlus} label={t('playlists.addTo')} onPress={() => openPicker(hymn)} />
+      {user && <MenuItem Icon={ListPlus} label={t('playlists.addTo')} onPress={() => { tap(); openPicker(hymn); }} />}
       {menuExtra?.map((item) => (
         <MenuItem key={item.label} Icon={item.Icon} label={item.label} onPress={run(item.onPress)} danger={item.danger} />
       ))}

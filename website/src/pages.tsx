@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { COPY, LINKS, type Lang } from './i18n.ts'
+import { SOON, Soon, useFeatures } from './features.tsx'
 import { Deco, SectionHead, TwoLines, ULink, i, useReveal } from './ui.tsx'
 
 export const CONTACT_EMAIL = 'contact@exalto.app'
@@ -29,7 +30,7 @@ export function pageFromPath(path: string): PageKey | null {
 }
 
 // Shown on the legal pages. Update it whenever the text changes.
-const UPDATED = { es: '26 de noviembre de 2026', en: 'November 26, 2026' }
+const UPDATED = { es: '1 de diciembre de 2026', en: 'December 1, 2026' }
 
 type Section = { h: string; p: ReactNode[] }
 
@@ -50,7 +51,8 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
       {
         h: 'La app Exalto',
         p: [
-          'Puedes usar la app como invitado, sin crear una cuenta. No usamos publicidad ni herramientas de análisis o seguimiento.',
+          'Puedes usar la app como invitado, sin crear una cuenta. No usamos publicidad ni herramientas de análisis o seguimiento de terceros.',
+          'Para saber qué himnos se usan más, la app puede contar cuántas veces se abre, se reproduce y se marca como favorito cada himno. Solo se envía ese número, sin tu nombre, tu cuenta ni datos de tu dispositivo, y no se usa para identificarte ni para publicidad.',
           'Como invitado, la app guarda en tu teléfono tus himnos favoritos, tus listas, el idioma que elijas y una copia de los himnos y himnarios que has cargado o descargado para usar sin conexión. Esa información se queda en tu dispositivo y no la recibimos.',
           'Para mostrar los himnos, la letra, las partituras y el audio, la app los descarga de nuestros servidores en Google Firebase. Como cualquier servicio en internet, Google procesa datos técnicos de esas conexiones (por ejemplo, tu dirección IP) para entregar el contenido.',
         ],
@@ -113,7 +115,8 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
       {
         h: 'The Exalto app',
         p: [
-          'You can use the app as a guest, without creating an account. We don’t use advertising, analytics or tracking tools.',
+          'You can use the app as a guest, without creating an account. We don’t use advertising or third-party analytics or tracking tools.',
+          'To learn which hymns are used most, the app may count how many times each hymn is opened, played and favorited. Only that number is sent, without your name, your account or details about your device, and it isn’t used to identify you or for advertising.',
           'As a guest, the app stores your favorite hymns, your playlists, the language you choose and a copy of the hymns and hymnals you’ve loaded or downloaded for offline use on your phone. That information stays on your device and isn’t sent to us.',
           'To show hymns, lyrics, sheet music and audio, the app downloads them from our servers on Google Firebase. Like any internet service, Google processes technical data from those connections (such as your IP address) to deliver the content.',
         ],
@@ -761,12 +764,14 @@ const COMPOSERS: Record<
 export function ComposersPage({ lang }: { lang: Lang }) {
   const c = COMPOSERS[lang]
   const t = COPY[lang]
+  // Until the "Composers" feature is on (see features.tsx): what composers will get, without the steps to sign up.
+  const { composers: open } = useFeatures()
   return (
     <PageShell
       left={c.left}
       right={c.right}
       lines={c.lines}
-      intro={t.composers.body}
+      intro={open ? t.composers.body : SOON[lang].composers}
       aside={
         <div aria-hidden="true" className="relative hidden h-[280px] lg:block">
           <Deco head="diamond" className="top-[8%] left-[40%] w-[96px] text-tint-cyan" />
@@ -774,8 +779,13 @@ export function ComposersPage({ lang }: { lang: Lang }) {
         </div>
       }
     >
-      <p className="label pb-5 text-text">{c.stepsLabel}</p>
-      <ol className="border-b border-line">
+      {!open && (
+        <div className="-mb-6">
+          <Soon lang={lang} />
+        </div>
+      )}
+      {open && <p className="label pb-5 text-text">{c.stepsLabel}</p>}
+      <ol className={open ? 'border-b border-line' : 'hidden'}>
         {c.steps.map((s, n) => (
           <li key={s.title} className="flex gap-5 border-t border-line py-6">
             <span aria-hidden="true" className="w-5 shrink-0 pt-2 text-[11px] font-medium text-muted tabular-nums">
@@ -796,7 +806,7 @@ export function ComposersPage({ lang }: { lang: Lang }) {
           </li>
         ))}
       </ul>
-      <div className="relative mt-14 flex flex-col items-start overflow-hidden bg-surface p-8 lg:p-12">
+      <div className={open ? 'relative mt-14 flex flex-col items-start overflow-hidden bg-surface p-8 lg:p-12' : 'hidden'}>
         <Deco head="triangle" className="top-[6%] right-[5%] w-[24%] text-tint-amber" />
         <h2 className="relative text-[clamp(1.75rem,2vw+1rem,2.75rem)] text-text">
           <span className="block">{c.band[0]}</span>
@@ -977,7 +987,8 @@ export function HymnPage({ lang, id }: { lang: Lang; id: string }) {
                 {hymn.author && <p className="pt-5 text-[16px] font-medium text-muted">{hymn.author}</p>}
                 <p className="lead pt-8">{c.listen}</p>
                 <div className="flex flex-wrap gap-x-9 gap-y-5 pt-8">
-                  <ULink href={LINKS.webApp}>{c.open}</ULink>
+                  {/* Opens this hymn in the web app (its SharedHymnOpener reads ?hymn=). */}
+                  <ULink href={`${LINKS.webApp}?hymn=${encodeURIComponent(id)}`}>{c.open}</ULink>
                   <ULink href="/#download" down>
                     {t.nav.cta}
                   </ULink>

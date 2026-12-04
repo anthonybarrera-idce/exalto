@@ -8,6 +8,7 @@ import { Palette } from '@/constants/theme';
 import type { Hymn } from '@/context/audio-context';
 import { useLocale } from '@/context/locale-context';
 import { useAudio } from '@/hooks/use-audio';
+import { commit, select } from '@/lib/haptics';
 
 const ROW_HEIGHT = 52;
 
@@ -38,7 +39,7 @@ export function QueueSheet() {
           {t('queue.title')}
         </ThemedText>
         {upcoming.length ? (
-          <Pressable onPress={clearQueue} style={styles.clear} accessibilityRole="button">
+          <Pressable onPress={() => { commit(); clearQueue(); }} style={styles.clear} accessibilityRole="button">
             <ThemedText style={styles.clearText}>{t('queue.clear')}</ThemedText>
           </Pressable>
         ) : null}
@@ -66,7 +67,7 @@ export function QueueSheet() {
             renderRow={(h, i) => (
               <>
                 <HymnLine hymn={h} onPress={() => jumpTo(base + i)} />
-                <Pressable onPress={() => removeFromQueue(base + i)} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('queue.remove', { title: h.title })}>
+                <Pressable onPress={() => { select(); removeFromQueue(base + i); }} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('queue.remove', { title: h.title })}>
                   <X size={16} color={Palette.muted} />
                 </Pressable>
               </>

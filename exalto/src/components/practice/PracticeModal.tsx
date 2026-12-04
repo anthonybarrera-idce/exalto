@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AudioWaveform, Check, ChevronDown, ChevronLeft, Hand, Mic, MoveHorizontal, Music, Pause, Piano, Play, Shapes } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch } from '@/components/ui/switch';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Reanimated, {
   cancelAnimation,
@@ -19,6 +20,7 @@ import { useSheetEntering } from '@/components/ui/transitions';
 import { notePoint, ScoreView, scoreLayout, SCORE_HEIGHT, SPACING, VOICE_COLOR, ZOOM } from '@/components/practice/ScoreView';
 import { Palette } from '@/constants/theme';
 import { useLocale } from '@/context/locale-context';
+import * as haptics from '@/lib/haptics';
 import type { StringKey } from '@/i18n/strings';
 import { loadPractice, measureAt, VOICES, type PracticeData, type PracticeNote, type Voice } from '@/lib/practice';
 import { PracticePlayer, startNote, type Sound } from '@/lib/practice-audio';
@@ -406,10 +408,13 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
   const onNoteIn = useCallback(
     (voice: Voice, n: PracticeNote) => {
       if (!tapMode) {
+        haptics.tick();
         seekTo(n.start);
         return;
       }
       if (n.midi == null) return;
+      // One light tap per note pressed; the helper drops repeats that come faster than a finger can play.
+      haptics.select();
       press.current?.release();
       press.current = { ...startNote(n.midi, sound), at: Date.now(), dur: (n.dur * 60) / bpm };
       setActive({ voice, note: n, holding: true, screenX: notePoint(data, layout, voice, n).x - offsetSV.value });
@@ -481,7 +486,7 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
       <View style={styles.card}>
         {/* On narrow phones the tempo pill moves to its own line rather than squeezing the time. */}
         <View style={[styles.row, styles.wrap]}>
-          <Pressable onPress={toggle} style={styles.play} accessibilityRole="button" accessibilityLabel={t(playing ? 'player.pause' : 'player.play')}>
+          <Pressable onPress={() => { haptics.tap(); toggle(); }} style={styles.play} accessibilityRole="button" accessibilityLabel={t(playing ? 'player.pause' : 'player.play')}>
             {preparing ? <ActivityIndicator color="#04131B" /> : playing ? <Pause size={20} color="#04131B" fill="#04131B" /> : <Play size={20} color="#04131B" fill="#04131B" />}
           </Pressable>
           <View style={styles.timeBox}>
@@ -491,11 +496,11 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
             <ThemedText style={styles.mutedSmall} numberOfLines={1}>{t('practice.measureOf', { n: String(measureAt(data, beat)), total: String(data.measureCount) })}</ThemedText>
           </View>
           <View style={styles.tempo}>
-            <Pressable onPress={() => setBpm((b) => Math.max(30, b - 5))} hitSlop={8} accessibilityLabel={t('practice.slower')}>
+            <Pressable onPress={() => { if (bpm > 30) haptics.select(); setBpm((b) => Math.max(30, b - 5)); }} hitSlop={8} accessibilityLabel={t('practice.slower')}>
               <ThemedText style={styles.tempoBtn}>−</ThemedText>
             </Pressable>
             <ThemedText style={styles.tempoVal}>{bpm} BPM</ThemedText>
-            <Pressable onPress={() => setBpm((b) => Math.min(220, b + 5))} hitSlop={8} accessibilityLabel={t('practice.faster')}>
+            <Pressable onPress={() => { if (bpm < 220) haptics.select(); setBpm((b) => Math.min(220, b + 5)); }} hitSlop={8} accessibilityLabel={t('practice.faster')}>
               <ThemedText style={styles.tempoBtn}>+</ThemedText>
             </Pressable>
           </View>
@@ -504,6 +509,7 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
           style={styles.seek}
           onPress={(e) => {
             const w = viewW.current - 24;
+            haptics.select();
             seekTo(Math.max(0, Math.min(1, e.nativeEvent.locationX / w)) * data.totalBeats);
           }}>
           <View style={styles.track} />
@@ -519,7 +525,7 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
         {VOICES.map((v) => (
           <Pressable
             key={v}
-            onPress={() => setSolo(solo === v ? null : v)}
+            onPress={() => { haptics.select(); setSolo(solo === v ? null : v); }}
             style={[styles.tile, tileW ? { width: tileW } : { flex: 1 }, solo === v && { borderColor: VOICE_COLOR[v] }, solo && solo !== v && { opacity: 0.45 }]}>
             <View style={[styles.dot, { backgroundColor: VOICE_COLOR[v] }]} />
             <ThemedText style={styles.tileText} numberOfLines={1}>
@@ -532,21 +538,21 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
       {/* Wraps onto a second line on narrow phones (iPhone SE) instead of running off the edge. */}
       <View style={styles.chipRow}>
         <SoundMenu sound={sound} onChange={setSound} holdRepeats={holdRepeats} onHoldRepeats={setHoldRepeats} />
-        <Pressable onPress={() => setTapMode((m) => !m)} style={[styles.tapChip, tapMode && styles.tapChipOn]}>
+        <Pressable onPress={() => { haptics.toggle(!tapMode); setTapMode((m) => !m); }} style={[styles.tapChip, tapMode && styles.tapChipOn]}>
           <Hand size={14} color={tapMode ? '#04131B' : Palette.text} />
           <ThemedText style={[styles.chipText, tapMode && { color: '#04131B' }]}>{t('practice.tapNote')}</ThemedText>
         </Pressable>
         <View style={styles.spacing}>
-          <Pressable onPress={() => changeSpacing(-1)} disabled={spacing <= SPACING.min} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('practice.spacingLess')}>
+          <Pressable onPress={() => { haptics.select(); changeSpacing(-1); }} disabled={spacing <= SPACING.min} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('practice.spacingLess')}>
             <ThemedText style={[styles.tempoBtn, spacing <= SPACING.min && styles.off]}>−</ThemedText>
           </Pressable>
           <MoveHorizontal size={14} color={Palette.text} />
           <ThemedText style={styles.chipText}>{t('practice.spacing')}</ThemedText>
-          <Pressable onPress={() => changeSpacing(1)} disabled={spacing >= SPACING.max} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('practice.spacingMore')}>
+          <Pressable onPress={() => { haptics.select(); changeSpacing(1); }} disabled={spacing >= SPACING.max} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('practice.spacingMore')}>
             <ThemedText style={[styles.tempoBtn, spacing >= SPACING.max && styles.off]}>+</ThemedText>
           </Pressable>
         </View>
-        <Pressable onPress={() => setShapes(!shapes)} accessibilityRole="switch" accessibilityState={{ checked: shapes }} style={[styles.tapChip, shapes && styles.tapChipOn]}>
+        <Pressable onPress={() => { haptics.toggle(!shapes); setShapes(!shapes); }} accessibilityRole="switch" accessibilityState={{ checked: shapes }} style={[styles.tapChip, shapes && styles.tapChipOn]}>
           <Shapes size={14} color={shapes ? '#04131B' : Palette.text} />
           <ThemedText style={[styles.chipText, shapes && { color: '#04131B' }]}>{t('practice.shapeNotes')}</ThemedText>
         </Pressable>
@@ -557,7 +563,7 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
 
 function Chip({ on, onPress, label }: { on: boolean; onPress: () => void; label: string }) {
   return (
-    <Pressable onPress={onPress} style={[styles.chip, on && { backgroundColor: Palette.cyan }]}>
+    <Pressable onPress={() => { if (!on) haptics.select(); onPress(); }} style={[styles.chip, on && { backgroundColor: Palette.cyan }]}>
       <ThemedText style={[styles.chipText, on && { color: '#04131B' }]}>{label}</ThemedText>
     </Pressable>
   );
@@ -591,7 +597,7 @@ function SoundMenu({
   return (
     <>
       <Pressable
-        onPress={() => setOpen(true)}
+        onPress={() => { haptics.tap(); setOpen(true); }}
         style={styles.menuBtn}
         accessibilityRole="button"
         accessibilityLabel={`${t('practice.sound')}: ${t(current.label)}`}>
@@ -609,6 +615,7 @@ function SoundMenu({
               <Pressable
                 key={id}
                 onPress={() => {
+                  if (id !== sound) haptics.select();
                   onChange(id);
                   setOpen(false);
                 }}
@@ -630,9 +637,7 @@ function SoundMenu({
               </View>
               <Switch
                 value={holdRepeats}
-                onValueChange={onHoldRepeats}
-                trackColor={{ false: Palette.pill, true: Palette.cyan }}
-                thumbColor={Palette.text}
+                onValueChange={(v) => { haptics.toggle(v); onHoldRepeats(v); }}
                 accessibilityLabel={t('practice.holdRepeats')}
               />
             </View>

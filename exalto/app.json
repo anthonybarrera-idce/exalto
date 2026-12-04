@@ -14,12 +14,15 @@
       "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "associatedDomains": [
+        "applinks:exalto.app"
+      ]
     },
     "android": {
       "package": "com.iglesiadecristoenelgin.idchimnos",
       "adaptiveIcon": {
-        "backgroundColor": "#1A120A",
+        "backgroundColor": "#3C2E1E",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -30,6 +33,28 @@
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "exalto.app",
+              "pathPrefix": "/himno/"
+            },
+            {
+              "scheme": "https",
+              "host": "exalto.app",
+              "pathPrefix": "/hymn/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
       ]
     },
     "web": {
@@ -44,7 +69,7 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 160,
           "resizeMode": "contain",
-          "backgroundColor": "#1A120A"
+          "backgroundColor": "#3C2E1E"
         }
       ],
       "expo-image",

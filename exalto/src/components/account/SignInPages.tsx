@@ -1,4 +1,4 @@
-import { Mail } from 'lucide-react-native';
+import { Check, Mail } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -11,7 +11,16 @@ import { Palette, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { useLocale } from '@/context/locale-context';
 import { authErrorKey } from '@/lib/auth/errors';
+import { useGlobalFeatures } from '@/lib/features';
 import { availableProviders, type ProviderResult } from '@/lib/auth/providers';
+import { success } from '@/lib/haptics';
+
+/**
+ * Sign in with Apple is hidden for now (the code and the delete-account revoke stay). Note App Store guideline 4.8:
+ * an iOS app that offers Google sign-in must also offer Apple (or a similar private option), so turn this back on
+ * before an iOS release that shows Google.
+ */
+const SHOW_APPLE_SIGN_IN = false;
 
 /** Text on the welcome gradient. */
 const WHITE = '#FFFFFF';
@@ -20,6 +29,16 @@ const WHITE = '#FFFFFF';
 export function WelcomePage({ onBack, onEmail, onGuest }: { onBack: () => void; onEmail: () => void; onGuest: () => void }) {
   const { t } = useLocale();
   const { signInApple, signInGoogle, configured } = useAuth();
+  // The switches for everyone: community hymns are account-only, so they're a benefit of signing in.
+  const { communityHymns, composers } = useGlobalFeatures();
+  // What an account adds: the same things guests don't see (likes, playlists, sync, community hymns, composer requests).
+  const perks = [
+    t('welcome.perk.likes'),
+    t('welcome.perk.playlists'),
+    t('welcome.perk.sync'),
+    ...(communityHymns ? [t('welcome.perk.community')] : []),
+    ...(composers ? [t('welcome.perk.composer')] : []),
+  ];
   const [providers, setProviders] = useState({ apple: false, google: false });
   const [busy, setBusy] = useState<'apple' | 'google' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +51,8 @@ export function WelcomePage({ onBack, onEmail, onGuest }: { onBack: () => void; 
     setError(null);
     setBusy(which);
     try {
-      await fn(); // On success the sheet moves on by itself (profile setup or settings).
+      const result = await fn(); // On success the sheet moves on by itself (profile setup or settings).
+      if (!result.cancelled) success();
     } catch (e) {
       setError(t(authErrorKey(e)));
     } finally {
@@ -50,9 +70,19 @@ export function WelcomePage({ onBack, onEmail, onGuest }: { onBack: () => void; 
           <ExaltoLogo width={96} color="#FFFFFF" />
         </View>
         <ThemedText style={styles.title}>{t('welcome.title')}</ThemedText>
-        <ThemedText style={styles.body}>{t('welcome.body')}</ThemedText>
+        <View style={styles.perks} accessibilityRole="list" accessibilityLabel={t('welcome.perksTitle')}>
+          <ThemedText style={styles.perksTitle}>{t('welcome.perksTitle')}</ThemedText>
+          {perks.map((p) => (
+            <View key={p} style={styles.perk}>
+              <View style={styles.perkTick}>
+                <Check size={13} color={WHITE} strokeWidth={3} />
+              </View>
+              <ThemedText style={styles.perkText}>{p}</ThemedText>
+            </View>
+          ))}
+        </View>
         <View style={styles.buttons}>
-          {providers.apple && <AppleButton onPress={() => run('apple', signInApple)} disabled={busy !== null} />}
+          {SHOW_APPLE_SIGN_IN && providers.apple && <AppleButton onPress={() => run('apple', signInApple)} disabled={busy !== null} />}
           {providers.google && (
             <PillButton
               kind="glass"
@@ -93,6 +123,7 @@ export function EmailPage({ onBack }: { onBack: () => void }) {
     try {
       if (mode === 'signIn') await signInEmail(email, password);
       else await signUpEmail(email, password, name);
+      success();
     } catch (e) {
       setMessage({ text: t(authErrorKey(e)), tone: 'error' });
     } finally {
@@ -170,9 +201,13 @@ export function EmailPage({ onBack }: { onBack: () => void }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   welcome: { flexGrow: 1, justifyContent: 'flex-end', gap: Spacing.three, paddingHorizontal: 22, paddingBottom: Spacing.five },
-  logoWrap: { flex: 1, minHeight: 160, alignItems: 'center', justifyContent: 'center' },
+  logoWrap: { flex: 1, minHeight: 120, alignItems: 'center', justifyContent: 'center' },
   title: { color: WHITE, fontSize: 30, lineHeight: 35, fontWeight: '800', letterSpacing: -0.6 },
-  body: { color: WHITE, fontSize: 15, lineHeight: 22 },
+  perks: { gap: 8, marginBottom: Spacing.one },
+  perksTitle: { color: WHITE, fontSize: 13, lineHeight: 18, fontWeight: '700', opacity: 0.85 },
+  perk: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  perkTick: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.22)' },
+  perkText: { flex: 1, color: WHITE, fontSize: 15, lineHeight: 21, fontWeight: '600' },
   buttons: { gap: Spacing.two },
   g: { color: WHITE, fontSize: 16, lineHeight: 20, fontWeight: '800' },
   guest: { alignItems: 'center', paddingVertical: Spacing.one },

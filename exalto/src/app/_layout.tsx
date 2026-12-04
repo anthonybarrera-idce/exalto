@@ -10,13 +10,14 @@ import {
   useFonts,
 } from "@expo-google-fonts/plus-jakarta-sans";
 
-import { AnimatedSplashOverlay } from "@/components/animated-icon";
+import { AppSplash } from "@/components/app-splash";
 import { AccountSheet } from "@/components/account/AccountSheet";
 import { WebEntry } from "@/components/web-entry";
 import AppTabs from "@/components/app-tabs";
 import { PlayerModal } from "@/components/player/PlayerModal";
 import { PlaylistSheets } from "@/components/playlists/PlaylistSheets";
 import { QueueSheet } from "@/components/playlists/QueueSheet";
+import { SharedHymnOpener } from "@/components/shared-hymn-opener";
 import { AudioProvider } from "@/context/audio-context";
 import { AuthProvider } from "@/context/auth-context";
 import { FavoritesProvider } from "@/context/favorites-context";
@@ -34,7 +35,7 @@ export default function TabLayout() {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
   });
-  // Keep the splash up briefly until fonts are ready; fall back to system fonts on error.
+  // The native splash stays up until fonts are ready (AppSplash hides it); fall back to system fonts on error.
   if (!fontsLoaded && !fontError) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -46,11 +47,12 @@ export default function TabLayout() {
         <PlaylistsProvider>
           <ViewModeProvider>
             <AudioProvider>
-              <AnimatedSplashOverlay />
+              <AppSplash />
               <AppTabs />
               <PlayerModal />
               <AccountSheet />
               <WebEntry />
+              <SharedHymnOpener />
               <QueueSheet />
               <PlaylistSheets />
             </AudioProvider>

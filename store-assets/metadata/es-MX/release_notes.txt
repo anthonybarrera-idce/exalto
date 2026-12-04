@@ -1,0 +1,7 @@
+Exalto 3.0 es un rediseño completo:
+- Nueva pestaña Explorar para descubrir himnarios y nuevos himnos de la comunidad.
+- Escucha con piano o a cappella cuando el himno tiene las dos grabaciones.
+- Practica tu voz con notas de figuras: soprano, contralto, tenor y bajo, con varios sonidos y control de tempo.
+- Crea listas y ordena lo que sonará después.
+- Búsqueda por título, letra, compositor o himnario.
+- Inicia sesión con Apple, Google o correo para guardar tus favoritos y listas, o sigue como invitado.

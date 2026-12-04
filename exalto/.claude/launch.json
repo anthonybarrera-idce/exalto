@@ -15,6 +15,33 @@
         "--strictPort"
       ],
       "port": 4174
+    },
+    {
+      "name": "admin-emulated",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "../admin",
+        "run",
+        "dev:emulated",
+        "--",
+        "--port",
+        "5183",
+        "--strictPort"
+      ],
+      "port": 5183
+    },
+    {
+      "name": "app-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "web",
+        "--",
+        "--port",
+        "8085"
+      ],
+      "port": 8085
     }
   ]
 }

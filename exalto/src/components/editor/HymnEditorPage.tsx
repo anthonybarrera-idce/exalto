@@ -14,6 +14,7 @@ import type { StringKey } from '@/i18n/strings';
 import { authErrorKey } from '@/lib/auth/errors';
 import { deleteHymn, emptyHymn, HYMN_STATUSES, loadHymn, saveHymn, type EditableHymn } from '@/lib/editing';
 import { isDisplayNumber } from '@/lib/hymn-number';
+import { success } from '@/lib/haptics';
 
 /** Edit or create a hymn: details here, lyrics on their own page (Figma "Lyrics editor"). */
 export function HymnEditorPage({ id, hymnalId, onBack }: { id?: string; hymnalId?: string; onBack: () => void }) {
@@ -81,6 +82,7 @@ export function HymnEditorPage({ id, hymnalId, onBack }: { id?: string; hymnalId
     setBusy(true);
     try {
       await saveHymn({ ...hymn, label, number: Number.isFinite(n) ? n : null }, { asComposer });
+      success();
       onBack();
     } catch (e) {
       setError(t(authErrorKey(e)));
@@ -95,6 +97,7 @@ export function HymnEditorPage({ id, hymnalId, onBack }: { id?: string; hymnalId
     setBusy(true);
     try {
       await deleteHymn(hymn);
+      success();
       onBack();
     } catch (e) {
       setError(t(authErrorKey(e)));

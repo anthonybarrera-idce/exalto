@@ -2,7 +2,8 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, Pipette } from 'lucide-react-native';
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch } from '@/components/ui/switch';
 
 import { Field, Message, PageHeader, PillButton } from '@/components/account/ui';
 import { ColorPickerSheet } from '@/components/editor/ColorPickerSheet';
@@ -11,10 +12,12 @@ import { HymnArt } from '@/components/ui/hymn-art';
 import { Palette, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { useLocale } from '@/context/locale-context';
-import { useHymnals } from '@/data/hymnals';
+import { useAllHymnals } from '@/data/hymnals';
+import { useFeatures } from '@/lib/features';
 import { authErrorKey } from '@/lib/auth/errors';
 import { canPickThumbnail, pickThumbnail, removeHymnalThumbnail, uploadHymnalThumbnail } from '@/lib/hymnal-thumbnail';
 import { BUILT_IN_HYMNALS, deleteHymnal, hymnalHasHymns, saveHymnal, type EditableHymnal } from '@/lib/editing';
+import { success, toggle } from '@/lib/haptics';
 
 const COLORS = ['#1A6B9A', '#0F6F95', '#04C1FF', '#2E7D5B', '#EDA145', '#C0563A', '#7A3E1E', '#8A2C4F', '#4A2E6B', '#5A4632'];
 
@@ -22,7 +25,9 @@ const COLORS = ['#1A6B9A', '#0F6F95', '#04C1FF', '#2E7D5B', '#EDA145', '#C0563A'
 export function HymnalEditorPage({ id, onBack }: { id?: string; onBack: () => void }) {
   const { t } = useLocale();
   const { user, profile, canEditAll, canManageTeam, isComposer } = useAuth();
-  const hymnals = useHymnals();
+  // Every hymnal, so a new one never takes the order or id of a community hymnal the feature switch is hiding.
+  const hymnals = useAllHymnals();
+  const { communityHymns } = useFeatures();
   const existing = id ? hymnals.find((h) => h.id === id) : undefined;
   const [h, setH] = useState<EditableHymnal>(() =>
     existing
@@ -32,7 +37,8 @@ export function HymnalEditorPage({ id, onBack }: { id?: string; onBack: () => vo
           name: '',
           shortName: '',
           color: COLORS[0],
-          kind: 'community',
+          // Staff's new hymnals are official while community hymnals are switched off, so they show in the app.
+          kind: canEditAll && !communityHymns ? 'official' : 'community',
           visible: true,
           offline: false,
           order: Math.max(0, ...hymnals.map((x) => x.order)) + 1,
@@ -62,6 +68,7 @@ export function HymnalEditorPage({ id, onBack }: { id?: string; onBack: () => vo
       const savedId = await saveHymnal(h, { isNew, asComposer, creatorName: profile?.displayName || user?.displayName || undefined });
       if (cover === 'remove') await removeHymnalThumbnail(savedId, h.name);
       else if (cover) await uploadHymnalThumbnail(savedId, h.name, cover.uri);
+      success();
       onBack();
     } catch (e) {
       const msg = (e as Error).message;
@@ -80,6 +87,7 @@ export function HymnalEditorPage({ id, onBack }: { id?: string; onBack: () => vo
         setError(t('hymnalEdit.deleteHasHymns'));
       } else {
         await deleteHymnal(h);
+        success();
         onBack();
         return;
       }
@@ -211,7 +219,7 @@ function Toggle({ label, value, onChange, divider }: { label: string; value: boo
   return (
     <View style={[styles.toggle, divider && styles.divider]}>
       <ThemedText style={styles.toggleText}>{label}</ThemedText>
-      <Switch value={value} onValueChange={onChange} trackColor={{ false: Palette.pill, true: Palette.cyan }} thumbColor={Palette.text} />
+      <Switch value={value} onValueChange={(v) => { toggle(v); onChange(v); }} />
     </View>
   );
 }
@@ -231,7 +239,7 @@ const styles = StyleSheet.create({
   swatchOn: { borderWidth: 2, borderColor: Palette.text },
   rainbow: { ...StyleSheet.absoluteFill, borderRadius: 18 },
   group: { backgroundColor: Palette.surface, borderRadius: 14, borderWidth: 1, borderColor: Palette.line },
-  toggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52, paddingHorizontal: Spacing.three },
-  toggleText: { color: Palette.text, fontSize: 15, lineHeight: 20, flex: 1 },
+  toggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52, paddingVertical: 10, paddingHorizontal: Spacing.three },
+  toggleText: { color: Palette.text, fontSize: 15, lineHeight: 20, flex: 1, paddingRight: Spacing.three },
   divider: { borderTopWidth: 1, borderTopColor: Palette.line },
 });

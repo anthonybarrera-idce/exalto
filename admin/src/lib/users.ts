@@ -59,6 +59,12 @@ export async function setUserRole(user: Pick<AppUser, "id">, role: UserRole) {
   await httpsCallable(functions, "setUserRole")({ uid: user.id, role })
 }
 
+/** An account's sign-in email (from Firebase Auth; app profiles don't keep it) and whether it's verified. */
+export async function getUserEmail(uid: string) {
+  const res = await httpsCallable<{ uid: string }, { email: string | null; verified: boolean }>(functions, "getUserEmail")({ uid })
+  return res.data
+}
+
 export async function deleteUserAccount(user: AppUser) {
   await httpsCallable(functions, "deleteUser")({ uid: user.id })
 }

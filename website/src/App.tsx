@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { COPY, LANG_STORAGE_KEY, LINKS, initialLang, type Copy, type Lang } from './i18n.ts'
+import { Soon, useFeatures } from './features.tsx'
 import { StudioPage } from './studio-page.tsx'
 import { HeroStack } from './hero-stack.tsx'
 import { Deco, NoteField, SectionHead, Stage, TwoLines, ULink, i, useReveal, type StageNote } from './ui.tsx'
@@ -325,7 +326,9 @@ function AppSection({ t, lang }: { t: Copy; lang: Lang }) {
 // Shape-note heads for the four stops of a hymn's path: triangle, diamond, square, round.
 const STOP_HEADS = ['M0,20 L12,1 L24,20 Z', 'M12,0 L24,11 L12,22 L0,11 Z', 'M0,2 H24 V20 H0 Z', 'M12,2 a12.5,9 0 1,0 0.01,0 Z']
 
-function PathSection({ t }: { t: Copy }) {
+function PathSection({ t, lang }: { t: Copy; lang: Lang }) {
+  // Composers and Hymn Studio aren't open until the "Composers" feature is on (see features.tsx).
+  const { composers: open } = useFeatures()
   const links = [
     { href: LINKS.composers, label: t.path.composersLink },
     { href: LINKS.studioHowItWorks, label: t.studio.how },
@@ -360,11 +363,7 @@ function PathSection({ t }: { t: Copy }) {
               </p>
               <h3 className="text-[25px] leading-[30px] tracking-[-0.03em] text-text">{s.what}.</h3>
               <p className="text-[15px] leading-[24px] text-muted">{s.body}</p>
-              {links[n] && (
-                <span className="mt-auto pt-4">
-                  <ULink href={links[n].href}>{links[n].label}</ULink>
-                </span>
-              )}
+              {links[n] && <span className="mt-auto pt-4">{open || n > 1 ? <ULink href={links[n].href}>{links[n].label}</ULink> : <Soon lang={lang} />}</span>}
             </div>
           </li>
         ))}
@@ -373,7 +372,8 @@ function PathSection({ t }: { t: Copy }) {
   )
 }
 
-function StudioSection({ t }: { t: Copy }) {
+function StudioSection({ t, lang }: { t: Copy; lang: Lang }) {
+  const { composers: open } = useFeatures()
   const shot = t.studio.shots[0]
   return (
     <section id="studio" aria-labelledby="studio-title" data-reveal className="wrap pt-24 lg:pt-36">
@@ -403,8 +403,14 @@ function StudioSection({ t }: { t: Copy }) {
             {t.c.s2Body}
           </p>
           <div className="fade flex flex-wrap gap-x-10 gap-y-5 pt-10" style={i(3)}>
-            <ULink href={LINKS.studioHowItWorks}>{t.studio.how}</ULink>
-            <ULink href={LINKS.studioDownload}>{t.studio.download}</ULink>
+            {open ? (
+              <>
+                <ULink href={LINKS.studioHowItWorks}>{t.studio.how}</ULink>
+                <ULink href={LINKS.studioDownload}>{t.studio.download}</ULink>
+              </>
+            ) : (
+              <Soon lang={lang} />
+            )}
           </div>
           <p className="fade pt-6 text-[13px] text-muted" style={i(4)}>
             {t.studio.platforms}
@@ -635,8 +641,8 @@ function Landing({ t, lang }: { t: Copy; lang: Lang }) {
     <div ref={root}>
       <Hero t={t} lang={lang} />
       <AppSection t={t} lang={lang} />
-      <PathSection t={t} />
-      <StudioSection t={t} />
+      <PathSection t={t} lang={lang} />
+      <StudioSection t={t} lang={lang} />
       <Close t={t} />
     </div>
   )

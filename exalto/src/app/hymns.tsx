@@ -14,10 +14,12 @@ import { hasRecording, type Hymn } from '@/context/audio-context';
 import { useAuth } from '@/context/auth-context';
 import { useHymns } from '@/context/hymns-context';
 import { useHymnals, type Hymnal } from '@/data/hymnals';
+import { useFeatures } from '@/lib/features';
 import { useAudio } from '@/hooks/use-audio';
 import { useCanEdit } from '@/hooks/use-can-edit';
 import { useLocale } from '@/context/locale-context';
 import { usePlaylists } from '@/context/playlists-context';
+import { tap } from '@/lib/haptics';
 
 export default withTabTransition(HymnsScreen, 1);
 
@@ -39,6 +41,7 @@ function HymnsScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const { t } = useLocale();
   const { openComposer, openEditor } = useAuth();
+  const { composers: composersOn } = useFeatures();
   const can = useCanEdit();
   const editable = can.hymnal(current);
 
@@ -52,16 +55,19 @@ function HymnsScreen() {
   const bottomPad = BottomTabInset + (isPlayerVisible ? MiniPlayerHeight + Spacing.three : 0) + Spacing.three;
 
   function read(hymn: Hymn) {
+    tap();
     loadHymn(hymn, list, list.indexOf(hymn), { play: false });
     expandPlayer();
   }
 
   function listen(hymn: Hymn) {
+    tap();
     loadHymn(hymn, list, list.indexOf(hymn), { play: true });
   }
 
   // Tapping a row follows the "Auto-play recordings" setting; hymns without a recording open their lyrics.
   function open(hymn: Hymn) {
+    tap();
     loadHymn(hymn, list, list.indexOf(hymn));
   }
 
@@ -82,7 +88,7 @@ function HymnsScreen() {
             <ChevronDown size={18} color={Palette.text} />
           </Pressable>
           {/* A composer's hymnal links to their composer profile. */}
-          {current?.ownerUid && current.createdByName ? (
+          {composersOn && current?.ownerUid && current.createdByName ? (
             <Pressable onPress={() => openComposer(current.ownerUid!)} hitSlop={8} style={styles.byline} accessibilityRole="link">
               <ThemedText style={styles.bylineText} numberOfLines={1}>{t('composer.by', { name: current.createdByName })}</ThemedText>
             </Pressable>

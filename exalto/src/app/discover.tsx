@@ -1,4 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
+import { Redirect } from 'expo-router';
 import { BookOpen, Play } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -18,12 +19,20 @@ import { useLocale } from '@/context/locale-context';
 import { useHymnals } from '@/data/hymnals';
 import { useAudio } from '@/hooks/use-audio';
 import { useComposers } from '@/hooks/use-composers';
+import { useFeatures } from '@/lib/features';
+import { select, tap } from '@/lib/haptics';
 
 /** Horizontal rows show this many hymns; the full lists live in the Hymns tab. */
 const ROW_LIMIT = 20;
 const COMMUNITY_LIMIT = 10;
 
-export default withTabTransition(DiscoverScreen, 2);
+const DiscoverTab = withTabTransition(DiscoverScreen, 2);
+
+/** "Discover tab" feature off (admin → Features): a link or saved address for Discover opens Hymns instead. */
+export default function Discover() {
+  const { discover } = useFeatures();
+  return discover ? <DiscoverTab /> : <Redirect href="/hymns" />;
+}
 
 function DiscoverScreen() {
   const { hymns, loading } = useHymns();
@@ -67,6 +76,7 @@ function DiscoverScreen() {
 
   function open(hymn: Hymn, from: Hymn[]) {
     // Follows the Auto-play setting: plays a recording, otherwise opens the lyrics.
+    tap();
     loadHymn(hymn, from, Math.max(0, from.indexOf(hymn)));
   }
 
@@ -223,7 +233,10 @@ function DiscoverScreen() {
 function Chip({ label, active, onPress, a11y }: { label: string; active: boolean; onPress: () => void; a11y?: string }) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        if (!active) select();
+        onPress();
+      }}
       style={[styles.chip, active && styles.chipActive]}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}

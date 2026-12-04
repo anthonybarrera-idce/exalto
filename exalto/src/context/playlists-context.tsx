@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Hymn } from '@/context/audio-context';
 import { useAuth } from '@/context/auth-context';
 import { deletePlaylist, newPlaylistId, savePlaylist, watchPlaylists, type Playlist } from '@/lib/playlists';
+import { tap } from '@/lib/haptics';
 
 /** Playlists made without an account, kept on this phone until the person signs in. */
 const GUEST_KEY = 'exalto.playlists.guest.v1';
@@ -200,6 +201,7 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
       menuHymn,
       menuExtra,
       openMenu: (hymn, extra) => {
+        tap(); // the ⋮ button or a long press on a row
         setMenuExtra(extra ?? null);
         setMenuHymn(hymn);
       },

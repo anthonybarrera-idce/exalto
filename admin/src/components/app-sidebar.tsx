@@ -11,6 +11,7 @@ import {
   ScrollText,
   Settings,
   Star,
+  ToggleRight,
   Users,
   type LucideIcon,
 } from "lucide-react"
@@ -36,9 +37,10 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
-import { useAuth } from "@/lib/auth"
+import { canManageTeam, useAuth } from "@/lib/auth"
 
-type NavItem = { title: string; to: string; icon: LucideIcon }
+/** `managersOnly`: shown to owners and admins only. */
+type NavItem = { title: string; to: string; icon: LucideIcon; managersOnly?: boolean }
 
 export const NAV: { label: string; items: NavItem[] }[] = [
   { label: "Overview", items: [{ title: "Dashboard", to: "/", icon: LayoutDashboard }] },
@@ -64,6 +66,7 @@ export const NAV: { label: string; items: NavItem[] }[] = [
     items: [
       { title: "Audit log", to: "/audit-log", icon: ScrollText },
       { title: "Studio access", to: "/studio-access", icon: MonitorDown },
+      { title: "Features", to: "/features", icon: ToggleRight, managersOnly: true },
       { title: "Settings", to: "/settings", icon: Settings },
     ],
   },
@@ -105,7 +108,7 @@ export function AppSidebar() {
           <SidebarGroup key={group.label}>
             <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
             <SidebarMenu>
-              {group.items.map((item) => {
+              {group.items.filter((item) => !item.managersOnly || canManageTeam(role)).map((item) => {
                 const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to)
                 return (
                   <SidebarMenuItem key={item.to}>

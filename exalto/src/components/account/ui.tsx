@@ -1,10 +1,12 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft } from 'lucide-react-native';
+import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { BrandGradient, FontFamily, Palette, Spacing } from '@/constants/theme';
+import { commit, error, tap } from '@/lib/haptics';
 
 /** Exalto's account colors from the Figma screens. */
 export const AccountColors = {
@@ -86,7 +88,12 @@ export function PillButton({
   const fg = kind === 'primary' ? AccountColors.onCyan : kind === 'glass' ? '#FFFFFF' : kind === 'outline' ? Palette.text : Palette.bg;
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        // A destructive button lands heavier than an ordinary one.
+        if (kind === 'danger') commit();
+        else tap();
+        onPress();
+      }}
       disabled={disabled || busy}
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || busy, busy }}
@@ -98,6 +105,10 @@ export function PillButton({
 }
 
 export function Message({ text, tone = 'error' }: { text?: string | null; tone?: 'error' | 'info' }) {
+  // Each new error message lands with the error haptic, wherever it came from (a failed save, a wrong password).
+  useEffect(() => {
+    if (text && tone === 'error') error();
+  }, [text, tone]);
   if (!text) return null;
   return (
     <ThemedText accessibilityLiveRegion="polite" style={[styles.message, { color: tone === 'error' ? AccountColors.danger : Palette.muted }]}>

@@ -7,6 +7,7 @@ import type { SoundStyle } from '@/context/audio-context';
 import { useLocale } from '@/context/locale-context';
 import type { StringKey } from '@/i18n/strings';
 import { useAudio } from '@/hooks/use-audio';
+import { select } from '@/lib/haptics';
 
 const STYLES: { value: SoundStyle; label: StringKey; Icon: typeof Piano }[] = [
   { value: 'piano', label: 'player.piano', Icon: Piano },
@@ -26,7 +27,7 @@ export function SoundStyleToggle() {
         return (
           <Pressable
             key={value}
-            onPress={() => setSoundStyle(value)}
+            onPress={() => { if (!selected) select(); setSoundStyle(value); }}
             accessibilityRole="radio"
             accessibilityState={{ selected }}
             style={[styles.segment, selected && styles.segmentOn]}>

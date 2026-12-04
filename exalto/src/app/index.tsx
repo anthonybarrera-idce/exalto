@@ -20,6 +20,7 @@ import { useAudio } from "@/hooks/use-audio";
 import { useLocale } from "@/context/locale-context";
 import { useIsDesktop } from "@/hooks/use-desktop";
 import { withTabTransition } from '@/components/ui/transitions';
+import { tap } from '@/lib/haptics';
 
 export default withTabTransition(HomeScreen, 0);
 
@@ -46,6 +47,7 @@ function HomeScreen() {
   const bottomPad = BottomTabInset + (isPlayerVisible ? MiniPlayerHeight + Spacing.three : 0) + Spacing.four;
 
   function open(hymn: Hymn, list: Hymn[]) {
+    tap();
     loadHymn(hymn, list, Math.max(0, list.indexOf(hymn)));
   }
 
@@ -130,7 +132,7 @@ function HomeScreen() {
           <View style={styles.chart}>
             {showSkeletons && SKELETON_KEYS.map((k) => <SkeletonRow key={k} />)}
             {popular.map((h) => (
-              // Row and heart are siblings, not nested buttons.
+              // Row and heart are siblings, not nested buttons. Likes need an account, so guests get no heart.
               <View key={h.id} style={styles.chartRow}>
                 <Pressable onPress={() => open(h, popular)} style={styles.chartOpen} accessibilityRole="button" accessibilityLabel={h.title}>
                   <HymnArt seed={h.id} hymnalId={h.hymnalId} size={56} radius={12} />
@@ -143,14 +145,14 @@ function HomeScreen() {
                     </ThemedText>
                   </View>
                 </Pressable>
-                <Pressable
+                {user && <Pressable
                   onPress={() => toggle(h.id)}
                   hitSlop={10}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isFavorite(h.id) }}
                   accessibilityLabel={t(isFavorite(h.id) ? "home.unlike" : "home.like", { title: h.title })}>
                   <Heart size={24} color={Palette.cyan} fill={isFavorite(h.id) ? Palette.cyan : "transparent"} />
-                </Pressable>
+                </Pressable>}
               </View>
             ))}
           </View>

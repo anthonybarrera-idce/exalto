@@ -14,7 +14,9 @@ import { auth } from '@/lib/auth/instance';
 import { deleteMyAccount, ensureProfile, saveProfile, toProfile, type Profile } from '@/lib/auth/profile';
 import { revokeAppleIfLinked, signInWithApple, signInWithGoogle, signOutProviders, type ProviderResult } from '@/lib/auth/providers';
 import { publishComposer } from '@/lib/composers';
+import { useFeatures } from '@/lib/features';
 import { db, firebaseConfigured } from '@/lib/firebase';
+import { forgetGuest } from '@/lib/welcome-gate';
 
 /** Pages of the account sheet (opened from the header avatar, or when a feature needs an account). */
 export type AccountPage =
@@ -81,6 +83,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [composerUid, setComposerUid] = useState<string | null>(null);
   const [composerClaim, setComposerClaim] = useState(false);
   const [staffRole, setStaffRole] = useState<string | null>(null);
+  // "Composers" feature (admin → Features). Off: nobody is treated as a composer and composer pages don't open.
+  const { composers: composersOn } = useFeatures();
 
   useEffect(
     () =>
@@ -124,7 +128,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user, role]);
   // The profile's role is updated by the same function that sets the claim; trust a demotion to listener right away
   // (an old token can still carry the claim until it refreshes).
-  const isComposer = composerClaim && role !== 'listener';
+  const isComposer = composersOn && composerClaim && role !== 'listener';
   const canEditAll = staffRole === 'owner' || staffRole === 'admin' || staffRole === 'editor';
   const canManageTeam = staffRole === 'owner' || staffRole === 'admin';
   // Team roles are set on the sign-in token (setUserRole / set-role script) and may not be mirrored on the profile.
@@ -149,10 +153,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSheetPage(target.kind === 'hymn' ? 'hymnEditor' : 'hymnalEditor');
   }, []);
 
-  const openComposer = useCallback((id: string) => {
-    setComposerUid(id);
-    setSheetPage('composer');
-  }, []);
+  const openComposer = useCallback(
+    (id: string) => {
+      if (!composersOn) return;
+      setComposerUid(id);
+      setSheetPage('composer');
+    },
+    [composersOn],
+  );
 
   const openAccount = useCallback((page?: AccountPage) => setSheetPage(page ?? 'settings'), []);
   const closeAccount = useCallback(() => setSheetPage(null), []);
@@ -175,6 +183,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     await signOutProviders();
     await firebaseSignOut(auth);
+    forgetGuest(); // The welcome page shows again on the next launch.
   }, []);
 
   const deleteAccount = useCallback(async () => {
@@ -183,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await deleteMyAccount();
     await signOutProviders({ revoke: true });
     await firebaseSignOut(auth).catch(() => {});
+    forgetGuest();
     return true;
   }, []);
 

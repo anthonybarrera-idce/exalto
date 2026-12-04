@@ -7,8 +7,9 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowDown, ArrowUp, Cast, Download, FileText, Heart, ListMusic, ListPlus, MoreVertical, Pause, Play, Repeat, Repeat1, Share2, Shuffle, SkipBack, SkipForward, ThumbsUp, type LucideIcon } from 'lucide-react-native';
+import { Cast, Heart, ListMusic, ListPlus, MoreVertical, Pause, Play, Repeat, Repeat1, Share2, Shuffle, SlidersHorizontal, SkipBack, SkipForward, ThumbsUp, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import Animated, { LayoutAnimationConfig, useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
 import { GestureDetector, type GestureType } from 'react-native-gesture-handler';
@@ -16,27 +17,40 @@ import { GestureDetector, type GestureType } from 'react-native-gesture-handler'
 import { ThemedText } from '@/components/themed-text';
 import { MODE_SWITCHER_HEIGHT, ModeSwitcher } from '@/components/ModeSwitcher';
 import { useAudio } from '@/hooks/use-audio';
+import { useAuth } from '@/context/auth-context';
 import { useFavorites } from '@/context/favorites-context';
 import { usePlaylists } from '@/context/playlists-context';
 import { useLocale, useSectionLabel } from '@/context/locale-context';
 
-/** Like state for the hymn that's open, backed by on-device favorites. */
+/** Like state for the hymn that's open. `canSave` is false for guests: likes and playlists need an account. */
 function useLike(id: string | undefined) {
   const { isFavorite, toggle } = useFavorites();
-  return { isLiked: id ? isFavorite(id) : false, toggleLike: () => id && toggle(id) };
+  const { user } = useAuth();
+  return { canSave: Boolean(user), isLiked: id ? isFavorite(id) : false, toggleLike: () => id && toggle(id) };
 }
 import { hymnModes, useViewMode } from '@/context/view-mode-context';
 import { LyricSection } from '@/context/audio-context';
 import { AccentColor, BrandGradient, Palette, Spacing } from '@/constants/theme';
 import { HymnArt } from '@/components/ui/hymn-art';
 import { PracticePanel } from '@/components/practice/PracticeModal';
+import { LyricsCarousel } from '@/components/player/LyricsCarousel';
+import { ReadingSheet } from '@/components/player/ReadingSheet';
+import { PressScale } from '@/components/ui/press-scale';
+import * as haptics from '@/lib/haptics';
 import { SoundStyleToggle } from '@/components/player/SoundStyleToggle';
+import { LINE_HEIGHT, useReadingSettings } from '@/lib/reading-settings';
 import { contentFadeIn } from '@/components/ui/transitions';
 import { PLAYER_ART_MAX, PLAYER_CONTENT_MAX, playerAreaWidth } from '@/hooks/use-desktop';
 
 // The screen width on phones; on web, the column the player sits in (desktop / tablet-size windows).
 const SCREEN_WIDTH = playerAreaWidth();
 const ARTWORK_SIZE = Math.min(SCREEN_WIDTH - 68, PLAYER_ART_MAX); // SCREEN_WIDTH - H_INSET*2 - paddingHorizontal*2, capped on wide web windows
+
+/** Shares the hymn's page on exalto.app, which shows the lyrics and links to the app. */
+function shareHymn(hymn: { id: string; title: string }) {
+  const url = `https://exalto.app/himno/${encodeURIComponent(hymn.id)}`;
+  Share.share(Platform.OS === 'ios' ? { url, message: hymn.title } : { message: `${hymn.title}\n${url}` }).catch(() => {});
+}
 
 function formatTime(secs: number): string {
   if (!secs || isNaN(secs)) return '0:00';
@@ -84,7 +98,7 @@ function AudioView({ onClose, artScrollY }: FullPlayerProps & { artScrollY?: Sha
   }, [artScrollY]);
   const { openPicker } = usePlaylists();
   const [trackWidth, setTrackWidth] = useState(0);
-  const { isLiked, toggleLike } = useLike(currentHymn?.id);
+  const { canSave, isLiked, toggleLike } = useLike(currentHymn?.id);
   const { t } = useLocale();
 
   if (!currentHymn) return null;
@@ -114,9 +128,11 @@ function AudioView({ onClose, artScrollY }: FullPlayerProps & { artScrollY?: Sha
           <ThemedText style={styles.songTitle} numberOfLines={2}>
             {displayTitle}
           </ThemedText>
-          <Pressable onPress={toggleLike} hitSlop={8}>
-            <Heart size={22} color={isLiked ? Palette.cyan : Palette.muted} fill={isLiked ? Palette.cyan : 'transparent'} />
-          </Pressable>
+          {canSave && (
+            <PressScale onPress={toggleLike} pop={isLiked} hitSlop={8} accessibilityRole="button" accessibilityLabel={t(isLiked ? 'home.unlike' : 'home.like', { title: currentHymn.title })} accessibilityState={{ selected: isLiked }}>
+              <Heart size={22} color={isLiked ? Palette.cyan : Palette.muted} fill={isLiked ? Palette.cyan : 'transparent'} />
+            </PressScale>
+          )}
         </View>
         <ThemedText style={styles.artistName}>{currentHymn.artist}</ThemedText>
       </View>
@@ -129,19 +145,15 @@ function AudioView({ onClose, artScrollY }: FullPlayerProps & { artScrollY?: Sha
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.actionRow}>
-        <ActionPill Icon={ThumbsUp} label={t('player.like')} onPress={toggleLike} />
-        <ActionPill Icon={ListPlus} label={t('player.add')} onPress={() => openPicker(currentHymn)} />
+        {canSave && <ActionPill Icon={ThumbsUp} label={t('player.like')} onPress={toggleLike} haptic={false} />}
+        {canSave && <ActionPill Icon={ListPlus} label={t('player.add')} onPress={() => openPicker(currentHymn)} />}
         <ActionPill Icon={ListMusic} label={t('player.queue')} onPress={openQueue} />
         <ActionPill
           Icon={Share2}
           label={t('player.share')}
-          onPress={() => {
-            // Shares the hymn's page on exalto.app, which shows the lyrics and links to the app.
-            const url = `https://exalto.app/himno/${encodeURIComponent(currentHymn.id)}`;
-            Share.share(Platform.OS === 'ios' ? { url, message: currentHymn.title } : { message: `${currentHymn.title}\n${url}` }).catch(() => {});
-          }}
+          onPress={() => shareHymn(currentHymn)}
         />
-        <ActionPill Icon={Download} label={t('player.download')} />
+        {/* Download isn't built yet, so its pill is hidden for now. */}
       </ScrollView>
 
       {/* Progress */}
@@ -153,6 +165,7 @@ function AudioView({ onClose, artScrollY }: FullPlayerProps & { artScrollY?: Sha
           onPress={(e) => {
             if (!trackWidth || !durationSecs) return;
             const ratio = Math.min(Math.max(e.nativeEvent.locationX / trackWidth, 0), 1);
+            haptics.select();
             seekTo(ratio * durationSecs);
           }}>
           <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
@@ -166,21 +179,21 @@ function AudioView({ onClose, artScrollY }: FullPlayerProps & { artScrollY?: Sha
 
       {/* Playback controls */}
       <View style={styles.controls}>
-        <Pressable onPress={toggleShuffle} hitSlop={8}>
+        <Pressable onPress={() => { haptics.toggle(!shuffleEnabled); toggleShuffle(); }} hitSlop={8}>
           <Shuffle size={24} color={Palette.cyan} opacity={shuffleEnabled ? 1 : 0.55} />
         </Pressable>
-        <Pressable onPress={skipPrevious} hitSlop={8}>
+        <Pressable onPress={() => { haptics.tap(); skipPrevious(); }} hitSlop={8}>
           <SkipBack size={30} color={Palette.cyan} fill={Palette.cyan} />
         </Pressable>
-        <Pressable onPress={isPlaying ? pause : play} accessibilityRole="button" accessibilityLabel={t(isPlaying ? 'player.pause' : 'player.play')}>
+        <PressScale onPress={isPlaying ? pause : play} haptic="tap" scaleTo={0.92} accessibilityRole="button" accessibilityLabel={t(isPlaying ? 'player.pause' : 'player.play')}>
           <LinearGradient colors={[Palette.cyan, '#0B4E66']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.playButton}>
             {isPlaying ? <Pause size={30} color="#FFFFFF" fill="#FFFFFF" /> : <Play size={30} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 4 }} />}
           </LinearGradient>
-        </Pressable>
-        <Pressable onPress={skipNext} hitSlop={8}>
+        </PressScale>
+        <Pressable onPress={() => { haptics.tap(); skipNext(); }} hitSlop={8}>
           <SkipForward size={30} color={Palette.cyan} fill={Palette.cyan} />
         </Pressable>
-        <Pressable onPress={cycleRepeat} hitSlop={8}>
+        <Pressable onPress={() => { haptics.select(); cycleRepeat(); }} hitSlop={8}>
           {repeatMode === 'one' ? <Repeat1 size={24} color={Palette.cyan} /> : <Repeat size={24} color={Palette.cyan} opacity={repeatMode === 'off' ? 0.55 : 1} />}
         </Pressable>
       </View>
@@ -192,16 +205,19 @@ function ActionPill({
   Icon,
   label,
   onPress,
+  haptic = 'tap',
 }: {
   Icon: LucideIcon;
   label: string;
   onPress?: () => void;
+  /** Off for Like, which gives its own. */
+  haptic?: 'tap' | false;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.actionPill}>
+    <PressScale onPress={onPress} haptic={haptic || undefined} scaleTo={0.95} style={styles.actionPill} accessibilityRole="button">
       <Icon size={15} color={Palette.text} strokeWidth={1.8} />
       <ThemedText style={styles.actionPillText}>{label}</ThemedText>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -210,9 +226,11 @@ function ActionPill({
 function HymnalView({ onClose }: FullPlayerProps) {
   const { currentHymn } = useAudio();
   const { openPicker } = usePlaylists();
-  const { isLiked, toggleLike } = useLike(currentHymn?.id);
+  const { canSave, isLiked, toggleLike } = useLike(currentHymn?.id);
   const { t } = useLocale();
-  const [fontSize, setFontSize] = useState(15);
+  // Text size, line spacing and verse labels come from the Reading sheet (the page icon), kept on this device.
+  const { fontSize, spacing, showLabels, layout } = useReadingSettings();
+  const [readingOpen, setReadingOpen] = useState(false);
 
   if (!currentHymn) return null;
 
@@ -220,51 +238,55 @@ function HymnalView({ onClose }: FullPlayerProps) {
 
   return (
     <View style={styles.hymnalContainer}>
-      {/* Font size + right icons */}
+      {/* Like, add to a playlist, reading settings, share */}
       <View style={styles.hymnalTopActions}>
-        <Pressable
-          style={styles.fontBtn}
-          onPress={() => setFontSize((s) => Math.min(s + 2, 24))}
-          hitSlop={6}>
-          <ThemedText style={styles.fontBtnText}>A</ThemedText>
-          <ArrowUp size={13} color={Palette.text} strokeWidth={2} />
-        </Pressable>
-        <Pressable
-          style={styles.fontBtn}
-          onPress={() => setFontSize((s) => Math.max(s - 2, 11))}
-          hitSlop={6}>
-          <ThemedText style={styles.fontBtnText}>A</ThemedText>
-          <ArrowDown size={13} color={Palette.text} strokeWidth={2} />
-        </Pressable>
-
+        <PressScale onPress={() => setReadingOpen(true)} haptic="tap" scaleTo={0.94} hitSlop={6} style={styles.readingBtn} accessibilityRole="button" accessibilityLabel={t('reading.open')}>
+          <ThemedText style={styles.readingBtnText}>Aa</ThemedText>
+          <SlidersHorizontal size={15} color={Palette.text} strokeWidth={1.8} />
+        </PressScale>
         <View style={{ flex: 1 }} />
 
-        <Pressable onPress={toggleLike} hitSlop={8}>
-          <Heart size={24} color={Palette.cyan} fill={isLiked ? Palette.cyan : 'transparent'} strokeWidth={1.8} />
-        </Pressable>
-        <Pressable onPress={() => openPicker(currentHymn)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('playlists.addTo')}>
-          <ListPlus size={24} color={Palette.text} strokeWidth={1.6} />
-        </Pressable>
-        <Pressable hitSlop={8}>
-          <FileText size={24} color={Palette.text} strokeWidth={1.6} />
-        </Pressable>
+        {/* The like gives its own haptic (favorites); it bounces when it turns on. */}
+        {canSave && (
+          <>
+            <PressScale onPress={toggleLike} pop={isLiked} hitSlop={8} accessibilityRole="button" accessibilityLabel={t(isLiked ? 'home.unlike' : 'home.like', { title: currentHymn.title })} accessibilityState={{ selected: isLiked }}>
+              <Heart size={24} color={Palette.cyan} fill={isLiked ? Palette.cyan : 'transparent'} strokeWidth={1.8} />
+            </PressScale>
+            <PressScale onPress={() => openPicker(currentHymn)} haptic="tap" hitSlop={8} accessibilityRole="button" accessibilityLabel={t('playlists.addTo')}>
+              <ListPlus size={24} color={Palette.text} strokeWidth={1.6} />
+            </PressScale>
+          </>
+        )}
+        <PressScale onPress={() => shareHymn(currentHymn)} haptic="tap" hitSlop={8} accessibilityRole="button" accessibilityLabel={t('player.share')}>
+          <Share2 size={24} color={Palette.text} strokeWidth={1.6} />
+        </PressScale>
       </View>
 
-      {/* Lyrics */}
-      <ScrollView
-        style={styles.lyricsScroll}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.lyricsContent}>
-        {currentHymn.lyrics?.length ? (
-          currentHymn.lyrics.map((section, i) => (
-            <LyricBlock key={i} section={section} fontSize={fontSize} dim={false} />
-          ))
-        ) : (
-          <ThemedText style={[styles.noLyrics, { fontSize }]}>
-            {t('lyrics.none')}
-          </ThemedText>
-        )}
-      </ScrollView>
+      {/* Lyrics: one scrolling page, or one block at a time (Reading sheet → View) */}
+      {layout === 'carousel' && currentHymn.lyrics?.length ? (
+        <LyricsCarousel
+          key={currentHymn.id}
+          sections={currentHymn.lyrics}
+          fontSize={fontSize}
+          lineHeight={fontSize * LINE_HEIGHT[spacing]}
+          showLabels={showLabels}
+        />
+      ) : (
+        <ScrollView
+          style={styles.lyricsScroll}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.lyricsContent}>
+          {currentHymn.lyrics?.length ? (
+            currentHymn.lyrics.map((section, i) => (
+              <LyricBlock key={i} section={section} fontSize={fontSize} lineHeight={fontSize * LINE_HEIGHT[spacing]} showLabel={showLabels} divider={i > 0} dim={false} />
+            ))
+          ) : (
+            <ThemedText style={[styles.noLyrics, { fontSize }]}>
+              {t('lyrics.none')}
+            </ThemedText>
+          )}
+        </ScrollView>
+      )}
 
       {/* Bottom mini bar */}
       <View style={styles.hymnalBottom}>
@@ -277,10 +299,11 @@ function HymnalView({ onClose }: FullPlayerProps) {
             {currentHymn.artist}
           </ThemedText>
         </View>
-        <Pressable onPress={onClose} style={styles.closeBtn}>
+        <Pressable onPress={() => { haptics.select(); onClose(); }} style={styles.closeBtn}>
           <ThemedText style={styles.closeBtnText}>{t('player.close')}</ThemedText>
         </Pressable>
       </View>
+      <ReadingSheet visible={readingOpen} onClose={() => setReadingOpen(false)} />
     </View>
   );
 }
@@ -288,24 +311,35 @@ function HymnalView({ onClose }: FullPlayerProps) {
 function LyricBlock({
   section,
   fontSize,
+  lineHeight,
+  showLabel,
+  divider,
   dim,
 }: {
   section: LyricSection;
   fontSize: number;
+  lineHeight: number;
+  showLabel: boolean;
+  /** A thin line above the block, separating it from the one before. */
+  divider: boolean;
   dim: boolean;
 }) {
   const heading = useSectionLabel()(section);
+  const chorus = section.type === 'chorus';
 
   return (
-    <View style={styles.lyricBlock}>
-      <ThemedText style={[styles.lyricHeading, dim && styles.lyricDim]}>
-        {heading}
-      </ThemedText>
+    <View style={[styles.lyricBlock, divider && styles.lyricDivider]}>
+      {showLabel && (
+        // A small badge: amber for verses and bridges, cyan for the chorus, so the chorus is easy to find.
+        <View style={[styles.lyricBadge, chorus && styles.lyricBadgeChorus, dim && styles.lyricDim]}>
+          <ThemedText style={[styles.lyricHeading, chorus && styles.lyricHeadingChorus]}>{heading}</ThemedText>
+        </View>
+      )}
       <View style={styles.lyricLines}>
         {section.lines.map((line, i) => (
           <ThemedText
             key={i}
-            style={[styles.lyricLine, { fontSize, lineHeight: fontSize * 1.6 }, dim && styles.lyricDim]}>
+            style={[styles.lyricLine, { fontSize, lineHeight }, dim && styles.lyricDim]}>
             {line}
           </ThemedText>
         ))}
@@ -315,6 +349,8 @@ function LyricBlock({
 }
 
 // ─── Root FullPlayer ─────────────────────────────────────────────────────────
+
+const KEEP_AWAKE_TAG = 'exalto-hymn-open';
 
 /** Dev-only opt-in: show the bundled sample score for hymns without practice notes. */
 const PRACTICE_SAMPLE = __DEV__ && process.env.EXPO_PUBLIC_PRACTICE_SAMPLE === '1';
@@ -341,6 +377,14 @@ export function FullPlayer({ onClose, dragGesture, artScrollY }: RootProps) {
   useEffect(() => {
     if (practicing && isPlaying) pause();
   }, [practicing]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Keep screen on" (Reading sheet): the screen doesn't dim or lock while a hymn is open, in any mode.
+  const { keepAwake } = useReadingSettings();
+  const open = currentHymn != null;
+  useEffect(() => {
+    if (!keepAwake || !open) return;
+    activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
+    return () => void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
+  }, [keepAwake, open]);
   // A hymn without the current mode moves to its first available one.
   useEffect(() => {
     if (mode !== viewMode) setViewMode(mode);
@@ -377,7 +421,7 @@ export function FullPlayer({ onClose, dragGesture, artScrollY }: RootProps) {
             </>
           ) : null}
           {webClose ? (
-            <Pressable onPress={onClose} style={styles.closeBtn} accessibilityRole="button">
+            <Pressable onPress={() => { haptics.select(); onClose(); }} style={styles.closeBtn} accessibilityRole="button">
               <ThemedText style={styles.closeBtnText}>{t('player.close')}</ThemedText>
             </Pressable>
           ) : null}
@@ -548,15 +592,21 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     marginBottom: Spacing.three,
   },
-  fontBtn: {
+  // Opens the Reading sheet (text size, line spacing, keep screen on, verse labels).
+  readingBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 8,
+    backgroundColor: Palette.pill,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-  fontBtnText: {
-    color: Palette.muted,
+  readingBtnText: {
+    color: Palette.text,
     fontSize: 15,
-    fontWeight: '600',
+    lineHeight: 20,
+    fontWeight: '700',
   },
   lyricsScroll: {
     flex: 1,
@@ -572,10 +622,31 @@ const styles = StyleSheet.create({
   lyricBlock: {
     gap: Spacing.two,
   },
+  lyricDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Palette.pill,
+    paddingTop: Spacing.four,
+  },
+  lyricBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(245, 192, 128, 0.14)', // Palette.amber, faint
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  lyricBadgeChorus: {
+    backgroundColor: 'rgba(4, 193, 255, 0.14)', // Palette.cyan, faint
+  },
   lyricHeading: {
-    color: Palette.text,
-    fontSize: 15,
-    fontWeight: '600',
+    color: Palette.amber,
+    fontSize: 11,
+    lineHeight: 18,
+    fontWeight: '700',
+    letterSpacing: 0.66,
+    textTransform: 'uppercase',
+  },
+  lyricHeadingChorus: {
+    color: Palette.cyan,
   },
   lyricLines: {
     gap: 4,

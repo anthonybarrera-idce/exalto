@@ -97,6 +97,51 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Anonymous hymn counters (admin Dashboard → Top hymns), sent by the mobile and web app (exalto/src/lib/usage.ts)
+    // only while the `usageCounters` switch in config/features is on; these rules refuse them when it's off.
+    // Anyone may add, signed in or not (guests count too), but only small steps: at most 100 per kind per write.
+    // Nothing identifies the person or device. Only admin roles read them.
+    function usageCountersOn() {
+      return get(/databases/$(database)/documents/config/features).data.get('usageCounters', false) == true;
+    }
+    match /hymnStats/{hymnId} {
+      function step(field, lo, hi) {
+        let before = resource == null ? 0 : resource.data.get(field, 0);
+        let after = request.resource.data.get(field, 0);
+        return after is int && after - before >= lo && after - before <= hi;
+      }
+      allow read: if isAdmin();
+      allow create, update: if usageCountersOn()
+        && hymnId.matches('[A-Za-z0-9_-]{1,100}')
+        && request.resource.data.keys().hasOnly(['plays', 'views', 'favorites', 'updatedAt'])
+        && step('plays', 0, 100) && step('views', 0, 100) && step('favorites', -100, 100)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    // One doc per UTC day: `plays`, `views`, `favorites` maps of hymnId → count for that day.
+    match /usageDaily/{day} {
+      function countMap(field) {
+        let d = request.resource.data;
+        let before = resource == null ? 0 : resource.data.get(field, {}).size();
+        return !(field in d) || (d[field] is map && d[field].size() <= 5000 && d[field].size() - before <= 200);
+      }
+      allow read: if isAdmin();
+      allow create, update: if usageCountersOn()
+        && day.matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.keys().hasOnly(['date', 'plays', 'views', 'favorites', 'updatedAt'])
+        && request.resource.data.date == day
+        && countMap('plays') && countMap('views') && countMap('favorites')
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Nightly totals for the admin Dashboard (`stats/{YYYY-MM-DD}`: counts only, no people), written by the
+    // dailyStats Cloud Function with the Admin SDK.
+    match /stats/{day} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /users/{uid} {
       allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
       // People manage their own profile but can't set role or moderation status.
@@ -174,6 +219,68 @@ service cloud.firestore {
         && request.resource.data.status in ['pending', 'approved', 'declined'];
       // The person can withdraw a request (e.g. to send a new one after it's declined).
       allow delete: if (request.auth != null && request.auth.uid == uid) || canManageTeam();
+    }
+
+    // Feature switches (admin → Features), read by every app, signed in or not: the mobile app, Hymn Studio and
+    // exalto.app. Only `config/features` exists. Each switch is a boolean; a missing doc or key means the default
+    // (off for communityHymns, composers and usageCounters; on for discover). `<switch>By` / `<switch>At` record who last changed each one.
+    // Owners and admins change them. A new switch is also added to `testers` below.
+    match /config/{docId} {
+      function validFeatures() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['communityHymns', 'communityHymnsBy', 'communityHymnsAt', 'composers', 'composersBy', 'composersAt',
+            'usageCounters', 'usageCountersBy', 'usageCountersAt', 'discover', 'discoverBy', 'discoverAt', 'updatedBy'])
+          && (!('communityHymns' in d) || d.communityHymns is bool)
+          && (!('composers' in d) || d.composers is bool)
+          && (!('usageCounters' in d) || d.usageCounters is bool)
+          && (!('discover' in d) || d.discover is bool)
+          && (!('communityHymnsBy' in d) || (d.communityHymnsBy is string && d.communityHymnsBy.size() <= 80))
+          && (!('composersBy' in d) || (d.composersBy is string && d.composersBy.size() <= 80))
+          && (!('usageCountersBy' in d) || (d.usageCountersBy is string && d.usageCountersBy.size() <= 80))
+          && (!('discoverBy' in d) || (d.discoverBy is string && d.discoverBy.size() <= 80))
+          && (!('communityHymnsAt' in d) || d.communityHymnsAt is timestamp)
+          && (!('composersAt' in d) || d.composersAt is timestamp)
+          && (!('usageCountersAt' in d) || d.usageCountersAt is timestamp)
+          && (!('discoverAt' in d) || d.discoverAt is timestamp)
+          && d.updatedBy == request.auth.uid;
+      }
+      allow read: if docId == 'features';
+      allow create, update: if docId == 'features' && canManageTeam() && validFeatures();
+      allow delete: if false;
+    }
+
+    // Testers (admin → Features → Testers): people who may use features that are still switched off for everyone
+    // else. Keyed by the lower-case email of their account, so someone can be added before they first sign in.
+    // `features` holds the switches from `config/features` this person is allowed (true = allowed); each app
+    // shows a feature when the global switch is on OR the person's entry allows it. A person may read only their
+    // own entry (verified email, like studioAccess); owners and admins manage the list.
+    match /testers/{email} {
+      function validTester() {
+        let d = request.resource.data;
+        return email == email.lower() && email.matches('[^@/ ]+@[^@/ ]+[.][^@/ ]+') && email.size() <= 200
+          && d.keys().hasOnly(['email', 'note', 'features', 'addedBy', 'addedByName', 'addedAt', 'updatedBy', 'updatedAt'])
+          && d.keys().hasAll(['email', 'features', 'addedBy', 'addedAt', 'updatedBy', 'updatedAt'])
+          && d.email == email
+          && d.features is map
+          && d.features.keys().hasOnly(['communityHymns', 'composers', 'discover'])
+          && (!('communityHymns' in d.features) || d.features.communityHymns is bool)
+          && (!('composers' in d.features) || d.features.composers is bool)
+          && (!('discover' in d.features) || d.features.discover is bool)
+          && (!('note' in d) || (d.note is string && d.note.size() <= 200))
+          && (!('addedByName' in d) || (d.addedByName is string && d.addedByName.size() <= 80))
+          && d.updatedBy == request.auth.uid
+          && d.updatedAt == request.time;
+      }
+      allow read: if canManageTeam() || (request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == email);
+      allow create: if canManageTeam() && validTester()
+        && request.resource.data.addedBy == request.auth.uid
+        && request.resource.data.addedAt == request.time;
+      // Only the allowed features and the note change; who added the person and when stay as they were.
+      allow update: if canManageTeam() && validTester()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['features', 'note', 'updatedBy', 'updatedAt']);
+      allow delete: if canManageTeam();
     }
 
     match /{document=**} {

@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import { useViewMode, type ViewMode } from '@/context/view-mode-context';
 import { useLocale } from '@/context/locale-context';
 import { Palette } from '@/constants/theme';
+import { select } from '@/lib/haptics';
 
 // Figma: tan pill with a light-amber knob; icons in dark brown.
 const ICON_ON = '#3A2410';
@@ -72,7 +73,10 @@ export function ModeSwitcher({ variant = 'floating', bottom = 0, modes = DEFAULT
           const { Icon, label } = OPTIONS[mode];
           const on = shown === mode;
           return (
-            <Pressable key={mode} style={styles.option} onPress={() => setViewMode(mode)} hitSlop={4} accessibilityRole="button" accessibilityLabel={t(label)} accessibilityState={{ selected: on }}>
+            <Pressable key={mode} style={styles.option} onPress={() => {
+                if (!on) select();
+                setViewMode(mode);
+              }} hitSlop={4} accessibilityRole="button" accessibilityLabel={t(label)} accessibilityState={{ selected: on }}>
               <Icon size={18} strokeWidth={1.8} color={on ? ICON_ON : ICON_OFF} />
             </Pressable>
           );

@@ -1,8 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import { collection, onSnapshot } from 'firebase/firestore';
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
+import { useFeatures } from '@/lib/features';
 import { db, firebaseConfigured } from '@/lib/firebase';
 
 /**
@@ -100,8 +101,18 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** All hymnals in display order, hidden ones included. */
-export const useHymnals = () => useSyncExternalStore(subscribe, () => current);
+/** Every hymnal in display order, hidden ones and (whatever the feature switch says) community ones included. */
+export const useAllHymnals = () => useSyncExternalStore(subscribe, () => current);
+
+/**
+ * The hymnals the app works with, in display order, hidden ones included. While the "Community hymns" feature is
+ * off (admin → Features) these are only the official ones, so community hymnals don't show anywhere.
+ */
+export function useHymnals() {
+  const all = useAllHymnals();
+  const { communityHymns } = useFeatures();
+  return useMemo(() => (communityHymns ? all : all.filter((h) => h.kind === 'official')), [all, communityHymns]);
+}
 
 export function hymnalById(id: string | undefined) {
   return current.find((h) => h.id === id);

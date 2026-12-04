@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Mock · Hero stack · Exalto</title>
+    <!--
+      A mock of the home hero with a 3D stack of app screens in place of the single phone.
+      Open it on the dev server at /mocks/hero-stack.html. It is not part of the build: only
+      index.html is. It borrows the site's tokens and fonts from src/index.css.
+    -->
+    <script type="module">
+      import '/src/index.css'
+    </script>
+    <style>
+      /* ---------- Mock chrome: the bar that switches variant and theme ---------- */
+      .m-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 28px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--color-line);
+        font-size: 13px;
+        color: var(--color-muted);
+      }
+      .m-bar b {
+        font-weight: 600;
+        color: var(--color-text);
+      }
+      .m-seg {
+        display: inline-flex;
+        border: 1px solid var(--color-pill);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .m-seg button {
+        padding: 6px 14px;
+        font: inherit;
+        font-weight: 500;
+        color: var(--color-text);
+      }
+      .m-seg button[aria-pressed='true'] {
+        background: var(--color-text);
+        color: var(--color-bg);
+      }
+
+      /* ---------- The stage ---------- */
+      .m-stage {
+        container-type: inline-size;
+        position: relative;
+        width: 100%;
+        max-width: 1440px;
+        margin-inline: auto;
+        aspect-ratio: 100 / 120;
+        /* Only the sides are cut (the open fan can reach them); nothing is cut at the top or bottom. */
+        overflow-x: clip;
+        /* Card width, and how far apart the cards sit closed and open. */
+        --cw: 34cqw;
+      }
+      @media (width >= 48rem) {
+        .m-stage {
+          aspect-ratio: 1440 / 600;
+          --cw: 14cqw;
+        }
+      }
+      .m-word {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        /* A little smaller on a phone than the live hero, to leave room for the wider spacing. */
+        font-size: 22cqw;
+        font-weight: 800;
+        line-height: 1;
+        /* Opened up from the live hero's -0.05em. Every copy of the wordmark shares this rule, so the
+         * pale letters over the screen still meet the dark ones. */
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+        color: var(--color-text);
+      }
+      @media (width >= 48rem) {
+        .m-word {
+          font-size: 20.8cqw;
+        }
+      }
+
+      /* The stack: a button, so it opens on hover, on focus and on tap. */
+      .m-stack {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: var(--cw);
+        aspect-ratio: 537 / 1166;
+        cursor: pointer;
+        transform-style: preserve-3d;
+        transition: transform 0.7s var(--ease-out);
+      }
+      .m-card {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        border-radius: 10.3% / 4.76%;
+        background: var(--color-ink);
+        box-shadow:
+          0 0 0 1px var(--color-pill),
+          0 1.2cqw 2.6cqw -1cqw color-mix(in oklab, var(--color-ink) 55%, transparent);
+        transition:
+          transform 0.7s var(--ease-out),
+          filter 0.4s ease;
+        /* The cards deeper in the stack open a little later. */
+        transition-delay: calc(var(--i) * 35ms);
+      }
+      .m-card img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      /* ---------- A: isometric stack. Closed it is a tight pile; open, the screens lift apart. ---------- */
+      .m-stage[data-variant='iso'] {
+        perspective: 220cqw;
+      }
+      .m-stage[data-variant='iso'] .m-stack {
+        transform: translate(-50%, -42%) rotateX(56deg) rotateZ(-36deg);
+      }
+      /* Closed: each screen sits a small step to the right of the one below and floats a little
+       * above it. --step and --rise set how much. Steps are counted from the middle screen, so the
+       * pile stays centred. --i is 0 for the top screen. The step runs along both of the tilted
+       * screen's own axes, in the mix (1 : 0.733) that comes out level on the page. */
+      .m-stage[data-variant='iso'] .m-stack {
+        --rise: 1.5cqw;
+        --step: 0.7cqw;
+        /* Open: how big each screen is, and how far each one tucks under its neighbour. */
+        --os: 1;
+        --lap: 2.6cqw;
+      }
+      @media (width < 48rem) {
+        .m-stage[data-variant='iso'] .m-stack {
+          --rise: 3cqw;
+          --step: 1.6cqw;
+          /* Five screens side by side only fit a phone at about half size. */
+          --os: 0.52;
+          --lap: 1.6cqw;
+        }
+      }
+      .m-stage[data-variant='iso'] .m-card {
+        transform: translate3d(calc((2 - var(--i)) * var(--step)), calc((2 - var(--i)) * var(--step) * 0.733), calc((4 - var(--i)) * var(--rise)))
+          scale(1);
+      }
+      /* Open: the pile stands up to face you and the screens line up side by side in one row, overlapping a little,
+       * the top screen in the middle. --c is a screen's seat in the row: 0 in the middle, negative
+       * to the left. */
+      .m-stage[data-variant='iso'] .m-stack:is(:hover, :focus-visible, [data-open='true']) {
+        transform: translate(-50%, -50%) rotateX(0deg) rotateZ(0deg);
+      }
+      .m-stage[data-variant='iso'] .m-stack:is(:hover, :focus-visible, [data-open='true']) .m-card {
+        /* The middle screen is in front; each one further out sits a little further back. */
+        transform: translate3d(calc(var(--c) * (var(--cw) * var(--os) - var(--lap))), 0, calc(var(--c) * var(--c) * -0.6cqw)) scale(var(--os));
+      }
+      .m-stage[data-variant='iso'] .m-card:not(:first-child) {
+        filter: brightness(0.9);
+      }
+      .m-stage[data-variant='iso'] .m-stack:is(:hover, :focus-visible, [data-open='true']) .m-card {
+        filter: none;
+      }
+
+      /* ---------- B: upright fan. Closed it is a deck seen from the front; open, it fans out. ---------- */
+      .m-stage[data-variant='fan'] {
+        perspective: 160cqw;
+        /* How far apart the open screens sit, and how big they are once open. */
+        --spread: 15.5cqw;
+        --os: 1;
+      }
+      /* On a phone the open screens shrink, so all five fit across the screen. */
+      @media (width < 48rem) {
+        .m-stage[data-variant='fan'] {
+          --spread: 16cqw;
+          --os: 0.6;
+        }
+      }
+      /* The front screen stands in the middle of the stage, as the phone does today, so the pale
+       * letters drawn on it line up with the dark ones behind. */
+      .m-stage[data-variant='fan'] .m-stack {
+        transform: translate(-50%, -50%);
+      }
+      /* Closed: the other screens peek out evenly on both sides, a little further back each time,
+       * so the deck doesn't lean over one half of the wordmark. --c is negative to the left. */
+      .m-stage[data-variant='fan'] .m-card {
+        z-index: calc(10 - var(--i));
+        transform: translate3d(calc(var(--c) * 0.1 * var(--cw)), calc(var(--c) * var(--c) * 0.012 * var(--cw)), calc(var(--c) * var(--c) * -3cqw))
+          rotate(calc(var(--c) * 2.5deg));
+        filter: brightness(calc(1 - var(--i) * 0.07));
+      }
+      .m-stage[data-variant='fan'] .m-stack:is(:hover, :focus-visible, [data-open='true']) .m-card {
+        /* --c is also the screen's seat in the open fan: 0 in the middle. */
+        transform: translate3d(calc(var(--c) * var(--spread)), calc(var(--c) * var(--c) * 0.05 * var(--cw) * var(--os)), calc(var(--c) * var(--c) * -3cqw))
+          rotateY(calc(var(--c) * -9deg)) rotate(calc(var(--c) * 3deg)) scale(var(--os));
+        filter: none;
+      }
+      /* In the open fan, the screen under the pointer comes forward. */
+      .m-stage[data-variant='fan'] .m-stack:is(:hover, [data-open='true']) .m-card:hover {
+        z-index: 20;
+        transform: translate3d(calc(var(--c) * var(--spread)), -3%, 6cqw) rotateY(0deg) rotate(0deg) scale(calc(var(--os) * 1.06));
+      }
+
+      /* ---------- The letters that cross the screens ----------
+       * A flat pale copy of the wordmark lies over the whole stage and is cut to the outline of
+       * every screen in the stack (the script measures each screen's outline, frame by frame while
+       * they move). The letters stay upright and meet the dark ones behind, on tilted screens too,
+       * and show on all the screens, closed and open: the screens always sit behind the wordmark.
+       */
+      .m-over {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0;
+      }
+      .m-over > .m-word {
+        color: var(--color-over-phone);
+        opacity: 0.9;
+      }
+      .m-over[data-on='true'] {
+        opacity: 1;
+      }
+      /* A point on a screen's outline, placed by the script. */
+      .m-corner {
+        position: absolute;
+        width: 0;
+        height: 0;
+      }
+
+      /* ---------- Entrance ----------
+       * The screens come in from the top one after another: the bottom of the pile first, the top
+       * screen last. On the isometric stack each one drops down onto the pile; on the fan each one
+       * slides down into place. The move uses `translate`, which is its own property, so it adds to
+       * the screen's `transform` instead of replacing it. A screen starts well above its place and fades in over
+       * most of the fall. Once it is more than half visible it carries the pale-letter effect wherever
+       * it touches the wordmark (the script cuts the letters to the screens on every frame).
+       */
+      @media (prefers-reduced-motion: no-preference) {
+        @keyframes m-drop {
+          from {
+            opacity: 0;
+            translate: 0 0 34cqw;
+          }
+          75% {
+            opacity: 1;
+          }
+        }
+        @keyframes m-slide {
+          from {
+            opacity: 0;
+            translate: 0 -22cqw;
+          }
+          75% {
+            opacity: 1;
+          }
+        }
+        .m-stage.m-in .m-card {
+          animation: m-slide 1.15s var(--ease-out) both;
+          animation-delay: calc(0.15s + (4 - var(--i)) * 0.12s);
+        }
+        .m-stage.m-in[data-variant='iso'] .m-card {
+          animation-name: m-drop;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .m-stack,
+        .m-card {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="m-bar">
+        <span><b>Mock</b> · Hero with a stack of app screens. Hover, focus or tap the stack to open it.</span>
+        <span class="m-seg" role="group" aria-label="Variant">
+          <button type="button" data-variant="iso" aria-pressed="true">A · Isometric stack</button>
+          <button type="button" data-variant="fan" aria-pressed="false">B · Fan</button>
+        </span>
+        <span class="m-seg"><button type="button" id="m-replay">Replay entrance</button></span>
+        <span class="m-seg" role="group" aria-label="Theme">
+          <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+          <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+        </span>
+      </div>
+
+      <div class="flex items-start justify-between gap-6 pt-4 lg:pt-6">
+        <p class="label text-text">Un himnario para la Iglesia de Cristo.</p>
+        <p class="text-right text-[13px] leading-[19px] font-medium text-text">
+          <span class="block">Para leer, escuchar y ensayar.</span>
+          <span class="block">En español y en inglés.</span>
+        </p>
+      </div>
+    </div>
+
+    <div class="m-stage m-in mt-6 lg:mt-0" data-variant="iso">
+      <div class="m-word" aria-hidden="true">EXALTO</div>
+      <div class="m-stack" role="button" tabindex="0" aria-label="Pantallas de la app" data-open="false">
+        <!-- --i: depth in the closed stack (0 on top). --c: seat in the open fan (0 in the middle). -->
+        <div class="m-card" style="--i: 0; --c: 0"><img src="/img/phone-practice-es.webp" alt="Practicar" /></div>
+        <div class="m-card" style="--i: 1; --c: -1"><img src="/img/phone-lyrics-es.webp" alt="Letra" /></div>
+        <div class="m-card" style="--i: 2; --c: 1"><img src="/img/phone-hymns-es.webp" alt="Himnos" /></div>
+        <div class="m-card" style="--i: 3; --c: -2"><img src="/img/phone-explore-es.webp" alt="Explorar" /></div>
+        <div class="m-card" style="--i: 4; --c: 2"><img src="/img/phone-playlists-es.webp" alt="Listas" /></div>
+      </div>
+      <div class="m-over" aria-hidden="true"><div class="m-word">EXALTO</div></div>
+    </div>
+
+    <div class="wrap grid gap-8 pt-10 pb-24 lg:grid-cols-12 lg:items-end lg:pt-4">
+      <h1 class="text-(length:--text-display-s) text-text lg:col-span-7">
+        <span class="block">Himnos nuevos.</span>
+        <span class="serif-line block">Para cantar juntos.</span>
+      </h1>
+      <p class="max-w-[340px] text-[16px] leading-[25px] text-text lg:col-span-4 lg:col-start-8">
+        Los himnos de siempre y cantos nuevos de compositores de la iglesia. Lee la letra, escúchalos y aprende tu voz.
+      </p>
+    </div>
+
+    <script>
+      const stage = document.querySelector('.m-stage')
+      const stack = document.querySelector('.m-stack')
+      const press = (buttons, on) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === on)))
+
+      const variants = [...document.querySelectorAll('[data-variant]')].filter((b) => b.tagName === 'BUTTON')
+      variants.forEach((b) =>
+        b.addEventListener('click', () => {
+          stage.dataset.variant = b.dataset.variant
+          stack.dataset.open = 'false'
+          press(variants, b)
+        }),
+      )
+
+      const themes = [...document.querySelectorAll('[data-theme-set]')]
+      themes.forEach((b) =>
+        b.addEventListener('click', () => {
+          document.documentElement.dataset.theme = b.dataset.themeSet
+          press(themes, b)
+        }),
+      )
+      const dark = document.documentElement.dataset.theme
+        ? document.documentElement.dataset.theme === 'dark'
+        : matchMedia('(prefers-color-scheme: dark)').matches
+      press(themes, themes[dark ? 1 : 0])
+
+      // Cut the flat pale wordmark to the outline of every screen. Each screen gets twelve points
+      // on its outline (three per rounded corner); where they land on the page, tilt and all, is
+      // the shape to cut.
+      const over = document.querySelector('.m-over')
+      const RX = 10.3
+      const RY = 4.76
+      const k = 0.293 // how far along the corner's curve its middle point sits
+      const OUTLINE = [
+        [0, RY], [RX * k, RY * k], [RX, 0],
+        [100 - RX, 0], [100 - RX * k, RY * k], [100, RY],
+        [100, 100 - RY], [100 - RX * k, 100 - RY * k], [100 - RX, 100],
+        [RX, 100], [RX * k, 100 - RY * k], [0, 100 - RY],
+      ]
+      const outlines = [...document.querySelectorAll('.m-card')].map((card) =>
+        OUTLINE.map(([x, y]) => {
+          const dot = document.createElement('i')
+          dot.className = 'm-corner'
+          dot.style.left = `${x}%`
+          dot.style.top = `${y}%`
+          return card.appendChild(dot)
+        }),
+      )
+      const cut = () => {
+        const box = stage.getBoundingClientRect()
+        const shape = outlines
+          // A screen that has not faded in yet takes no letters.
+          .filter((dots) => getComputedStyle(dots[0].parentElement).opacity > 0.5)
+          .map(
+            (dots) =>
+              dots
+                .map((d, n) => {
+                  const r = d.getBoundingClientRect()
+                  return `${n ? 'L' : 'M'}${(r.left - box.left).toFixed(1)} ${(r.top - box.top).toFixed(1)}`
+                })
+                .join(' ') + ' Z',
+          )
+          .join(' ')
+        // With no screen in yet there is nothing to show: an empty shape hides the letters.
+        over.style.clipPath = `path('${shape || 'M0 0'}')`
+        over.dataset.on = 'true'
+      }
+      // The letters stay on the screens while the stack opens and closes, so the cut follows the
+      // screens frame by frame for as long as they may be moving.
+      let until = 0
+      let looping = false
+      const follow = (ms = 1100) => {
+        until = Math.max(until, performance.now() + ms)
+        if (looping) return
+        looping = true
+        const tick = () => {
+          cut()
+          if (performance.now() < until) return requestAnimationFrame(tick)
+          looping = false
+        }
+        requestAnimationFrame(tick)
+      }
+      for (const type of ['pointerenter', 'pointerleave', 'pointermove', 'focus', 'blur', 'click', 'keydown']) {
+        stack.addEventListener(type, () => follow())
+      }
+      window.addEventListener('resize', () => follow(300))
+      window.addEventListener('load', () => follow(600))
+      variants.forEach((b) => b.addEventListener('click', () => follow()))
+      // The entrance moves the screens for about two seconds.
+      follow(2300)
+      // Play the entrance again: on the Replay button, and when the variant changes.
+      const replay = () => {
+        stage.classList.remove('m-in')
+        void stage.offsetWidth
+        stage.classList.add('m-in')
+        follow(2300)
+      }
+      document.querySelector('#m-replay').addEventListener('click', replay)
+      variants.forEach((b) => b.addEventListener('click', replay))
+
+      // A tap (or Enter / Space) keeps the stack open; another closes it.
+      const toggle = () => (stack.dataset.open = String(stack.dataset.open !== 'true'))
+      stack.addEventListener('click', toggle)
+      stack.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return
+        e.preventDefault()
+        toggle()
+      })
+    </script>
+  </body>
+</html>

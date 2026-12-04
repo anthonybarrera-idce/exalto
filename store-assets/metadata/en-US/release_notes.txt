@@ -1,0 +1,7 @@
+Exalto 3.0 is a complete redesign:
+- New Discover tab to browse hymnals and new hymns from the community.
+- Listen with piano or a cappella when a hymn has both recordings.
+- Practice your part with shape notes: soprano, alto, tenor and bass, with several sounds and tempo control.
+- Build playlists and line up what plays next.
+- Search by title, lyrics, composer or hymnal.
+- Sign in with Apple, Google or email to keep your likes and playlists, or continue as a guest.

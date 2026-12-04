@@ -11,6 +11,7 @@ import { initializeApp } from "firebase-admin/app"
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth"
 import { FieldValue, getFirestore } from "firebase-admin/firestore"
 import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https"
+import { onSchedule } from "firebase-functions/v2/scheduler"
 
 initializeApp()
 const db = getFirestore()
@@ -202,3 +203,51 @@ export const acceptInvite = onCall(CALL_OPTIONS, async (req) => {
   await audit(req.auth.uid, (req.auth.token.name as string) ?? email, `Joined the team as ${role}`, email)
   return { role }
 })
+
+/**
+ * The sign-in email of one account, for picking an existing person as a tester (admin → Features → Testers).
+ * Profiles made in the mobile app don't keep the email, so it comes from Firebase Auth. Owners and admins only.
+ * `verified`: whether the apps can match the person's tester entry (the rules need a verified email).
+ */
+export const getUserEmail = onCall(CALL_OPTIONS, async (req) => {
+  requireManager(req)
+  const { uid } = (req.data ?? {}) as { uid?: string }
+  if (!uid || typeof uid !== "string") throw new HttpsError("invalid-argument", "Expected { uid }.")
+  const user = await getAuth().getUser(uid).catch(() => null)
+  if (!user) throw new HttpsError("not-found", "This account no longer exists.")
+  return { email: user.email?.toLowerCase() ?? null, verified: user.emailVerified === true }
+})
+
+/**
+ * Nightly totals for the admin Dashboard's trend charts: one doc per day, `stats/{YYYY-MM-DD}` (Chicago time).
+ * Only counts, never who. Run by Cloud Scheduler (no public URL, nothing to invoke from the apps). Costs about
+ * 7 reads a night; the admin reads up to 90 of these docs per Dashboard load. Readable by admin roles only.
+ */
+export const dailyStats = onSchedule(
+  { schedule: "every day 03:00", timeZone: "America/Chicago", region: "us-central1", maxInstances: 1 },
+  async () => {
+    const day = 24 * 60 * 60 * 1000
+    const since = (days: number) => new Date(Date.now() - days * day)
+    const n = async (q: FirebaseFirestore.Query) => (await q.count().get()).data().count
+    const users = db.collection("users")
+    const hymns = db.collection("hymns")
+    const [usersTotal, active7, active30, hymnsTotal, published] = await Promise.all([
+      n(users),
+      n(users.where("lastActiveAt", ">=", since(7))),
+      n(users.where("lastActiveAt", ">=", since(30))),
+      n(hymns),
+      n(hymns.where("status", "==", "published")),
+    ])
+    // The date the numbers describe: "yesterday" in Chicago, since this runs just after midnight there.
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(since(1))
+    await db.collection("stats").doc(date).set({
+      date,
+      users: usersTotal,
+      active7,
+      active30,
+      hymns: hymnsTotal,
+      published,
+      at: FieldValue.serverTimestamp(),
+    })
+  },
+)

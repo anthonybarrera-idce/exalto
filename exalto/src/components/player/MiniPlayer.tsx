@@ -5,6 +5,7 @@ import { useAudio } from "@/hooks/use-audio";
 import { MiniPlayerHeight, Palette, Spacing } from "@/constants/theme";
 import { ThemedText } from "@/components/themed-text";
 import { useLocale } from "@/context/locale-context";
+import { tap } from "@/lib/haptics";
 
 // Pure content — no background or border radius; the parent container handles shape.
 // The expand target and the play button are siblings (never nested): nested buttons are
@@ -19,7 +20,7 @@ export function MiniPlayer({ onExpand }: { onExpand: () => void }) {
 
   return (
     <View style={styles.row}>
-      <Pressable onPress={onExpand} style={styles.expand} accessibilityRole="button" accessibilityLabel={currentHymn.title}>
+      <Pressable onPress={() => { tap(); onExpand(); }} style={styles.expand} accessibilityRole="button" accessibilityLabel={currentHymn.title}>
         {/* Transparent placeholder — the floating artwork in PlayerModal covers this */}
         <View style={styles.artwork} />
 
@@ -37,7 +38,7 @@ export function MiniPlayer({ onExpand }: { onExpand: () => void }) {
       {/* Only hymns with a recording get a play button; the rest just open their lyrics. */}
       {hasRecording ? (
         <Pressable
-          onPress={() => (isPlaying ? pause() : play())}
+          onPress={() => { tap(); if (isPlaying) pause(); else play(); }}
           style={styles.btn}
           hitSlop={8}
           accessibilityRole="button"

@@ -3,7 +3,8 @@ import { collection, onSnapshot, query, where, type DocumentData } from 'firebas
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 import type { Hymn } from '@/context/audio-context';
-import { useHymnals, watchHymnals, type Hymnal } from '@/data/hymnals';
+import { useAllHymnals, watchHymnals, type Hymnal } from '@/data/hymnals';
+import { useFeatures } from '@/lib/features';
 import { db, firebaseConfigured } from '@/lib/firebase';
 import { hymnNumberText } from '@/lib/hymn-number';
 
@@ -57,7 +58,8 @@ export function HymnsProvider({ children }: { children: React.ReactNode }) {
   // Published hymn docs as the server sent them; display fields (color, order) come from the live hymnal list.
   const [docs, setDocs] = useState<{ id: string; data: DocumentData }[]>([]);
   const [cached, setCached] = useState<Hymn[]>([]);
-  const hymnals = useHymnals();
+  const hymnals = useAllHymnals();
+  const { communityHymns } = useFeatures();
   const [loading, setLoading] = useState(true);
   const [stale, setStale] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -100,11 +102,20 @@ export function HymnsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Hymns in hidden hymnals don't show; the offline copy keeps only hymnals marked "available offline".
+  // While the "Community hymns" feature is off, neither do hymns in community hymnals or uploaded by a composer.
   const hymns = useMemo(() => {
     const shown = new Set(hymnals.filter((h) => h.visible).map((h) => h.id));
+    const community = new Set(hymnals.filter((h) => h.kind === 'community').map((h) => h.id));
     const list = stale ? cached : docs.map((d) => toHymn(d.id, d.data, hymnals));
-    return sortHymns(list.filter((h) => !h.hymnalId || shown.has(h.hymnalId) || !hymnals.some((x) => x.id === h.hymnalId)), hymnals);
-  }, [docs, cached, stale, hymnals]);
+    return sortHymns(
+      list.filter(
+        (h) =>
+          (!h.hymnalId || shown.has(h.hymnalId) || !hymnals.some((x) => x.id === h.hymnalId)) &&
+          (communityHymns || (!h.ownerUid && !(h.hymnalId && community.has(h.hymnalId)))),
+      ),
+      hymnals,
+    );
+  }, [docs, cached, stale, hymnals, communityHymns]);
 
   useEffect(() => {
     if (stale) return;

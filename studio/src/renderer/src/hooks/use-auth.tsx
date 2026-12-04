@@ -3,6 +3,7 @@ import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from "fir
 import { httpsCallable } from "firebase/functions"
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import { auth, db, firebaseConfigured, functions, usingEmulators } from "@/lib/firebase"
+import { useFeatures } from "@/lib/features"
 import { setOwnerScope } from "@/lib/library"
 import { studio } from "@/lib/studio"
 
@@ -14,10 +15,11 @@ export type Role = "owner" | "admin" | "editor" | "moderator" | null
  * - "checking": signed in, reading the access list
  * - "allowed": owner/admin/editor, composer, or on the admin's Studio access list
  * - "denied": signed in but not on the list
+ * - "soon": a composer while the "Composers" feature is switched off in the admin (Features): not open to them yet
  * - "offline": couldn't check (no saved answer and no connection)
  * - "unconfigured": this build has no Firebase settings (local development only)
  */
-export type Access = "loading" | "signed-out" | "checking" | "allowed" | "denied" | "offline" | "unconfigured"
+export type Access = "loading" | "signed-out" | "checking" | "allowed" | "denied" | "soon" | "offline" | "unconfigured"
 
 type Ctx = {
   user: User | null
@@ -98,7 +100,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const staff = role === "owner" || role === "admin" || role === "editor"
-  const composer = !staff && composerClaim
+  // Composers use Studio only while the "Composers" feature is on (admin → Features). Staff always can, and so can
+  // anyone on the Studio access list (without uploading).
+  const features = useFeatures()
+  const composer = !staff && composerClaim && features.composers
+  const composerWaiting = !staff && composerClaim && !features.composers
   useEffect(() => setOwnerScope(composer && user ? user.uid : null), [composer, user])
   const access: Access = !configured
     ? "unconfigured"
@@ -108,11 +114,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ? "signed-out"
         : staff || composer || listed === true
           ? "allowed"
-          : listed === null
+          : listed === null || (composerWaiting && !features.loaded)
             ? "checking"
             : listed === "offline"
               ? "offline"
-              : "denied"
+              : composerWaiting
+                ? "soon"
+                : "denied"
 
   return (
     <AuthContext.Provider

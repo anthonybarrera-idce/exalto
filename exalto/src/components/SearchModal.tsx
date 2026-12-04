@@ -25,6 +25,8 @@ import { useLocale, useSectionLabel } from '@/context/locale-context';
 import { useHymnals, type Hymnal } from '@/data/hymnals';
 import { useAudio } from '@/hooks/use-audio';
 import { useComposers, type Composer } from '@/hooks/use-composers';
+import { useFeatures } from '@/lib/features';
+import { select, tap, toggle as toggleHaptic } from '@/lib/haptics';
 
 interface SearchModalProps {
   visible: boolean;
@@ -73,6 +75,7 @@ export function SearchModal({ visible, onClose }: SearchModalProps) {
   const hymnals = useHymnals();
   const composers = useComposers(HYMNS, hymnals);
   const { openComposer } = useAuth();
+  const { composers: composersOn } = useFeatures();
   const { t, plural } = useLocale();
   const sectionLabel = useSectionLabel();
   const insets = useSafeAreaInsets();
@@ -147,6 +150,7 @@ export function SearchModal({ visible, onClose }: SearchModalProps) {
     // Opens it like the rest of the app (follows Auto-play); the queue is the hymns found.
     const queue = results.flatMap((r) => (r.kind === 'hymn' ? [r.hymn] : []));
     const list = queue.includes(hymn) ? queue : HYMNS;
+    tap();
     loadHymn(hymn, list, list.indexOf(hymn));
     onClose();
   }
@@ -214,7 +218,7 @@ export function SearchModal({ visible, onClose }: SearchModalProps) {
               <X size={14} color="#04131B" />
             </Pressable>
           )}
-          {TYPES.filter((k) => !scoped || k === 'all' || k === 'hymn' || k === 'lyric').map((k) => (
+          {TYPES.filter((k) => (composersOn || k !== 'composer') && (!scoped || k === 'all' || k === 'hymn' || k === 'lyric')).map((k) => (
             <Chip key={k} label={typeLabel(k)} active={type === k} onPress={() => setType(k)} />
           ))}
           {showToggles && (
@@ -319,7 +323,11 @@ export function SearchModal({ visible, onClose }: SearchModalProps) {
 function Chip({ label, active, onPress, toggle }: { label: string; active: boolean; onPress: () => void; toggle?: boolean }) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        if (toggle) toggleHaptic(!active);
+        else if (!active) select();
+        onPress();
+      }}
       style={[styles.chip, active && styles.chipActive]}
       accessibilityRole={toggle ? 'checkbox' : 'button'}
       accessibilityState={toggle ? { checked: active } : { selected: active }}

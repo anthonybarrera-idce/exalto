@@ -1,4 +1,4 @@
-import { Loader2, LogIn, LogOut, RefreshCw, ShieldX, WifiOff } from "lucide-react"
+import { Clock, Loader2, LogIn, LogOut, RefreshCw, ShieldX, WifiOff } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import exaltoMark from "@/assets/exalto-mark.svg"
 import { Button } from "@/components/ui/button"
@@ -55,6 +55,20 @@ export function AccessGate({ children }: { children: ReactNode }) {
           <Button variant="outline" className="flex-1" onClick={() => run(refreshRole)} disabled={busy}><RefreshCw /> {t("gate.checkAgain")}</Button>
           <Button variant="ghost" className="flex-1" onClick={() => run(signOut)} disabled={busy}><LogOut /> {t("gate.otherAccount")}</Button>
         </div>
+      </>
+    )
+  } else if (access === "soon") {
+    // A composer while the "Composers" feature is off: it opens by itself when an admin turns the feature on.
+    body = (
+      <>
+        <div className="flex items-start gap-3 rounded-lg border p-3 text-left text-sm text-muted-foreground">
+          <Clock className="mt-0.5 size-4 shrink-0" />
+          <span>
+            <b className="block text-foreground">{t("gate.soonTitle")}</b>
+            {t("gate.soon")}
+          </span>
+        </div>
+        <Button variant="ghost" onClick={() => run(signOut)} disabled={busy}><LogOut /> {t("gate.otherAccount")}</Button>
       </>
     )
   } else if (access === "offline") {

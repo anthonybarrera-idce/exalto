@@ -28,6 +28,7 @@ import {
 } from '@/lib/composers';
 import { watchEditableHymns, type EditableHymn } from '@/lib/editing';
 import { hymnNumberText } from '@/lib/hymn-number';
+import { success } from '@/lib/haptics';
 
 /** Plays a hymn from a list, or opens its lyrics when it has no recording (same as the Library). */
 function usePlayHymn() {
@@ -247,6 +248,7 @@ export function BecomeComposerPage({ onBack }: { onBack: () => void }) {
       // A declined request is replaced by a new one.
       if (request) await withdrawComposerRequest(uid);
       await sendComposerRequest(uid, { displayName: profile?.displayName ?? '', handle: profile?.handle ?? '', about, sampleUrl: sample });
+      success();
     } catch (e) {
       setError(t(authErrorKey(e)));
     } finally {

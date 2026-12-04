@@ -1,4 +1,4 @@
-import { Check, Cpu, FolderOpen, Info, KeyRound, Languages, LogOut, Monitor, Moon, RefreshCw, Sun, Upload, UserRoundCog, X } from "lucide-react"
+import { Check, Cpu, FlaskConical, FolderOpen, Info, KeyRound, Languages, LogOut, Monitor, Moon, RefreshCw, Sun, Upload, UserRoundCog, X } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
@@ -11,6 +11,7 @@ import { useAuth, type Role } from "@/hooks/use-auth"
 import { useLocale, useT, type LanguagePreference } from "@/hooks/use-locale"
 import { SoundSwitch, useSound } from "@/hooks/use-sound"
 import { useTheme, type ThemeMode } from "@/hooks/use-theme"
+import { useFeatures } from "@/lib/features"
 import { firebaseConfigured, usingEmulators } from "@/lib/firebase"
 import { studio } from "@/lib/studio"
 import { cn } from "@/lib/utils"
@@ -91,6 +92,8 @@ function AccountCard() {
   const { user, role, canUpload, composer, signOut, refreshRole } = useAuth()
   const t = useT()
   const roleLabel = useRoleLabel()
+  // Features this person has early as a tester (admin → Features → Testers).
+  const { early } = useFeatures()
   const [busy, setBusy] = useState<"refresh" | "out" | null>(null)
   if (!firebaseConfigured && !usingEmulators)
     return (
@@ -125,6 +128,12 @@ function AccountCard() {
             {canUpload ? <Check className="size-3.5" /> : <X className="size-3.5" />}
             {composer ? t("settings.composerUpload") : canUpload ? t("settings.canUpload") : t("settings.cannotUpload")}
           </div>
+          {early.length > 0 && (
+            <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <FlaskConical className="size-3.5" />
+              {t("settings.early", { features: early.map((k) => t(`settings.early.${k}`)).join(", ") })}
+            </div>
+          )}
         </div>
       </div>
       <Separator />
