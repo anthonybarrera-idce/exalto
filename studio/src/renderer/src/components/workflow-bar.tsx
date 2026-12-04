@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 const errText = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")
 
 /**
- * Workflows: pick which group of imports to see (All, one workflow, Unsorted), and create, rename or delete workflows.
+ * Projects ("workflows" in the code): pick which group of imports to see (All, one project, No project), and create, rename or delete them.
  * The choice is shared with the sidebar's hymn list and the other pages that use this bar.
  * only: which imports to count (Add notes counts the ones with a score).
  */

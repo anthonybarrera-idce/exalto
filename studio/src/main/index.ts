@@ -67,9 +67,9 @@ const TEXT = {
     reprocessTitle: "Read “{title}” again with {provider}?",
     reprocessDetail: "Its saved slides are sent to {provider} and its notes and lyrics are replaced with the new reading. Edits made in Review score and Lyrics are replaced too; details (title, hymnal, number, tags) stay. The current files are kept in the hymn’s folder (.before-reprocess). This uses your API key and may take a few minutes.",
     reprocessButton: "Read again",
-    workflowDeleteTitle: "Delete the workflow “{name}”?",
-    workflowDeleteDetail: "Its {count} hymn(s) stay on this computer and move to Unsorted. Nothing is deleted.",
-    workflowDeleteButton: "Delete workflow",
+    workflowDeleteTitle: "Delete the project “{name}”?",
+    workflowDeleteDetail: "Its {count} hymn(s) stay on this computer and move to No project. Nothing is deleted.",
+    workflowDeleteButton: "Delete project",
     cancel: "Cancel",
   },
   es: {
@@ -85,9 +85,9 @@ const TEXT = {
     reprocessTitle: "¿Leer «{title}» de nuevo con {provider}?",
     reprocessDetail: "Sus diapositivas guardadas se envían a {provider} y sus notas y letra se reemplazan con la nueva lectura. Los cambios hechos en Revisar partitura y Letra también se reemplazan; los detalles (título, himnario, número, etiquetas) se conservan. Los archivos actuales quedan en la carpeta del himno (.before-reprocess). Usa tu clave de API y puede tardar unos minutos.",
     reprocessButton: "Leer de nuevo",
-    workflowDeleteTitle: "¿Eliminar el flujo de trabajo «{name}»?",
-    workflowDeleteDetail: "Sus {count} himno(s) se quedan en esta computadora y pasan a Sin clasificar. No se borra nada.",
-    workflowDeleteButton: "Eliminar flujo",
+    workflowDeleteTitle: "¿Eliminar el proyecto «{name}»?",
+    workflowDeleteDetail: "Sus {count} himno(s) se quedan en esta computadora y pasan a Sin proyecto. No se borra nada.",
+    workflowDeleteButton: "Eliminar proyecto",
     cancel: "Cancelar",
   },
 } satisfies Record<Lang, Record<string, string>>
@@ -567,7 +567,7 @@ function editWorkflows(fn: (w: WorkflowState) => void | boolean): Promise<Workfl
 }
 const workflowName = (name: unknown) => {
   const n = typeof name === "string" ? name.trim().slice(0, 60) : ""
-  if (!n) throw new Error("A workflow needs a name")
+  if (!n) throw new Error("A project needs a name")
   return n
 }
 const isSlug = (s: unknown): s is string => typeof s === "string" && !!s && !s.startsWith(".") && basename(s) === s
@@ -623,7 +623,7 @@ ipcMain.handle("workflows:delete", async (_e, id: string) => {
 ipcMain.handle("workflows:move", async (_e, slugs: unknown, id: string | null) => {
   if (!Array.isArray(slugs)) throw new Error("Expected a list of hymns")
   await editWorkflows((w) => {
-    if (id !== null && !w.workflows.some((x) => x.id === id)) throw new Error("Unknown workflow")
+    if (id !== null && !w.workflows.some((x) => x.id === id)) throw new Error("Unknown project")
     for (const slug of slugs.filter(isSlug)) {
       if (id === null) delete w.assign[slug]
       else w.assign[slug] = id
