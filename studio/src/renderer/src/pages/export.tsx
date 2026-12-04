@@ -1,8 +1,7 @@
-import { Check, CloudUpload, FileText, FolderOpen, Link2, Loader2, LogIn } from "lucide-react"
+import { Check, CloudUpload, FileText, FolderOpen, Link2, Loader2, LogIn, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import type { PageId } from "@/App"
-import { Empty, PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -16,7 +15,7 @@ import { firebaseConfigured, usingEmulators } from "@/lib/firebase"
 import { useHymnals } from "@/lib/hymnals"
 import { existingHymn, numberTakenBy, uploadHymn, type UploadStep } from "@/lib/upload"
 import { Progress } from "@/components/ui/progress"
-import { AttachDialog } from "@/components/attach-dialog"
+import { AttachDialog, Modal } from "@/components/attach-dialog"
 import { useLocale } from "@/hooks/use-locale"
 import type { StringKey } from "@/lib/i18n"
 import { VOICES, type Voice } from "@/lib/notes"
@@ -46,7 +45,8 @@ const STEP_KEYS: Record<string, StringKey> = {
   "Hymn and lyrics": "upload.step.hymn",
 }
 
-export function ExportPage({ go }: { go: (p: PageId) => void }) {
+/** Export, opened from the hymn workspace: save the converter files to a folder, or upload the hymn to Exalto. */
+export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose: () => void }) {
   const { detail } = useStudio()
   const { t, plural, num, voiceName } = useLocale()
   const describe = (n: string) => {
@@ -64,7 +64,7 @@ export function ExportPage({ go }: { go: (p: PageId) => void }) {
     // Not: .wav copies of the audio, plain-tone tracks, and the converter's working files.
     setPicked(new Set(detail.files.filter((f) => !/\.wav$|\.mp3$|-tone[.-]|transcription|review\.json/.test(f.name)).map((f) => f.name)))
   }, [detail?.slug])
-  if (!detail) return <Empty>{t("common.convertFirst")}</Empty>
+  if (!detail) return null
   const files = detail.files.filter((f) => f.name.includes("."))
 
   const save = async () => {
@@ -72,11 +72,16 @@ export function ExportPage({ go }: { go: (p: PageId) => void }) {
     if (dest) toast.success(plural("export.saved", picked.size, { dest }))
   }
   return (
-    <>
-      <PageHeader title={t("export.title")} sub={t("export.sub")}>
+    <Modal onClose={onClose} className="w-[980px]">
+      <div className="flex items-start gap-3 border-b px-5 py-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-lg font-semibold">{t("export.title")} · {detail.hymn.title}</h2>
+          <p className="text-sm text-muted-foreground">{t("export.sub")}</p>
+        </div>
         <Button variant="outline" onClick={() => studio.reveal(detail.slug)}><FolderOpen />{t("export.showInFinder")}</Button>
-      </PageHeader>
-      <div className="grid grid-cols-[1fr_360px] items-start gap-5">
+        <Button variant="ghost" size="icon" aria-label={t("shell.close")} title={t("shell.close")} onClick={onClose}><X /></Button>
+      </div>
+      <div className="grid flex-1 grid-cols-[1fr_360px] items-start gap-5 overflow-y-auto p-5">
         <Card className="gap-0 p-5">
           <div className="mb-2 flex items-center gap-2 text-sm font-semibold">{t("export.files")} <Badge className="bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300">{t("export.selected", { count: picked.size })}</Badge></div>
           {files.map((f) => (
@@ -94,9 +99,9 @@ export function ExportPage({ go }: { go: (p: PageId) => void }) {
             <Button variant="outline" disabled={!picked.size} onClick={save}>{t("export.saveTo")}</Button>
           </div>
         </Card>
-        <UploadCard detail={detail} picked={picked} go={go} />
+        <UploadCard detail={detail} picked={picked} go={(p) => (onClose(), go(p))} />
       </div>
-    </>
+    </Modal>
   )
 }
 

@@ -6,11 +6,13 @@
 import { attachEn, attachEs } from "@/lib/i18n-attach"
 import { chatEn, chatEs } from "@/lib/i18n-chat"
 import { workflowsEn, workflowsEs } from "@/lib/i18n-workflows"
+import { shellEn, shellEs } from "@/lib/i18n-shell"
 
 export const en = {
   ...attachEn,
   ...chatEn,
   ...workflowsEn,
+  ...shellEn,
   // App shell
   "app.name": "Exalto Hymn Studio",
   "app.tagline": "Turn hymn slides into scores, lyrics and practice tracks.",
@@ -42,7 +44,7 @@ export const en = {
   "nav.accountSettings": "Account settings",
   "nav.signedIn": "Signed in",
   "nav.emulator": " · emulator",
-  "common.convertFirst": "Convert a deck on the Import screen first.",
+  "common.convertFirst": "Import a slide deck or PDF first, then open it from My hymns.",
   "common.discard": "Discard",
   "common.couldNotSave": "Couldn’t save",
 
@@ -343,7 +345,7 @@ export const en = {
   "details.sub": "Where this hymn goes in Exalto, and how it’s listed in the app.",
   "details.save": "Save details",
   "details.saved": "Details saved",
-  "details.continue": "Continue to export",
+  "details.continue": "Export…",
   "details.fromSlides": "The slides say this is hymn {number} of {code}. Pick the hymnal it belongs to below; the number was filled in from the slides.",
   "details.placement": "Placement",
   "details.hymnal": "Hymnal",
@@ -563,6 +565,7 @@ export const es: Record<StringKey, string> = {
   ...attachEs,
   ...chatEs,
   ...workflowsEs,
+  ...shellEs,
   "app.name": "Exalto Hymn Studio",
   "app.tagline": "Convierte las diapositivas de himnos en partituras, letras y pistas de ensayo.",
   "nav.subtitle": "Exalto · escritorio",
@@ -593,7 +596,7 @@ export const es: Record<StringKey, string> = {
   "nav.accountSettings": "Ajustes de la cuenta",
   "nav.signedIn": "Sesión iniciada",
   "nav.emulator": " · emulador",
-  "common.convertFirst": "Primero convierte una presentación en la pantalla Importar.",
+  "common.convertFirst": "Primero importa una presentación o un PDF y ábrelo desde Mis himnos.",
   "common.discard": "Descartar",
   "common.couldNotSave": "No se pudo guardar",
 
@@ -884,7 +887,7 @@ export const es: Record<StringKey, string> = {
   "details.sub": "Dónde va este himno en Exalto y cómo aparece en la app.",
   "details.save": "Guardar detalles",
   "details.saved": "Detalles guardados",
-  "details.continue": "Continuar a Exportar",
+  "details.continue": "Exportar…",
   "details.fromSlides": "Las diapositivas dicen que este es el himno {number} de {code}. Elige abajo el himnario al que pertenece; el número se tomó de las diapositivas.",
   "details.placement": "Ubicación",
   "details.hymnal": "Himnario",

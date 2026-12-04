@@ -86,7 +86,7 @@ export function useWhere() {
     h.number != null || h.label ? t("attach.target", { number: hymnNumberText(h) ?? "", hymnal: hymnal(h.hymnalId) }) : t("attach.targetNoNumber", { hymnal: hymnal(h.hymnalId) })
 }
 
-function Modal({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+export function Modal({ children, onClose, className }: { children: ReactNode; onClose: () => void; className?: string }) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => e.key === "Escape" && onClose()
     window.addEventListener("keydown", on)
@@ -94,7 +94,7 @@ function Modal({ children, onClose }: { children: ReactNode; onClose: () => void
   }, [onClose])
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <Card role="dialog" aria-modal className="flex max-h-[88vh] w-[760px] max-w-full flex-col gap-0 overflow-hidden p-0">
+      <Card role="dialog" aria-modal className={cn("flex max-h-[88vh] w-[760px] max-w-full flex-col gap-0 overflow-hidden p-0", className)}>
         {children}
       </Card>
     </div>
