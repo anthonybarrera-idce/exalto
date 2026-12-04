@@ -47,6 +47,14 @@ const api = {
   /** Ask the hymn assistant (Gemini, else Claude; main process makes the call). Edits come back as proposals only. */
   aiChat: (turns: { role: "user" | "assistant"; text: string }[], context: string): Promise<import("../main/ai-chat").ChatResult> =>
     ipcRenderer.invoke("ai:chat", turns, context),
+  /** Workflows: named groups of imports, local to this computer (workflows.json in the imports folder). */
+  listWorkflows: (): Promise<{ id: string; name: string }[]> => ipcRenderer.invoke("workflows:list"),
+  createWorkflow: (name: string): Promise<string> => ipcRenderer.invoke("workflows:create", name),
+  renameWorkflow: (id: string, name: string): Promise<boolean> => ipcRenderer.invoke("workflows:rename", id, name),
+  /** Asks to confirm; its hymns become unsorted. False if cancelled. */
+  deleteWorkflow: (id: string): Promise<boolean> => ipcRenderer.invoke("workflows:delete", id),
+  /** Move imports into a workflow, or null for unsorted. */
+  moveToWorkflow: (slugs: string[], id: string | null): Promise<boolean> => ipcRenderer.invoke("workflows:move", slugs, id),
   reveal: (slug: string) => ipcRenderer.invoke("hymns:reveal", slug),
   revealFolder: (): Promise<string> => ipcRenderer.invoke("hymns:revealFolder"),
 }

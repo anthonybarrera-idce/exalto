@@ -114,25 +114,47 @@ function Shell() {
   )
 }
 
+/** The hymn the steps work on, from the chosen workflow (or every import). */
 function HymnPicker() {
-  const { hymns, slug, select } = useStudio()
+  const { hymns, visible, slug, select, workflows, view, setView } = useStudio()
   const t = useT()
   if (!hymns.length) return null
+  const list = visible.length ? visible : hymns
   return (
-    <label className="mb-2 flex flex-col gap-1 px-1 text-xs text-muted-foreground">
-      {t("nav.hymn")}
-      <select
-        value={slug ?? ""}
-        onChange={(e) => select(e.target.value)}
-        className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
-      >
-        {hymns.map((h) => (
-          <option key={h.slug} value={h.slug}>
-            {h.title}
-          </option>
-        ))}
-      </select>
-    </label>
+    <>
+      {workflows.length > 0 && (
+        <label className="mb-2 flex flex-col gap-1 px-1 text-xs text-muted-foreground">
+          {t("workflows.label")}
+          <select
+            value={view}
+            onChange={(e) => setView(e.target.value)}
+            className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
+          >
+            <option value="all">{t("workflows.allPlain")}</option>
+            {workflows.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+            <option value="none">{t("workflows.unsortedPlain")}</option>
+          </select>
+        </label>
+      )}
+      <label className="mb-2 flex flex-col gap-1 px-1 text-xs text-muted-foreground">
+        {t("nav.hymn")}
+        <select
+          value={slug ?? ""}
+          onChange={(e) => select(e.target.value)}
+          className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
+        >
+          {list.map((h) => (
+            <option key={h.slug} value={h.slug}>
+              {h.title}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
   )
 }
 

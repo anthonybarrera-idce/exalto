@@ -27,7 +27,11 @@ export type Review = {
   warnings: string[]
   files: Record<string, string>
 }
-export type HymnSummary = Review & { slug: string; updatedAt: number }
+/** workflow: id of the workflow it was sorted into (workflows.json), null when unsorted. */
+export type HymnSummary = Review & { slug: string; updatedAt: number; workflow: string | null }
+export type Workflow = { id: string; name: string }
+/** What the sidebar, Import and Add notes show: every import, one workflow (its id), or the unsorted ones. */
+export type WorkflowView = "all" | "none" | string
 export type LyricSection = { type: "verse" | "chorus" | "bridge"; number?: number; lines: string[] }
 export type HymnDetail = {
   slug: string

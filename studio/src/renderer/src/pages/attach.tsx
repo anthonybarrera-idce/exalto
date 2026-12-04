@@ -4,12 +4,14 @@ import { toast } from "sonner"
 import type { PageId } from "@/App"
 import { NotesBadge, TargetPicker, useLibraryHymns, useLocalDetails, useStatusLabel, useWhere, WhyBadge } from "@/components/attach-dialog"
 import { PageHeader } from "@/components/page-header"
+import { WorkflowBar } from "@/components/workflow-bar"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Progress } from "@/components/ui/progress"
 import { useLocale } from "@/hooks/use-locale"
-import { attachNotes, hasNotes, isStrongMatch, suggestMatches, type Match } from "@/lib/attach"
+import { useStudio } from "@/hooks/use-studio"
+import { attachNotes, hasNotes, isAttachable, isStrongMatch, suggestMatches, type Match } from "@/lib/attach"
 import type { LibraryHymn } from "@/lib/library"
 import type { HymnDetail } from "@/lib/studio"
 import { cn } from "@/lib/utils"
@@ -29,6 +31,9 @@ export function AttachPage({ go }: { go: (p: PageId) => void }) {
   const statusLabel = useStatusLabel()
   const { hymns, error } = useLibraryHymns()
   const { details, lyricsOnly } = useLocalDetails()
+  // Only the imports in the chosen workflow are listed and can be selected.
+  const { visible } = useStudio()
+  const shown = useMemo(() => new Set(visible.map((h) => h.slug)), [visible])
   const [rows, setRows] = useState<Row[] | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -52,7 +57,8 @@ export function AttachPage({ go }: { go: (p: PageId) => void }) {
   const detailOf = (slug: string) => details?.find((d) => d.slug === slug)
   const update = (slug: string, patch: Partial<Row>) => setRows((rs) => rs!.map((r) => (r.slug === slug ? { ...r, ...patch } : r)))
 
-  const selected = (rows ?? []).filter((r) => r.selected && r.targetId && byId.has(r.targetId))
+  const shownRows = (rows ?? []).filter((r) => shown.has(r.slug))
+  const selected = shownRows.filter((r) => r.selected && r.targetId && byId.has(r.targetId))
   const dupes = new Set(selected.map((r) => r.targetId!).filter((id, i, a) => a.indexOf(id) !== i))
   const withNotes = (hymns ?? []).filter(hasNotes).length
 
@@ -102,12 +108,16 @@ export function AttachPage({ go }: { go: (p: PageId) => void }) {
         </div>
       )}
 
+      <WorkflowBar only={isAttachable} />
+
       {error ? (
         <Card className="p-5 text-sm"><div className="font-medium">{t("bulk.loadError")}</div><p className="text-muted-foreground">{error}</p></Card>
       ) : !rows ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{t("attach.loading")}</div>
       ) : !rows.length ? (
         <Card className="p-5 text-sm text-muted-foreground">{t("bulk.empty")}</Card>
+      ) : !shownRows.length ? (
+        <Card className="p-5 text-sm text-muted-foreground">{t("workflows.emptyView")}</Card>
       ) : (
         <>
           <div className="mb-3 flex items-center gap-2">
@@ -116,7 +126,7 @@ export function AttachPage({ go }: { go: (p: PageId) => void }) {
               variant="ghost"
               size="sm"
               disabled={running}
-              onClick={() => setRows((rs) => rs!.map((r) => ({ ...r, selected: r.state !== "done" && isStrongMatch(r.match) && !!r.targetId && !hasNotes(byId.get(r.targetId)!) })))}
+              onClick={() => setRows((rs) => rs!.map((r) => ({ ...r, selected: shown.has(r.slug) && r.state !== "done" && isStrongMatch(r.match) && !!r.targetId && !hasNotes(byId.get(r.targetId)!) })))}
             >
               {t("bulk.selectStrong")}
             </Button>
@@ -131,7 +141,7 @@ export function AttachPage({ go }: { go: (p: PageId) => void }) {
             <div className="grid grid-cols-[28px_1fr_1.3fr_150px_96px] gap-3 border-b bg-sidebar px-4 py-2 text-xs font-medium text-muted-foreground">
               <span /><span>{t("bulk.col.converted")}</span><span>{t("bulk.col.target")}</span><span>{t("bulk.col.match")}</span><span />
             </div>
-            {rows.map((r) => {
+            {shownRows.map((r) => {
               const d = detailOf(r.slug)
               const target = r.targetId ? byId.get(r.targetId) : undefined
               if (!d) return null

@@ -37,7 +37,7 @@ type Ctx = {
   setPreference: (p: LanguagePreference) => void
   t: (key: StringKey, vars?: Vars) => string
   /** Picks `<base>.one` or `<base>.other` for the count. */
-  plural: (base: "import.convert" | "export.saved", count: number, vars?: Vars) => string
+  plural: (base: "import.convert" | "export.saved" | "workflows.selected" | "workflows.moved", count: number, vars?: Vars) => string
   /** Like `t`, but placeholders can be React nodes (bold names, code…). */
   rich: (key: StringKey, vars: Record<string, ReactNode>) => ReactNode
   /** Numbers in the current language (1,5 vs 1.5). */

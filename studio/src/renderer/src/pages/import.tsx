@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -14,9 +15,37 @@ import { useStudio } from "@/hooks/use-studio"
 import { useHymnals } from "@/lib/hymnals"
 import { studio } from "@/lib/studio"
 import { useLocale } from "@/hooks/use-locale"
+import { useWorkflowOptions, WorkflowBar } from "@/components/workflow-bar"
 
 export function ImportPage({ go }: { go: (p: PageId) => void }) {
-  const { job, startJob, hymns, select, remove, reprocess } = useStudio()
+  const { job, startJob, hymns, select, remove, reprocess, visible, view, workflows, moveToWorkflow } = useStudio()
+  const workflowOptions = useWorkflowOptions()
+  // New imports go into the workflow being viewed, unless another is picked here.
+  const [pickedWorkflow, setPickedWorkflow] = useState<string | null>(null)
+  useEffect(() => setPickedWorkflow(null), [view])
+  const intoWorkflow = pickedWorkflow ?? (view !== "all" && view !== "none" ? view : "none")
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  useEffect(() => setChecked(new Set()), [view])
+  const shownChecked = visible.filter((h) => checked.has(h.slug)).map((h) => h.slug)
+  const toggle = (slug: string, on: boolean) =>
+    setChecked((cur) => {
+      const next = new Set(cur)
+      if (on) next.add(slug)
+      else next.delete(slug)
+      return next
+    })
+  const moveChecked = async (to: string) => {
+    const id = to === "none" ? null : to
+    const name = workflowOptions.find((o) => o.value === to)?.label ?? ""
+    try {
+      await moveToWorkflow(shownChecked, id)
+      toast.success(plural("workflows.moved", shownChecked.length, { name }))
+      setChecked(new Set())
+    } catch (e) {
+      toast.error(t("workflows.failed", { error: String((e as Error)?.message ?? e) }))
+    }
+  }
+  const workflowName = (id: string | null) => workflows.find((w) => w.id === id)?.name
   // Reading an import again with AI uses Claude when its key is saved, else Gemini.
   const [aiEngine, setAiEngine] = useState<"claude" | "gemini" | null>(null)
   useEffect(() => {
@@ -54,7 +83,7 @@ export function ImportPage({ go }: { go: (p: PageId) => void }) {
 
   const run = async () => {
     try {
-      await startJob({ inputs, engine, hymnal, tempo: Number(tempo) || 80, correct })
+      await startJob({ inputs, engine, hymnal, tempo: Number(tempo) || 80, correct, workflow: intoWorkflow === "none" ? null : intoWorkflow })
       setInputs([])
     } catch (e) {
       toast.error(String(e))
@@ -105,7 +134,19 @@ export function ImportPage({ go }: { go: (p: PageId) => void }) {
         </div>
       </div>
 
-      <div className="mt-5 grid grid-cols-4 gap-4">
+      <div className={`mt-5 grid gap-4 ${workflows.length ? "grid-cols-[repeat(auto-fit,minmax(200px,1fr))]" : "grid-cols-4"}`}>
+        {workflows.length > 0 && (
+          <Field label={t("workflows.importInto")} help={t("workflows.importIntoHelp")}>
+            <Select value={intoWorkflow} onValueChange={setPickedWorkflow}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {workflowOptions.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
         <Field label={t("import.reader")} help={t("import.readerHelp")}>
           <Select value={engine} onValueChange={setEngine}>
             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
@@ -137,12 +178,42 @@ export function ImportPage({ go }: { go: (p: PageId) => void }) {
         </Field>
       </div>
 
-      <Card className="mt-5 gap-0 overflow-hidden py-0">
-        <Row head cells={[t("import.colDeck"), t("import.colPages"), t("import.colStatus"), ""]} />
+      <div className="mt-6">
+        <WorkflowBar />
+      </div>
+      {shownChecked.length > 0 && (
+        <div className="mb-3 flex items-center gap-3 text-sm">
+          <span className="text-muted-foreground">{plural("workflows.selected", shownChecked.length)}</span>
+          <Select value="" onValueChange={moveChecked}>
+            <SelectTrigger size="sm" className="w-56"><SelectValue placeholder={t("workflows.moveTo")} /></SelectTrigger>
+            <SelectContent>
+              {workflowOptions.map((o) => (
+                <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button variant="ghost" size="sm" onClick={() => setChecked(new Set())}>{t("bulk.clear")}</Button>
+        </div>
+      )}
+      <Card className="gap-0 overflow-hidden py-0">
+        <Row
+          head
+          cells={[
+            visible.length ? (
+              <Checkbox
+                aria-label={t("workflows.selectAll")}
+                checked={shownChecked.length === visible.length ? true : shownChecked.length ? "indeterminate" : false}
+                onCheckedChange={(c) => setChecked(c === true ? new Set(visible.map((h) => h.slug)) : new Set())}
+              />
+            ) : "",
+            t("import.colDeck"), t("import.colPages"), t("import.colStatus"), "",
+          ]}
+        />
         {inputs.map((i) => (
           <Row
             key={i}
             cells={[
+              "",
               <Name title={i.split("/").pop()!} sub={i.startsWith("http") ? t("import.googleLink") : i.toLowerCase().endsWith(".pdf") ? t("import.pdf") : t("import.slideDeck")} />,
               "—",
               <Badge variant="secondary">{t("import.ready")}</Badge>,
@@ -151,13 +222,20 @@ export function ImportPage({ go }: { go: (p: PageId) => void }) {
           />
         ))}
         {job.running && (
-          <Row cells={[<Name title={t("import.convertingRow")} sub={progress ?? t("import.starting")} />, "", <Badge className="bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">{t("import.working")}</Badge>, <Loader2 className="size-4 animate-spin" />]} />
+          <Row cells={["", <Name title={t("import.convertingRow")} sub={progress ?? t("import.starting")} />, "", <Badge className="bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">{t("import.working")}</Badge>, <Loader2 className="size-4 animate-spin" />]} />
         )}
-        {hymns.map((h) => (
+        {visible.map((h) => (
           <Row
             key={h.slug}
             cells={[
-              <Name title={h.title} sub={h.kind === "lyrics" ? t("import.lyricsOnly") : t("import.measuresBpm", { measures: h.measures, bpm: h.bpm })} />,
+              <Checkbox aria-label={h.title} checked={checked.has(h.slug)} onCheckedChange={(c) => toggle(h.slug, c === true)} />,
+              <Name
+                title={h.title}
+                sub={[
+                  h.kind === "lyrics" ? t("import.lyricsOnly") : t("import.measuresBpm", { measures: h.measures, bpm: h.bpm }),
+                  view === "all" ? workflowName(h.workflow) : undefined,
+                ].filter(Boolean).join(" · ")}
+              />,
               h.kind === "lyrics" ? "—" : t("import.measuresShort", { measures: h.measures }),
               h.flagged.length || h.corrections.length ? (
                 <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{t("import.doneReview", { count: h.flagged.length + h.corrections.length })}</Badge>
@@ -198,6 +276,7 @@ export function ImportPage({ go }: { go: (p: PageId) => void }) {
           />
         ))}
         {!inputs.length && !hymns.length && !job.running && <div className="p-8 text-center text-sm text-muted-foreground">{t("import.empty")}</div>}
+        {!inputs.length && hymns.length > 0 && !visible.length && !job.running && <div className="p-8 text-center text-sm text-muted-foreground">{t("workflows.emptyView")}</div>}
       </Card>
 
       {job.log.length > 0 && (
@@ -231,9 +310,9 @@ function Name({ title, sub }: { title: string; sub: string }) {
 
 function Row({ cells, head }: { cells: React.ReactNode[]; head?: boolean }) {
   return (
-    <div className={`grid grid-cols-[1fr_90px_220px_150px] items-center gap-3 border-t px-5 first:border-t-0 ${head ? "bg-muted/50 py-2.5 text-xs font-medium text-muted-foreground" : "py-3.5 text-sm"}`}>
+    <div className={`grid grid-cols-[20px_1fr_90px_220px_150px] items-center gap-3 border-t px-5 first:border-t-0 ${head ? "bg-muted/50 py-2.5 text-xs font-medium text-muted-foreground" : "py-3.5 text-sm"}`}>
       {cells.map((c, i) => (
-        <div key={i} className={i === 3 ? "flex justify-end" : "min-w-0"}>{c}</div>
+        <div key={i} className={i === 4 ? "flex justify-end" : i === 0 ? "flex items-center" : "min-w-0"}>{c}</div>
       ))}
     </div>
   )

@@ -5,15 +5,17 @@
  */
 import { attachEn, attachEs } from "@/lib/i18n-attach"
 import { chatEn, chatEs } from "@/lib/i18n-chat"
+import { workflowsEn, workflowsEs } from "@/lib/i18n-workflows"
 
 export const en = {
   ...attachEn,
   ...chatEn,
+  ...workflowsEn,
   // App shell
   "app.name": "Exalto Hymn Studio",
   "app.tagline": "Turn hymn slides into scores, lyrics and practice tracks.",
   "nav.subtitle": "Exalto · desktop",
-  "nav.workflow": "WORKFLOW",
+  "nav.workflow": "STEPS",
   "nav.import": "Import",
   "nav.review": "Review score",
   "nav.lyrics": "Lyrics",
@@ -555,6 +557,7 @@ export type StringKey = keyof typeof en
 export const es: Record<StringKey, string> = {
   ...attachEs,
   ...chatEs,
+  ...workflowsEs,
   "app.name": "Exalto Hymn Studio",
   "app.tagline": "Convierte las diapositivas de himnos en partituras, letras y pistas de ensayo.",
   "nav.subtitle": "Exalto · escritorio",

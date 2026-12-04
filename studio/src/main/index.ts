@@ -67,6 +67,9 @@ const TEXT = {
     reprocessTitle: "Read “{title}” again with {provider}?",
     reprocessDetail: "Its saved slides are sent to {provider} and its notes and lyrics are replaced with the new reading. Edits made in Review score and Lyrics are replaced too; details (title, hymnal, number, tags) stay. The current files are kept in the hymn’s folder (.before-reprocess). This uses your API key and may take a few minutes.",
     reprocessButton: "Read again",
+    workflowDeleteTitle: "Delete the workflow “{name}”?",
+    workflowDeleteDetail: "Its {count} hymn(s) stay on this computer and move to Unsorted. Nothing is deleted.",
+    workflowDeleteButton: "Delete workflow",
     cancel: "Cancel",
   },
   es: {
@@ -82,6 +85,9 @@ const TEXT = {
     reprocessTitle: "¿Leer «{title}» de nuevo con {provider}?",
     reprocessDetail: "Sus diapositivas guardadas se envían a {provider} y sus notas y letra se reemplazan con la nueva lectura. Los cambios hechos en Revisar partitura y Letra también se reemplazan; los detalles (título, himnario, número, etiquetas) se conservan. Los archivos actuales quedan en la carpeta del himno (.before-reprocess). Usa tu clave de API y puede tardar unos minutos.",
     reprocessButton: "Leer de nuevo",
+    workflowDeleteTitle: "¿Eliminar el flujo de trabajo «{name}»?",
+    workflowDeleteDetail: "Sus {count} himno(s) se quedan en esta computadora y pasan a Sin clasificar. No se borra nada.",
+    workflowDeleteButton: "Eliminar flujo",
     cancel: "Cancelar",
   },
 } satisfies Record<Lang, Record<string, string>>
@@ -290,7 +296,7 @@ ipcMain.handle("ai:chat", async (_e, turns: unknown, context: unknown) => {
 })
 
 // ---- convert: runs `python -m hymn_processor.cli deck …` and streams its log lines
-type ConvertOptions = { inputs: string[]; engine: string; hymnal: string; tempo: number; correct: boolean }
+type ConvertOptions = { inputs: string[]; engine: string; hymnal: string; tempo: number; correct: boolean; workflow?: string | null }
 ipcMain.handle("convert:start", async (_e, o: ConvertOptions) => {
   // Keys saved in Settings win over the shell's and the service .env's.
   const keyEnv: Record<string, string> = {}
@@ -300,11 +306,14 @@ ipcMain.handle("convert:start", async (_e, o: ConvertOptions) => {
     "--hymnal", o.hymnal, "--tempo", String(o.tempo)]
   if (!o.correct) args.push("--no-correct")
   await mkdir(OUT_DIR, { recursive: true })
-  startJob(args, keyEnv)
+  // Hymns this conversion writes go into the workflow chosen on Import (those it touches are the new or rewritten review.json files).
+  const started = Date.now()
+  const workflow = typeof o.workflow === "string" ? o.workflow : null
+  startJob(args, keyEnv, workflow ? () => assignWritten(started, workflow) : undefined)
   return true
 })
 /** Run a converter command as the one background job, streaming its log lines to the screen. */
-function startJob(args: string[], keyEnv: Record<string, string>) {
+function startJob(args: string[], keyEnv: Record<string, string>, onClose?: () => Promise<unknown>) {
   job = runCli(args, keyEnv)
   const send = (line: string) => line.trim() && win?.webContents.send("convert:log", line)
   let buf = ""
@@ -319,7 +328,9 @@ function startJob(args: string[], keyEnv: Record<string, string>) {
   job.on("close", (code) => {
     send(buf)
     job = null
-    win?.webContents.send("convert:done", code)
+    Promise.resolve(onClose?.())
+      .catch((e) => send(`workflow: ${e?.message ?? e}`))
+      .finally(() => win?.webContents.send("convert:done", code))
   })
 }
 // Read an imported hymn again from its saved slides with Claude or Gemini (keys from Settings).
@@ -358,12 +369,15 @@ ipcMain.handle("convert:cancel", () => {
 // ---- results
 ipcMain.handle("hymns:list", async () => {
   if (!existsSync(OUT_DIR)) return []
+  const wf = await readWorkflows()
+  const known = new Set(wf.workflows.map((w) => w.id))
   const out = []
   for (const slug of await readdir(OUT_DIR)) {
     const review = join(OUT_DIR, slug, "review.json")
     if (!existsSync(review)) continue
     const r = JSON.parse(await readFile(review, "utf8"))
-    out.push({ slug, ...r, updatedAt: (await stat(review)).mtimeMs })
+    const workflow = known.has(wf.assign[slug]) ? wf.assign[slug] : null
+    out.push({ slug, ...r, workflow, updatedAt: (await stat(review)).mtimeMs })
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt)
 })
@@ -506,6 +520,7 @@ ipcMain.handle("hymns:delete", async (_e, slug: string) => {
       for (const sha of shas) await rm(join(cacheDir, engine, `${sha}.json`), { force: true })
     }
   }
+  await editWorkflows((w) => (slug in w.assign ? void delete w.assign[slug] : false))
   const manifest = join(OUT_DIR, "hymns.json")
   if (existsSync(manifest)) {
     const list = JSON.parse(await readFile(manifest, "utf8"))
@@ -513,6 +528,107 @@ ipcMain.handle("hymns:delete", async (_e, slug: string) => {
       await writeFile(manifest, JSON.stringify(list.filter((h) => h?.id !== slug), null, 2))
     }
   }
+  return true
+})
+
+// ---- workflows: named groups a composer sorts their imports into (Import, the sidebar and Add notes filter by them).
+// Kept in workflows.json next to the imports, local to this computer; hymn folders never move,
+// since their names (slugs) are used for file names and uploads.
+type Workflow = { id: string; name: string }
+type WorkflowState = { workflows: Workflow[]; assign: Record<string, string> }
+const workflowsFile = () => join(OUT_DIR, "workflows.json")
+async function readWorkflows(): Promise<WorkflowState> {
+  try {
+    const raw = JSON.parse(await readFile(workflowsFile(), "utf8"))
+    const workflows = Array.isArray(raw?.workflows)
+      ? raw.workflows.filter((w: any) => typeof w?.id === "string" && typeof w?.name === "string").map((w: any) => ({ id: w.id, name: w.name }))
+      : []
+    const assign: Record<string, string> = {}
+    for (const [k, v] of Object.entries(raw?.assign ?? {})) if (typeof v === "string") assign[k] = v
+    return { workflows, assign }
+  } catch {
+    return { workflows: [], assign: {} }
+  }
+}
+// One edit at a time, so a conversion finishing and a click in the app can't overwrite each other.
+let workflowQueue: Promise<unknown> = Promise.resolve()
+function editWorkflows(fn: (w: WorkflowState) => void | boolean): Promise<WorkflowState> {
+  const run = workflowQueue.then(async () => {
+    const w = await readWorkflows()
+    if (fn(w) === false) return w
+    const known = new Set(w.workflows.map((x) => x.id))
+    for (const [slug, id] of Object.entries(w.assign)) if (!known.has(id) || !existsSync(join(OUT_DIR, slug, "review.json"))) delete w.assign[slug]
+    await mkdir(OUT_DIR, { recursive: true })
+    await writeFile(workflowsFile(), JSON.stringify(w, null, 2))
+    return w
+  })
+  workflowQueue = run.catch(() => {})
+  return run
+}
+const workflowName = (name: unknown) => {
+  const n = typeof name === "string" ? name.trim().slice(0, 60) : ""
+  if (!n) throw new Error("A workflow needs a name")
+  return n
+}
+const isSlug = (s: unknown): s is string => typeof s === "string" && !!s && !s.startsWith(".") && basename(s) === s
+async function assignWritten(since: number, id: string) {
+  const written: string[] = []
+  for (const slug of await readdir(OUT_DIR)) {
+    const review = join(OUT_DIR, slug, "review.json")
+    if (existsSync(review) && (await stat(review)).mtimeMs >= since) written.push(slug)
+  }
+  await editWorkflows((w) => {
+    if (!written.length || !w.workflows.some((x) => x.id === id)) return false
+    for (const slug of written) w.assign[slug] = id
+  })
+}
+ipcMain.handle("workflows:list", async () => (await readWorkflows()).workflows)
+ipcMain.handle("workflows:create", async (_e, name: unknown) => {
+  const n = workflowName(name)
+  const id = `wf-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  await editWorkflows((w) => void w.workflows.push({ id, name: n }))
+  return id
+})
+ipcMain.handle("workflows:rename", async (_e, id: string, name: unknown) => {
+  const n = workflowName(name)
+  await editWorkflows((w) => {
+    const found = w.workflows.find((x) => x.id === id)
+    if (!found) return false
+    found.name = n
+  })
+  return true
+})
+// Asks first; its hymns stay and become unsorted. False if cancelled.
+ipcMain.handle("workflows:delete", async (_e, id: string) => {
+  const cur = await readWorkflows()
+  const found = cur.workflows.find((x) => x.id === id)
+  if (!found) return false
+  const count = Object.values(cur.assign).filter((v) => v === id).length
+  const t = TEXT[lang]
+  const { response } = await dialog.showMessageBox(win!, {
+    type: "question",
+    message: t.workflowDeleteTitle.replace("{name}", found.name),
+    detail: t.workflowDeleteDetail.replace("{count}", String(count)),
+    buttons: [t.workflowDeleteButton, t.cancel],
+    defaultId: 1,
+    cancelId: 1,
+  })
+  if (response !== 0) return false
+  await editWorkflows((w) => {
+    w.workflows = w.workflows.filter((x) => x.id !== id)
+  })
+  return true
+})
+// Move imports into a workflow (null = unsorted).
+ipcMain.handle("workflows:move", async (_e, slugs: unknown, id: string | null) => {
+  if (!Array.isArray(slugs)) throw new Error("Expected a list of hymns")
+  await editWorkflows((w) => {
+    if (id !== null && !w.workflows.some((x) => x.id === id)) throw new Error("Unknown workflow")
+    for (const slug of slugs.filter(isSlug)) {
+      if (id === null) delete w.assign[slug]
+      else w.assign[slug] = id
+    }
+  })
   return true
 })
 
