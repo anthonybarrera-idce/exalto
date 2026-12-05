@@ -1,7 +1,8 @@
-import { Download, Loader2, Music, Sparkles, Trash2 } from "lucide-react"
+import { CloudUpload, Download, Loader2, Music, Sparkles, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import type { PageId } from "@/App"
+import { BatchUploadDialog } from "@/components/batch-upload-dialog"
 import { PageHeader } from "@/components/page-header"
 import { useWorkflowOptions } from "@/components/workflow-bar"
 import { Badge } from "@/components/ui/badge"
@@ -65,6 +66,8 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
       (e) => toast.error(t("import.reprocessFailed", { error: String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "") })),
     )
   const progress = useMemo(() => job.log.filter((l) => /transcribing slide|piano audio|♪/.test(l)).slice(-1)[0], [job.log])
+  // Batch upload: the ticked hymns, or every hymn in this project when none are ticked.
+  const [uploading, setUploading] = useState<string[] | null>(null)
   const open = (slug: string, lyricsOnly: boolean) => {
     select(slug)
     go(lyricsOnly ? "lyrics" : "review")
@@ -82,6 +85,12 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
           <Button variant="outline" onClick={() => go("attach")}>
             <Music />
             {t("bulk.title")}
+          </Button>
+        )}
+        {visible.length > 0 && (
+          <Button variant="outline" disabled={job.running} onClick={() => setUploading(shownChecked.length ? shownChecked : visible.map((h) => h.slug))}>
+            <CloudUpload />
+            {shownChecked.length ? plural("batch.openSelected", shownChecked.length) : t("batch.open")}
           </Button>
         )}
         <Button onClick={() => go("import")}>
@@ -178,6 +187,7 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
         {hymns.length > 0 && !visible.length && !job.running && <div className="p-8 text-center text-sm text-muted-foreground">{t("workflows.emptyView")}</div>}
       </Card>
 
+      {uploading && <BatchUploadDialog slugs={uploading} onClose={() => setUploading(null)} />}
       {job.log.length > 0 && (
         <details className="mt-4 text-xs text-muted-foreground" open={job.done !== undefined && job.done !== 0}>
           <summary className="cursor-pointer">{t("import.log")}</summary>

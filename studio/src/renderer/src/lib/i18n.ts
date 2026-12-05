@@ -7,12 +7,14 @@ import { attachEn, attachEs } from "@/lib/i18n-attach"
 import { chatEn, chatEs } from "@/lib/i18n-chat"
 import { workflowsEn, workflowsEs } from "@/lib/i18n-workflows"
 import { shellEn, shellEs } from "@/lib/i18n-shell"
+import { batchEn, batchEs } from "@/lib/i18n-batch"
 
 export const en = {
   ...attachEn,
   ...chatEn,
   ...workflowsEn,
   ...shellEn,
+  ...batchEn,
   // App shell
   "app.name": "Exalto Hymn Studio",
   "app.tagline": "Turn hymn slides into scores, lyrics and practice tracks.",
@@ -566,6 +568,7 @@ export const es: Record<StringKey, string> = {
   ...chatEs,
   ...workflowsEs,
   ...shellEs,
+  ...batchEs,
   "app.name": "Exalto Hymn Studio",
   "app.tagline": "Convierte las diapositivas de himnos en partituras, letras y pistas de ensayo.",
   "nav.subtitle": "Exalto · escritorio",
