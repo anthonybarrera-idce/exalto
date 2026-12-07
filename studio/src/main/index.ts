@@ -429,6 +429,16 @@ ipcMain.handle("hymns:lyricsReviewed", async (_e, slug: string) => {
   return true
 })
 
+// The reviewer pressed "Notes look right" on the score: the score page shows it as checked from then on.
+ipcMain.handle("hymns:notesReviewed", async (_e, slug: string) => {
+  const file = join(inOutDir(slug), "review.json")
+  const review = JSON.parse(await readFile(file, "utf8"))
+  if (review.notesReviewed) return true
+  review.notesReviewed = true
+  await writeFile(file, JSON.stringify(review, null, 2))
+  return true
+})
+
 // Save syllables edited on the notes, then rewrite the MusicXML/MIDI from them.
 ipcMain.handle("hymns:saveSyllables", async (_e, slug: string, pages: unknown[]) => {
   const dir = inOutDir(slug)

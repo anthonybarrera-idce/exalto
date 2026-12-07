@@ -516,7 +516,11 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
         ) : (
           <>
             <Button variant="outline" onClick={() => studio.reveal(slug)}>{t("review.showFiles")}</Button>
-            <Button onClick={() => go("lyrics")}>{t("review.looksRight")}</Button>
+            {review.notesReviewed ? (
+              <Button variant="outline" title={t("review.notesCheckedHint")} onClick={() => go("lyrics")}><Check /> {t("review.notesChecked")}</Button>
+            ) : (
+              <Button onClick={async () => { await studio.markNotesReviewed(slug); await refresh(); go("lyrics") }}>{t("review.looksRight")}</Button>
+            )}
           </>
         )}
       </PageHeader>

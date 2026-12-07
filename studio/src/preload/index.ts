@@ -27,6 +27,7 @@ const api = {
   googleSignIn: (): Promise<string> => ipcRenderer.invoke("auth:google"),
   saveLyrics: (slug: string, text: string, sections: unknown) => ipcRenderer.invoke("hymns:saveLyrics", slug, text, sections),
   markLyricsReviewed: (slug: string) => ipcRenderer.invoke("hymns:lyricsReviewed", slug),
+  markNotesReviewed: (slug: string) => ipcRenderer.invoke("hymns:notesReviewed", slug),
   saveTo: (slug: string, names: string[]) => ipcRenderer.invoke("hymns:saveTo", slug, names),
   ensureTones: (slug: string, held = false): Promise<boolean> => ipcRenderer.invoke("hymns:ensureTones", slug, held),
   saveDetails: (slug: string, patch: Record<string, unknown>) => ipcRenderer.invoke("hymns:saveDetails", slug, patch),

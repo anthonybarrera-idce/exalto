@@ -26,6 +26,8 @@ export type Review = {
   corrections: { from: string; to: string }[]
   /** the reviewer saved the lyrics or marked the corrections as right: they no longer count as "to review" */
   lyricsReviewed?: boolean
+  /** the reviewer pressed "Notes look right" on the score */
+  notesReviewed?: boolean
   flagged: { page: number; x: number; y: number; pitch: string }[]
   warnings: string[]
   files: Record<string, string>
