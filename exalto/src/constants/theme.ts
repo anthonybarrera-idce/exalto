@@ -38,6 +38,21 @@ export const FontFamily = {
   extrabold: face("PlusJakartaSans_800ExtraBold"),
 } as const;
 
+/** Italic faces, for italic words in lyrics (lib/lyric-format.ts). */
+const ItalicFamily = {
+  regular: face("PlusJakartaSans_400Regular_Italic"),
+  medium: face("PlusJakartaSans_500Medium_Italic"),
+  semibold: face("PlusJakartaSans_600SemiBold_Italic"),
+  bold: face("PlusJakartaSans_700Bold_Italic"),
+  extrabold: face("PlusJakartaSans_800ExtraBold_Italic"),
+} as const;
+
+/** The face for a run of lyric text: `weight` is the surrounding text's; bold is 700, or 800 inside semibold text. */
+export function lyricFont(weight: number, bold: boolean, italic: boolean) {
+  const key = bold ? (weight >= 600 ? "extrabold" : "bold") : weight >= 600 ? "semibold" : weight >= 500 ? "medium" : "regular";
+  return (italic ? ItalicFamily : FontFamily)[key];
+}
+
 export function fontForWeight(weight?: string | number) {
   const w = Number(weight ?? 500);
   if (w >= 800) return FontFamily.extrabold;

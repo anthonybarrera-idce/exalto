@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card"
 import { LyricsEditor } from "@/components/lyrics-editor"
 import { useStudio } from "@/hooks/use-studio"
 import { cleanLyrics, lyricsToPlainText, parseLyricText } from "@/lib/lyric-blocks"
+import { rebaseMarks } from "@/lib/lyric-format"
 import { studio, type HymnDetail, type LyricSection } from "@/lib/studio"
 import { SyllableEditor } from "@/components/syllable-editor"
 import { AiSpellcheckCard } from "@/components/ai-spellcheck-card"
@@ -57,7 +58,7 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
       }),
     }))
     if (!done) return toast.error(t("lyrics.gone", { word: c.to }))
-    setSections(next)
+    setSections(rebaseMarks(sections, next))
     setReverted(new Set([...reverted, i]))
   }
   // Accepted AI fixes go into the text now (saved with "Save lyrics"); returns the ones whose word is gone.
@@ -70,7 +71,7 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
       if (r) (next = r, applied.push({ original: i.original, suggestion: i.suggestion }))
       else missed.push(i)
     }
-    setSections(next)
+    setSections(rebaseMarks(sections, next))
     setAiFixes([...aiFixes, ...applied])
     if (missed.length) toast.error(t("lyrics.gone", { word: missed.map((i) => i.original).join(", ") }))
     return missed

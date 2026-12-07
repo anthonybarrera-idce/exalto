@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Loader2, Plus, Trash2, X } from "lucide-react"
+import { ArrowDown, ArrowUp, Columns2, Loader2, Plus, Trash2, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
@@ -18,6 +18,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { canEditContent, useAuth } from "@/lib/auth"
 import { useHymnals } from "@/lib/hymnals"
 import { saveHymn, useHymn, type HymnInput } from "@/lib/hymns"
+import { LyricColumnsEditor } from "@/components/lyric-lines-editor"
+import { addColumn, canAddColumn, cleanSection, columnsOf, rebaseMarks, withColumns } from "@/lib/lyric-format"
 import { parseLegacyLyrics, sectionLabel } from "@/lib/lyrics"
 import type { LyricSection } from "@/lib/types"
 
@@ -36,7 +38,11 @@ const EMPTY: HymnInput = {
 /** Renumber verses 1..n in order so labels stay correct after edits. */
 function renumber(sections: LyricSection[]): LyricSection[] {
   let n = 0
-  return sections.map((s) => (s.type === "verse" ? { ...s, number: ++n } : { ...s, number: undefined }))
+  return sections.map((s) => {
+    if (s.type === "verse") return { ...s, number: ++n }
+    const { number: _n, ...rest } = s
+    return rest
+  })
 }
 
 function toPlainText(sections: LyricSection[]) {
@@ -76,13 +82,14 @@ export function HymnEditorPage() {
 
   function switchMode(next: "blocks" | "text") {
     if (next === "text") setPlain(toPlainText(form.lyrics))
-    else setSections(() => parseLegacyLyrics(plain))
+    // The plain-text tab shows only the words: bold / italic / underline stay on the text it didn't change.
+    else setSections((s) => rebaseMarks(s, renumber(parseLegacyLyrics(plain))))
     setMode(next)
   }
 
   async function onSave() {
-    const lyrics = mode === "text" ? renumber(parseLegacyLyrics(plain)) : form.lyrics
-    const clean = { ...form, title: form.title.trim(), lyrics: lyrics.map((s) => ({ ...s, lines: s.lines.map((l) => l.trim()).filter(Boolean) })).filter((s) => s.lines.length) }
+    const lyrics = mode === "text" ? rebaseMarks(form.lyrics, renumber(parseLegacyLyrics(plain))) : form.lyrics
+    const clean = { ...form, title: form.title.trim(), lyrics: renumber(lyrics.map(cleanSection).filter((s) => s.lines.length)) }
     if (!clean.title) return toast.error("Add a title before saving.")
     setSaving(true)
     try {
@@ -159,6 +166,9 @@ export function HymnEditorPage() {
                     <div className="flex items-center gap-2">
                       <Badge variant={s.type === "chorus" ? "default" : "secondary"}>{sectionLabel(s)}</Badge>
                       <div className="ml-auto flex">
+                        <Button type="button" variant="ghost" size="icon" className="size-7" disabled={!canEdit || !canAddColumn(s)} aria-label="Add column" title="Add column" onClick={() => setSections((all) => all.map((x, j) => (j === i ? addColumn(x) : x)))}>
+                          <Columns2 />
+                        </Button>
                         <Button type="button" variant="ghost" size="icon" className="size-7" disabled={i === 0} aria-label="Move up" onClick={() => setSections((all) => { const n = [...all]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n })}>
                           <ArrowUp />
                         </Button>
@@ -170,15 +180,12 @@ export function HymnEditorPage() {
                         </Button>
                       </div>
                     </div>
-                    <Textarea
-                      value={s.lines.join("\n")}
-                      onChange={(e) => {
-                        const lines = e.target.value.split("\n")
-                        setSections((all) => all.map((x, j) => (j === i ? { ...x, lines } : x)))
-                      }}
-                      rows={Math.max(3, s.lines.length)}
+                    <LyricColumnsEditor
+                      value={s}
+                      onChange={(next) => setSections((all) => all.map((x, j) => (j === i ? withColumns(x, columnsOf(next)) : x)))}
+                      labels={{ bold: "Bold", italic: "Italic", underline: "Underline", columnTitle: "Column title", noTitle: "No title", men: "Men", women: "Women", removeColumn: "Remove column" }}
                       placeholder="One line per row"
-                      className="leading-relaxed"
+                      disabled={!canEdit}
                     />
                   </div>
                 ))}
@@ -190,7 +197,7 @@ export function HymnEditorPage() {
               </TabsContent>
               <TabsContent value="text" className="mt-4 flex flex-col gap-2">
                 <Textarea value={plain} onChange={(e) => setPlain(e.target.value)} rows={18} className="font-mono text-sm" />
-                <p className="text-xs text-muted-foreground">Mark verses with I, II, III on their own line and the chorus with "Coro". Switching back to Blocks splits it automatically.</p>
+                <p className="text-xs text-muted-foreground">Mark verses with I, II, III on their own line and the chorus with "Coro". Switching back to Blocks splits it automatically. Bold, italic, underline and columns are set in Blocks; text you change here may lose them.</p>
               </TabsContent>
             </Tabs>
           </CardContent>

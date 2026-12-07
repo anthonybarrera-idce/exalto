@@ -133,7 +133,13 @@ export async function saveHymn(h: EditableHymn, opts: { asComposer: boolean }) {
       hymnalId: h.hymnalId,
       language: h.language,
       author: h.author.trim(),
-      lyrics: h.lyrics.map((s) => ({ type: s.type, ...(s.number != null ? { number: s.number } : {}), lines: s.lines })),
+      lyrics: h.lyrics.map((s) => ({
+        type: s.type,
+        ...(s.number != null ? { number: s.number } : {}),
+        lines: s.lines,
+        ...(s.marks?.length ? { marks: s.marks } : {}),
+        ...(s.columns && s.columns.length > 1 ? { columns: s.columns.map((c) => ({ lines: c.lines, ...(c.voice ? { voice: c.voice } : {}) })) } : {}),
+      })),
       repeatChorus: h.repeatChorus,
       status: h.status,
       updatedAt: serverTimestamp(),
@@ -233,5 +239,9 @@ export function splitLyrics(text: string): LyricSection[] {
 /** Verses are numbered in order (1, 2, 3…); choruses and bridges have no number. */
 export function numberVerses(list: LyricSection[]): LyricSection[] {
   let n = 0;
-  return list.map((s) => (s.type === 'verse' ? { ...s, number: ++n } : { type: s.type, lines: s.lines }));
+  return list.map((s) => {
+    if (s.type === 'verse') return { ...s, number: ++n };
+    const { number: _n, ...rest } = s;
+    return rest;
+  });
 }

@@ -1,10 +1,16 @@
 import type { Timestamp } from "firebase/firestore"
 
+import type { LyricColumn, LyricMark } from "@/lib/lyric-format"
+
 /** Matches LyricSection in the mobile app (exalto/src/context/audio-context.tsx). */
 export type LyricSection = {
   type: "verse" | "chorus" | "bridge"
   number?: number
   lines: string[]
+  /** Bold / italic / underline ranges over the plain `lines` (lib/lyric-format.ts). */
+  marks?: LyricMark[]
+  /** The lines split into side-by-side columns, e.g. men's and women's voices (lib/lyric-format.ts). */
+  columns?: LyricColumn[]
 }
 
 export type HymnStatus = "published" | "draft" | "review" | "hidden"

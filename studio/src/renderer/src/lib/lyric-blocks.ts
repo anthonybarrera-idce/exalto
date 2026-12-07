@@ -1,3 +1,4 @@
+import { cleanSection } from "@/lib/lyric-format"
 import type { LyricSection } from "@/lib/studio"
 
 /**
@@ -49,12 +50,16 @@ export function lyricsToPlainText(sections: LyricSection[]) {
 /** Renumber verses 1..n in order so labels stay correct after edits. */
 export function renumber(sections: LyricSection[]): LyricSection[] {
   let n = 0
-  return sections.map((s) => (s.type === "verse" ? { ...s, number: ++n } : { type: s.type, lines: s.lines }))
+  return sections.map((s) => {
+    if (s.type === "verse") return { ...s, number: ++n }
+    const { number: _n, ...rest } = s
+    return rest
+  })
 }
 
-/** What gets saved: trimmed lines, no empty lines or empty blocks. */
+/** What gets saved: trimmed lines, no empty lines, columns or blocks; bold / italic / underline follow the text. */
 export function cleanLyrics(sections: LyricSection[]): LyricSection[] {
-  return renumber(sections.map((s) => ({ ...s, lines: s.lines.map((l) => l.trim()).filter(Boolean) })).filter((s) => s.lines.length))
+  return renumber(sections.map(cleanSection).filter((s) => s.lines.length))
 }
 
 // Short words a line shouldn't end on ("…de / la tierra" reads badly).

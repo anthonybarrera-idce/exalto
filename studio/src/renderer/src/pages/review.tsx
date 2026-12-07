@@ -24,6 +24,7 @@ import { editedNotes, noteSpot } from "@/lib/note-spot"
 import { dismissFlag, displayHeads, dropLooseHeads, openFlags, removeHead, type OpenFlag } from "@/lib/flags"
 import type { HymnState, Plan } from "@/lib/ai-chat"
 import { cleanLyrics, lyricsToPlainText, parseLyricText } from "@/lib/lyric-blocks"
+import { rebaseMarks } from "@/lib/lyric-format"
 import { useLocale } from "@/hooks/use-locale"
 import { asset, studio, type Box, type HymnDetail, type LyricSection, type Note, type Page } from "@/lib/studio"
 import { cn } from "@/lib/utils"
@@ -189,7 +190,7 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
   const hymnState: HymnState = { title: review.title, pages, fifths, ts, bpm, sections, selection: { bar: barIdx, voice: sel?.voice, index: selIndex } }
   const saveAssistantLyrics = async (next: LyricSection[]) => {
     // The assistant edits plain lines; bold / italic / underline follow the words it changed.
-    const clean = cleanLyrics(next)
+    const clean = cleanLyrics(rebaseMarks(sections, next))
     await studio.saveLyrics(slug, lyricsToPlainText(clean), clean)
     await refresh()
   }

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, Trash2, WrapText } from "lucide-react"
+import { ArrowDown, ArrowUp, Columns2, Plus, Trash2, WrapText } from "lucide-react"
 import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -7,14 +7,20 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useLocale } from "@/hooks/use-locale"
+import { LyricColumnsEditor } from "@/components/lyric-lines-editor"
 import { balanceLines, lyricsToPlainText, parseLyricText, renumber } from "@/lib/lyric-blocks"
+import { addColumn, canAddColumn, columnsOf, rebaseMarks, withColumns } from "@/lib/lyric-format"
 import type { LyricSection } from "@/lib/studio"
 
 const TYPES = ["verse", "chorus", "bridge"] as const
+/** Balance lines, column by column, with the formatting following the words. */
+const balanced = (s: LyricSection): LyricSection => withColumns(s, columnsOf(s).map((c) => rebaseMarks([c], [{ ...c, lines: balanceLines(c.lines) }])[0]))
 
 /**
  * The admin hymn editor's lyrics view (admin/src/pages/hymn-editor.tsx): ordered verse / chorus / bridge blocks
  * you can add, reorder and remove, or the whole hymn as plain text ("I", "II"…, "Coro", "Puente").
+ * Bold, italic, underline and columns (words side by side, e.g. men's and women's voices) are set in the
+ * blocks; the plain-text tab shows only the words and keeps the formatting of the text it doesn't change.
  */
 export function LyricsEditor({
   sections,
@@ -41,7 +47,7 @@ export function LyricsEditor({
 
   const switchMode = (next: "blocks" | "text") => {
     if (next === "text") setPlain(lyricsToPlainText(sections))
-    else setSections(() => parseLyricText(plain))
+    else setSections((s) => rebaseMarks(s, renumber(parseLyricText(plain))))
     setMode(next)
   }
 
@@ -75,25 +81,42 @@ export function LyricsEditor({
                   className="size-7"
                   aria-label={t("lyricsEditor.balance")}
                   title={t("lyricsEditor.balance")}
-                  disabled={s.lines.join(" ").trim() === "" || balanceLines(s.lines).join("\n") === s.lines.join("\n")}
-                  onClick={() => setSections((all) => all.map((x, j) => (j === i ? { ...x, lines: balanceLines(x.lines) } : x)))}
+                  disabled={s.lines.join(" ").trim() === "" || balanced(s).lines.join("\n") === s.lines.join("\n")}
+                  onClick={() => setSections((all) => all.map((x, j) => (j === i ? balanced(x) : x)))}
                 >
                   <WrapText />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label={t("lyricsEditor.addColumn")}
+                  title={t("lyricsEditor.addColumn")}
+                  disabled={!canAddColumn(s)}
+                  onClick={() => setSections((all) => all.map((x, j) => (j === i ? addColumn(x) : x)))}
+                >
+                  <Columns2 />
                 </Button>
                 <Button type="button" variant="ghost" size="icon" className="size-7" disabled={i === 0} aria-label={t("lyricsEditor.moveUp")} onClick={() => move(i, -1)}><ArrowUp /></Button>
                 <Button type="button" variant="ghost" size="icon" className="size-7" disabled={i === sections.length - 1} aria-label={t("lyricsEditor.moveDown")} onClick={() => move(i, 1)}><ArrowDown /></Button>
                 <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={t("lyricsEditor.remove")} onClick={() => setSections((all) => all.filter((_, j) => j !== i))}><Trash2 /></Button>
               </div>
             </div>
-            <Textarea
-              value={s.lines.join("\n")}
-              onChange={(e) => {
-                const lines = e.target.value.split("\n")
-                setSections((all) => all.map((x, j) => (j === i ? { ...x, lines } : x)))
+            <LyricColumnsEditor
+              value={s}
+              onChange={(next) => setSections((all) => all.map((x, j) => (j === i ? withColumns(x, columnsOf(next)) : x)))}
+              labels={{
+                bold: t("lyricsEditor.bold"),
+                italic: t("lyricsEditor.italic"),
+                underline: t("lyricsEditor.underline"),
+                columnTitle: t("lyricsEditor.columnTitle"),
+                noTitle: t("lyricsEditor.noTitle"),
+                men: t("lyricsEditor.men"),
+                women: t("lyricsEditor.women"),
+                removeColumn: t("lyricsEditor.removeColumn"),
               }}
-              rows={Math.max(3, s.lines.length)}
               placeholder={t("lyricsEditor.linePlaceholder")}
-              className="leading-relaxed"
             />
           </div>
         ))}
@@ -108,7 +131,7 @@ export function LyricsEditor({
           value={plain}
           onChange={(e) => {
             setPlain(e.target.value)
-            onChange(renumber(parseLyricText(e.target.value)))
+            onChange(rebaseMarks(sections, renumber(parseLyricText(e.target.value))))
           }}
           rows={18}
           className="font-mono text-sm"

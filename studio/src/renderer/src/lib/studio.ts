@@ -38,7 +38,8 @@ export type HymnSummary = Review & { slug: string; updatedAt: number; workflow: 
 export type Workflow = { id: string; name: string }
 /** What the sidebar, Import and Add notes show: every import, one workflow (its id), or the unsorted ones. */
 export type WorkflowView = "all" | "none" | string
-export type LyricSection = { type: "verse" | "chorus" | "bridge"; number?: number; lines: string[] }
+/** `marks`: bold / italic / underline ranges over the plain `lines`; `columns`: the lines split into side-by-side columns (lib/lyric-format.ts). */
+export type LyricSection = { type: "verse" | "chorus" | "bridge"; number?: number; lines: string[]; marks?: import("@/lib/lyric-format").LyricMark[]; columns?: import("@/lib/lyric-format").LyricColumn[] }
 export type HymnDetail = {
   slug: string
   review: Review

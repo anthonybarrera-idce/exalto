@@ -3,10 +3,15 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useColorScheme } from "react-native";
 import {
   PlusJakartaSans_400Regular,
+  PlusJakartaSans_400Regular_Italic,
   PlusJakartaSans_500Medium,
+  PlusJakartaSans_500Medium_Italic,
   PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_600SemiBold_Italic,
   PlusJakartaSans_700Bold,
+  PlusJakartaSans_700Bold_Italic,
   PlusJakartaSans_800ExtraBold,
+  PlusJakartaSans_800ExtraBold_Italic,
   useFonts,
 } from "@expo-google-fonts/plus-jakarta-sans";
 
@@ -34,6 +39,12 @@ export default function TabLayout() {
     PlusJakartaSans_600SemiBold,
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
+    // Italic words in lyrics.
+    PlusJakartaSans_400Regular_Italic,
+    PlusJakartaSans_500Medium_Italic,
+    PlusJakartaSans_600SemiBold_Italic,
+    PlusJakartaSans_700Bold_Italic,
+    PlusJakartaSans_800ExtraBold_Italic,
   });
   // The native splash stays up until fonts are ready (AppSplash hides it); fall back to system fonts on error.
   if (!fontsLoaded && !fontError) return null;

@@ -3,12 +3,17 @@ import { createContext, useCallback, useContext, useEffect, useReducer, useRef }
 
 import { useViewMode } from '@/context/view-mode-context';
 import { getAutoPlay } from '@/lib/playback-settings';
+import type { LyricColumn, LyricMark } from '@/lib/lyric-format';
 import { countUsage } from '@/lib/usage';
 
 export interface LyricSection {
   type: 'verse' | 'chorus' | 'bridge';
   number?: number;
   lines: string[];
+  /** Bold / italic / underline ranges over the plain `lines` (lib/lyric-format.ts). */
+  marks?: LyricMark[];
+  /** The lines split into side-by-side columns, e.g. men's and women's voices (lib/lyric-format.ts). */
+  columns?: LyricColumn[];
 }
 
 export interface Hymn {

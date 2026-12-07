@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useStudio } from "@/hooks/use-studio"
 import { useLocale } from "@/hooks/use-locale"
+import { columnsOf, lineRuns } from "@/lib/lyric-format"
 import type { LyricSection } from "@/lib/studio"
 
 /** The Exalto app's colours (exalto/src/constants/theme.ts), so the preview matches the phone. */
@@ -15,8 +16,8 @@ const APP_FONT = '"Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, 
 
 /** The app's section headings (exalto/src/i18n/strings.ts: lyrics.verse / chorus / bridge). */
 const HEADINGS = {
-  es: { verse: "Estrofa", chorus: "Coro", bridge: "Puente", none: "La letra de este himno no está disponible.", close: "Cerrar" },
-  en: { verse: "Verse", chorus: "Chorus", bridge: "Bridge", none: "Lyrics not available for this hymn.", close: "Close" },
+  es: { verse: "Estrofa", chorus: "Coro", bridge: "Puente", none: "La letra de este himno no está disponible.", close: "Cerrar", men: "Hombres", women: "Mujeres" },
+  en: { verse: "Verse", chorus: "Chorus", bridge: "Bridge", none: "Lyrics not available for this hymn.", close: "Close", men: "Men", women: "Women" },
 }
 
 /** How the saved lyrics look in the app's Hymnal view (exalto/src/components/player/FullPlayer.tsx). */
@@ -68,9 +69,19 @@ export function PreviewPage({ go }: { go: (p: PageId) => void }) {
                   {hymn.lyrics.map((s, i) => (
                     <div key={i} className="flex flex-col gap-2">
                       <div className="text-[15px] font-semibold">{heading(s)}</div>
-                      <div className="flex flex-col gap-1">
-                        {s.lines.map((line, j) => (
-                          <div key={j} style={{ fontSize: size, lineHeight: `${size * 1.6}px` }}>{line}</div>
+                      {/* Columns (e.g. men's and women's words) sit side by side, as in the app. */}
+                      <div className="flex gap-3">
+                        {columnsOf(s).map((col, c, cols) => (
+                          <div key={c} className="flex min-w-0 flex-1 flex-col gap-1">
+                            {cols.some((x) => x.voice) && <div className="text-xs font-semibold" style={{ color: APP.muted }}>{col.voice ? ui[col.voice] : "\u00a0"}</div>}
+                            {col.lines.map((_, j) => (
+                              <div key={j} style={{ fontSize: size, lineHeight: `${size * 1.6}px` }}>
+                                {lineRuns(col, j).map((r, k) => (
+                                  <span key={k} style={{ fontWeight: r.b ? 700 : undefined, fontStyle: r.i ? "italic" : undefined, textDecoration: r.u ? "underline" : undefined }}>{r.text}</span>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
                         ))}
                       </div>
                     </div>

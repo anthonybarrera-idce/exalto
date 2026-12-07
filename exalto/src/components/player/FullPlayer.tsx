@@ -34,6 +34,7 @@ import { AccentColor, BrandGradient, Palette, Spacing } from '@/constants/theme'
 import { HymnArt } from '@/components/ui/hymn-art';
 import { PracticePanel } from '@/components/practice/PracticeModal';
 import { LyricsCarousel } from '@/components/player/LyricsCarousel';
+import { LyricColumns, lyricRuns } from '@/components/player/lyric-runs';
 import { ReadingSheet } from '@/components/player/ReadingSheet';
 import { PressScale } from '@/components/ui/press-scale';
 import * as haptics from '@/lib/haptics';
@@ -335,15 +336,15 @@ function LyricBlock({
           <ThemedText style={[styles.lyricHeading, chorus && styles.lyricHeadingChorus]}>{heading}</ThemedText>
         </View>
       )}
-      <View style={styles.lyricLines}>
-        {section.lines.map((line, i) => (
+      <LyricColumns section={section} style={styles.lyricLines} labelStyle={dim && styles.lyricDim}>
+        {(part, i) => (
           <ThemedText
             key={i}
             style={[styles.lyricLine, { fontSize, lineHeight }, dim && styles.lyricDim]}>
-            {line}
+            {lyricRuns(part, i, 500)}
           </ThemedText>
-        ))}
-      </View>
+        )}
+      </LyricColumns>
     </View>
   );
 }

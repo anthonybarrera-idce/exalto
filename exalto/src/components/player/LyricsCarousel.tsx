@@ -5,6 +5,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { LyricColumns, lyricRuns } from '@/components/player/lyric-runs';
 import { ThemedText } from '@/components/themed-text';
 import type { LyricSection } from '@/context/audio-context';
 import { useLocale, useSectionLabel } from '@/context/locale-context';
@@ -190,18 +191,18 @@ function Slide({
             <ThemedText style={[styles.heading, chorus && styles.headingChorus]}>{heading}</ThemedText>
           </View>
         ) : null}
-        <View style={styles.lines}>
-          {section.lines.map((line, i) => (
+        <LyricColumns section={section} style={styles.lines} labelStyle={styles.columnLabel}>
+          {(part, i) => (
             <ThemedText
               key={i}
               style={[styles.line, prettyWrap, { fontSize, lineHeight }]}
               // A wrapped line never leaves one word on its own: iOS pushes words down, Android balances the lines.
               lineBreakStrategyIOS="push-out"
               textBreakStrategy="balanced">
-              {line}
+              {lyricRuns(part, i, 600)}
             </ThemedText>
-          ))}
-        </View>
+          )}
+        </LyricColumns>
       </ScrollView>
     </View>
   );
@@ -256,6 +257,7 @@ const styles = StyleSheet.create({
   },
   headingChorus: { color: Palette.cyan },
   lines: { gap: 4, alignSelf: 'stretch' },
+  columnLabel: { textAlign: 'center' },
   line: { color: Palette.text, textAlign: 'center', fontWeight: '600' },
   controls: {
     flexDirection: 'row',
