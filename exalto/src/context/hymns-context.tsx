@@ -22,6 +22,15 @@ type HymnsState = {
 
 const HymnsContext = createContext<HymnsState | null>(null);
 
+/** `sheetPages` as Hymn Studio writes it; anything malformed is dropped. */
+function toSheetPages(raw: unknown) {
+  if (!Array.isArray(raw)) return undefined;
+  const pages = raw.flatMap((p) =>
+    p && typeof p.url === 'string' && p.url && Number(p.width) > 0 && Number(p.height) > 0 ? [{ url: p.url as string, width: Number(p.width), height: Number(p.height) }] : [],
+  );
+  return pages.length ? pages : undefined;
+}
+
 function toHymn(id: string, d: DocumentData, hymnals: Hymnal[]): Hymn {
   const hymnal = hymnals.find((h) => h.id === d.hymnalId);
   return {
@@ -37,6 +46,7 @@ function toHymn(id: string, d: DocumentData, hymnals: Hymnal[]): Hymn {
     lyrics: d.lyrics ?? [],
     ownerUid: typeof d.ownerUid === 'string' && d.ownerUid ? d.ownerUid : undefined,
     practice: typeof d.practiceData?.url === 'string' ? { url: d.practiceData.url, version: Number(d.practiceData.version) || 1 } : undefined,
+    sheetPages: toSheetPages(d.sheetPages),
   };
 }
 

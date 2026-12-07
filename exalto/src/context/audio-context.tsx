@@ -16,6 +16,9 @@ export interface LyricSection {
   columns?: LyricColumn[];
 }
 
+/** One page of a hymn's sheet music: the image and its pixel size (for layout before it loads). */
+export type SheetPage = { url: string; width: number; height: number };
+
 export interface Hymn {
   id: string;
   title: string;
@@ -33,6 +36,8 @@ export interface Hymn {
   lyrics?: LyricSection[];
   /** practice.json from Hymn Studio: notes the Practice screen draws and plays on the phone. */
   practice?: { url: string; version: number };
+  /** The pages of the sheet music as images (uploaded by Hymn Studio), in reading order. */
+  sheetPages?: SheetPage[];
   /** The composer who uploaded it (community hymns), for their composer profile. */
   ownerUid?: string;
 }

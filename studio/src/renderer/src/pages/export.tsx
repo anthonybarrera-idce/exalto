@@ -13,7 +13,7 @@ import { studio, type HymnDetail } from "@/lib/studio"
 import { useAuth } from "@/hooks/use-auth"
 import { firebaseConfigured, usingEmulators } from "@/lib/firebase"
 import { useHymnals } from "@/lib/hymnals"
-import { existingHymn, numberTakenBy, uploadHymn, type UploadStep } from "@/lib/upload"
+import { existingHymn, hasSheets, numberTakenBy, SHEETS_LABEL, uploadHymn, type UploadStep } from "@/lib/upload"
 import { Progress } from "@/components/ui/progress"
 import { AttachDialog, Modal } from "@/components/attach-dialog"
 import { useLocale } from "@/hooks/use-locale"
@@ -42,6 +42,7 @@ const STEP_KEYS: Record<string, StringKey> = {
   "Piano · all voices": "upload.step.audio",
   "Score (MusicXML)": "upload.step.score",
   "Practice notes": "upload.step.practice",
+  [SHEETS_LABEL]: "upload.step.sheets",
   "Hymn and lyrics": "upload.step.hymn",
 }
 
@@ -117,6 +118,7 @@ function UploadCard({ detail, picked, go }: { detail: HymnDetail; picked: Set<st
   const [steps, setSteps] = useState<UploadStep[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [attaching, setAttaching] = useState(false)
+  const [sheets, setSheets] = useState(true)
   useEffect(() => setSteps(null), [detail.slug])
   const h = detail.hymn
   const lyricsOnly = detail.review.kind === "lyrics"
@@ -137,7 +139,7 @@ function UploadCard({ detail, picked, go }: { detail: HymnDetail; picked: Set<st
       if (taken && !confirm(t("upload.numberTaken", { hymnal: hymnal(h.hymnalId), number: h.number ?? "", title: taken }))) return
       const prev = await existingHymn(h.hymnalId, detail.slug)
       if (prev && !confirm(t(lyricsOnly ? "upload.replace" : "upload.replaceAll", { title: prev.title ?? h.title, status: status(prev.status) }))) return
-      const r = await uploadHymn(detail, setSteps, picked)
+      const r = await uploadHymn(detail, setSteps, picked, { sheets })
       toast.success(r.created ? t("upload.created") : t("upload.updated", { status: status(r.status) }), { description: t("upload.publishHint") })
     } catch (e) {
       toast.error(t("upload.failed"), { description: String(e).slice(0, 300) })
@@ -192,6 +194,15 @@ function UploadCard({ detail, picked, go }: { detail: HymnDetail; picked: Set<st
                 </div>
               ))}
             </div>
+          )}
+          {hasSheets(detail) && (
+            <label className="flex items-start gap-2.5 text-sm">
+              <Checkbox className="mt-0.5" checked={sheets} disabled={busy} onCheckedChange={(c) => setSheets(c === true)} />
+              <span>
+                {t("upload.sheets")}
+                <span className="block text-xs text-muted-foreground">{t("upload.sheetsHint")}</span>
+              </span>
+            </label>
           )}
           <Button onClick={upload} disabled={busy}>
             {busy ? <Loader2 className="animate-spin" /> : <CloudUpload />}{t("upload.button")}

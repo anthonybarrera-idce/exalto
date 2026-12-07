@@ -14,10 +14,11 @@ import { select, tick, toggle } from '@/lib/haptics';
 import { FONT_MAX, FONT_MIN, LAYOUTS, SPACINGS, setReadingSettings, useReadingSettings, type LineSpacing, type LyricsLayout } from '@/lib/reading-settings';
 
 const SPACING_LABEL: Record<LineSpacing, StringKey> = { compact: 'reading.compact', normal: 'reading.normal', relaxed: 'reading.relaxed' };
-const LAYOUT_LABEL: Record<LyricsLayout, StringKey> = { scroll: 'reading.scroll', carousel: 'reading.carousel' };
+const LAYOUT_LABEL: Record<LyricsLayout, StringKey> = { scroll: 'reading.scroll', carousel: 'reading.carousel', sheet: 'reading.sheet' };
 
 /** Figma "Lyrics · reading settings": view (scrolling or one block at a time), text size, line spacing, keep the screen on, and verse labels. */
-export function ReadingSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+/** `hasSheet`: the open hymn has sheet-music pages, so the Sheet music view is offered. */
+export function ReadingSheet({ visible, onClose, hasSheet = false }: { visible: boolean; onClose: () => void; hasSheet?: boolean }) {
   const { t } = useLocale();
   const s = useReadingSettings();
 
@@ -34,8 +35,9 @@ export function ReadingSheet({ visible, onClose }: { visible: boolean; onClose: 
         </View>
 
         <View style={styles.track} accessibilityRole="radiogroup" accessibilityLabel={t('reading.layout')}>
-          {LAYOUTS.map((value) => {
-            const selected = s.layout === value;
+          {LAYOUTS.filter((value) => value !== 'sheet' || hasSheet).map((value) => {
+            // (a hymn without pages shows as Scroll while Sheet music stays the saved choice)
+            const selected = (s.layout === 'sheet' && !hasSheet ? 'scroll' : s.layout) === value;
             return (
               <Pressable
                 key={value}

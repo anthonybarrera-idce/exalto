@@ -14,7 +14,7 @@ import { firebaseConfigured, usingEmulators } from "@/lib/firebase"
 import { hymnNumberText } from "@/lib/hymn-number"
 import { useHymnals } from "@/lib/hymnals"
 import { studio, type HymnDetail } from "@/lib/studio"
-import { existingHymn, hymnDocId, hymnFiles, numberTakenBy, uploadHymn, VOICES } from "@/lib/upload"
+import { existingHymn, hasSheets, hymnDocId, hymnFiles, numberTakenBy, uploadHymn, VOICES } from "@/lib/upload"
 import { cn } from "@/lib/utils"
 
 /** The kinds of converter file a hymn can send, as `hymnFiles` keys. One choice applies to every hymn. */
@@ -49,6 +49,7 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
   const mine = useHymnals()
   const [rows, setRows] = useState<Row[]>(() => slugs.map((slug) => ({ slug, include: true, state: "idle", progress: 0 })))
   const [kinds, setKinds] = useState<Set<Kind>>(DEFAULT_KINDS)
+  const [sheets, setSheets] = useState(true)
   const [skipExisting, setSkipExisting] = useState(false)
   const [running, setRunning] = useState(false)
   const stop = useRef(false)
@@ -98,6 +99,7 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
     }
     return out
   }, [rows])
+  const withSheets = rows.filter((r) => r.detail && hasSheets(r.detail)).length
   const kindLabel = (k: Kind): string =>
     k === "audio" ? t("upload.step.audio") : k === "score" ? t("upload.step.score") : k === "practice" ? t("upload.step.practice") : t("upload.step.voice", { voice: voiceName(k) })
 
@@ -117,7 +119,7 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
       try {
         // Turn the shared choice into this hymn's file names (a hymn without a kind just skips it).
         const picked = new Set(hymnFiles(detail, hymnDocId(detail.hymn.hymnalId, r.slug)).filter((f) => kinds.has(f.key as Kind)).map((f) => f.file))
-        await uploadHymn(detail, (steps) => patch(r.slug, { progress: steps.reduce((a, s) => a + s.progress, 0) / Math.max(1, steps.length) }), picked)
+        await uploadHymn(detail, (steps) => patch(r.slug, { progress: steps.reduce((a, s) => a + s.progress, 0) / Math.max(1, steps.length) }), picked, { sheets })
         patch(r.slug, { state: "done", progress: 1 })
         done++
       } catch (e) {
@@ -183,6 +185,11 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
                   <span className="text-xs tabular-nums text-muted-foreground">{t("batch.has", { count: has[k], total: rows.length })}</span>
                 </label>
               ))}
+              <label className={cn("flex items-center gap-2.5 text-sm", !withSheets && "opacity-50")} title={t("upload.sheetsHint")}>
+                <Checkbox checked={sheets} disabled={running} onCheckedChange={(c) => setSheets(c === true)} />
+                <span className="flex-1">{t("upload.step.sheets")}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{t("batch.has", { count: withSheets, total: rows.length })}</span>
+              </label>
               <label className="flex items-center gap-2.5 text-sm text-muted-foreground">
                 <Checkbox checked disabled />
                 {t("batch.lyricsAlways")}

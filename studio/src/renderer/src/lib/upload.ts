@@ -1,9 +1,10 @@
 import { collection, doc, getDoc, getDocs, query, serverTimestamp, where, writeBatch } from "firebase/firestore"
-import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage"
+import { deleteObject, getDownloadURL, listAll, ref, uploadBytesResumable } from "firebase/storage"
 import { auth, db, storage } from "@/lib/firebase"
 import { getOwnerScope } from "@/lib/library"
 import { studio, type HymnDetail } from "@/lib/studio"
 import { hymnNumberText } from "@/lib/hymn-number"
+import { optimizeSheet, sheetBlobs } from "@/lib/sheets"
 
 export const VOICES = ["soprano", "alto", "tenor", "bass"] as const
 export type UploadStep = { label: string; done: boolean; progress: number }
@@ -76,6 +77,43 @@ export async function uploadFiles(slug: string, files: ReturnType<typeof hymnFil
   return { urls, practiceVersion }
 }
 
+/** A page of the hymn's sheet music in Storage, with its size so the app can lay it out before it loads. */
+export type SheetPage = { url: string; width: number; height: number }
+export const SHEETS_LABEL = "Sheet images"
+
+/** Whether a hymn has page images to send (lyrics-only hymns have no score pages). */
+export const hasSheets = (detail: HymnDetail) => detail.review.kind !== "lyrics" && detail.transcription.pages.length > 0
+
+/**
+ * Uploads the hymn's page images to Storage `hymns/{id}/sheets/01.webp…`, shrunk first (lib/sheets.ts),
+ * and removes pages left over from an earlier, longer upload. Returns them in reading order.
+ */
+export async function uploadSheets(detail: HymnDetail, id: string, onProgress: (p: number) => void): Promise<SheetPage[]> {
+  const blobs = await sheetBlobs(detail.slug, detail.transcription.pages.length)
+  const pages: SheetPage[] = []
+  const kept = new Set<string>()
+  for (const [i, blob] of blobs.entries()) {
+    const img = await optimizeSheet(blob)
+    const name = `${String(i + 1).padStart(2, "0")}.${img.ext}`
+    const task = uploadBytesResumable(ref(storage, `hymns/${id}/sheets/${name}`), img.bytes, { contentType: img.contentType, cacheControl: "public,max-age=86400" })
+    await new Promise<void>((ok, fail) =>
+      task.on("state_changed", (s) => onProgress((i + s.bytesTransferred / Math.max(1, s.totalBytes)) / blobs.length), fail, () => ok()),
+    )
+    pages.push({ url: await getDownloadURL(task.snapshot.ref), width: img.width, height: img.height })
+    kept.add(name)
+  }
+  if (pages.length) {
+    // Best effort: a leftover page is only wasted space, never shown (the hymn lists its pages).
+    try {
+      const all = await listAll(ref(storage, `hymns/${id}/sheets`))
+      await Promise.all(all.items.filter((it) => !kept.has(it.name)).map((it) => deleteObject(it)))
+    } catch {
+      /* ignore */
+    }
+  }
+  return pages
+}
+
 /**
  * Uploads the piano audio, the four voice tracks, the score and the practice notes to Storage, then writes the hymn
  * (lyrics + file URLs) to Firestore with an audit-log entry, in one batch like the admin does.
@@ -86,7 +124,7 @@ export async function uploadFiles(slug: string, files: ReturnType<typeof hymnFil
 const isPicked = (picked: Set<string>, file: string) =>
   picked.has(file) || picked.has(file.replace(/\.wav$/, ".m4a")) || picked.has(file.replace(/\.m4a$/, ".wav"))
 
-export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[]) => void, picked?: Set<string>) {
+export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[]) => void, picked?: Set<string>, opts: { sheets?: boolean } = {}) {
   const user = auth.currentUser
   if (!user) throw new Error("Sign in first.")
   const { slug, hymn } = detail
@@ -94,7 +132,13 @@ export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[
   // Only the files ticked on Export; the hymn and its lyrics are always written.
   const files = hymnFiles(detail, id).filter((f) => !picked || isPicked(picked, f.file))
 
-  const steps: UploadStep[] = [...files.map((f) => ({ label: f.label, done: false, progress: 0 })), { label: "Hymn and lyrics", done: false, progress: 0 }]
+  // The page images the notes were read from (the app's "Sheet music" view): only when asked for.
+  const withSheets = !!opts.sheets && hasSheets(detail)
+  const steps: UploadStep[] = [
+    ...files.map((f) => ({ label: f.label, done: false, progress: 0 })),
+    ...(withSheets ? [{ label: SHEETS_LABEL, done: false, progress: 0 }] : []),
+    { label: "Hymn and lyrics", done: false, progress: 0 },
+  ]
   const report = () => onStep(steps.map((s) => ({ ...s })))
   report()
 
@@ -120,6 +164,13 @@ export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[
   }
 
   const { urls, practiceVersion } = await uploadFiles(slug, files, steps, report)
+  let sheetPages: SheetPage[] = []
+  if (withSheets) {
+    const at = files.length
+    sheetPages = await uploadSheets(detail, id, (p) => ((steps[at].progress = p), report()))
+    steps[at] = { ...steps[at], done: true, progress: 1 }
+    report()
+  }
 
   const batch = writeBatch(db)
   batch.set(doc(collection(db, "auditLog")), {
@@ -146,6 +197,7 @@ export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[
       ...(VOICES.some((v) => urls[v]) ? { practiceAudio: Object.fromEntries(VOICES.filter((v) => urls[v]).map((v) => [v, urls[v]])) } : {}),
       ...(urls.score ? { scoreUrl: urls.score } : {}),
       ...(urls.practice ? { practiceData: { url: urls.practice, version: practiceVersion } } : {}),
+      ...(sheetPages.length ? { sheetPages } : {}),
       source: "hymn-studio",
       updatedAt: serverTimestamp(),
       updatedBy: user.uid,

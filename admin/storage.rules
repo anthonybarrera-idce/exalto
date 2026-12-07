@@ -1,7 +1,7 @@
 rules_version = '2';
 
-// Hymn files uploaded by Hymn Studio: piano audio, voice practice tracks, the MusicXML score and
-// practice.json (the notes the mobile app's practice screen draws and plays).
+// Hymn files uploaded by Hymn Studio: piano audio, voice practice tracks, the MusicXML score,
+// practice.json (the notes the mobile app's practice screen draws and plays) and the sheet-music page images.
 // Admin roles live in the Firebase Auth custom claim `role` (same as firestore.rules).
 service firebase.storage {
   match /b/{bucket}/o {
@@ -29,6 +29,15 @@ service firebase.storage {
       allow write: if (canEditContent() || ownsHymn(hymnId))
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType == 'application/json';
+    }
+
+    // Sheet-music pages (Hymn Studio → the app's "Sheet music" view): the slides the notes were read from,
+    // shrunk to WebP before upload (usually well under 100 KB a page), so 1 MB is a hard cap.
+    match /hymns/{hymnId}/sheets/{file} {
+      allow write: if (canEditContent() || ownsHymn(hymnId))
+        && file.matches('[0-9]+[.](webp|png)')
+        && request.resource.size < 1 * 1024 * 1024
+        && request.resource.contentType.matches('image/(webp|png)');
     }
 
     // A composer manages the cover of a hymnal they own (`ownerUid`, set when they created it).

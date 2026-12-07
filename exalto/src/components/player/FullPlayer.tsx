@@ -36,6 +36,7 @@ import { PracticePanel } from '@/components/practice/PracticeModal';
 import { LyricsCarousel } from '@/components/player/LyricsCarousel';
 import { LyricColumns, lyricRuns } from '@/components/player/lyric-runs';
 import { ReadingSheet } from '@/components/player/ReadingSheet';
+import { SheetPages } from '@/components/player/SheetPages';
 import { PressScale } from '@/components/ui/press-scale';
 import * as haptics from '@/lib/haptics';
 import { SoundStyleToggle } from '@/components/player/SoundStyleToggle';
@@ -263,8 +264,10 @@ function HymnalView({ onClose }: FullPlayerProps) {
         </PressScale>
       </View>
 
-      {/* Lyrics: one scrolling page, or one block at a time (Reading sheet → View) */}
-      {layout === 'carousel' && currentHymn.lyrics?.length ? (
+      {/* Lyrics: one scrolling page, one block at a time, or the sheet music's pages (Reading sheet → View) */}
+      {layout === 'sheet' && currentHymn.sheetPages?.length ? (
+        <SheetPages key={currentHymn.id} pages={currentHymn.sheetPages} />
+      ) : layout === 'carousel' && currentHymn.lyrics?.length ? (
         <LyricsCarousel
           key={currentHymn.id}
           sections={currentHymn.lyrics}
@@ -304,7 +307,7 @@ function HymnalView({ onClose }: FullPlayerProps) {
           <ThemedText style={styles.closeBtnText}>{t('player.close')}</ThemedText>
         </Pressable>
       </View>
-      <ReadingSheet visible={readingOpen} onClose={() => setReadingOpen(false)} />
+      <ReadingSheet visible={readingOpen} onClose={() => setReadingOpen(false)} hasSheet={!!currentHymn.sheetPages?.length} />
     </View>
   );
 }

@@ -6,8 +6,11 @@ import { useSyncExternalStore } from 'react';
  * on while a hymn is open, and whether "Verse 1" / "Chorus" labels show. Remembered on this device.
  */
 export type LineSpacing = 'compact' | 'normal' | 'relaxed';
-/** 'scroll': every block in one scrolling page. 'carousel': one block per screen, swipe or arrows to move. */
-export type LyricsLayout = 'scroll' | 'carousel';
+/**
+ * 'scroll': every block in one scrolling page. 'carousel': one block per screen, swipe or arrows to move.
+ * 'sheet': the sheet music's pages as images, for hymns that have them (others fall back to 'scroll').
+ */
+export type LyricsLayout = 'scroll' | 'carousel' | 'sheet';
 export type ReadingSettings = { fontSize: number; spacing: LineSpacing; keepAwake: boolean; showLabels: boolean; layout: LyricsLayout };
 
 export const FONT_MIN = 11;
@@ -16,7 +19,7 @@ export const FONT_MAX = 39;
 /** Line height as a multiple of the text size. */
 export const LINE_HEIGHT: Record<LineSpacing, number> = { compact: 1.35, normal: 1.6, relaxed: 1.9 };
 export const SPACINGS: LineSpacing[] = ['compact', 'normal', 'relaxed'];
-export const LAYOUTS: LyricsLayout[] = ['scroll', 'carousel'];
+export const LAYOUTS: LyricsLayout[] = ['scroll', 'carousel', 'sheet'];
 
 const DEFAULTS: ReadingSettings = { fontSize: 15, spacing: 'normal', keepAwake: true, showLabels: true, layout: 'scroll' };
 const KEY = 'exalto.reading.v1';

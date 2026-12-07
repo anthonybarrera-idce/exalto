@@ -1,5 +1,5 @@
-import { ArrowLeft, Download, Library, LibraryBig, Settings, Share, ChevronRight, Upload } from "lucide-react"
-import { useState, type DragEvent } from "react"
+import { ArrowLeft, Download, Library, LibraryBig, PanelLeftClose, PanelLeftOpen, Settings, Share, ChevronRight, Upload } from "lucide-react"
+import { useEffect, useState, type DragEvent } from "react"
 import { cn } from "@/lib/utils"
 import exaltoMark from "@/assets/exalto-mark.svg"
 import { StudioProvider, useStudio } from "@/hooks/use-studio"
@@ -61,6 +61,23 @@ function Shell() {
   const { canUpload: canEditLibrary } = useAuth()
   const [page, setPage] = useState<PageId>("hymns")
   const [importing, setImporting] = useState(false)
+  // The sidebar can be hidden to give the page the whole window (title-bar button or ⌘\ / Ctrl+\); remembered.
+  const [sidebar, setSidebar] = useState(() => localStorage.getItem("studio.sidebar") !== "hidden")
+  const toggleSidebar = () =>
+    setSidebar((on) => {
+      localStorage.setItem("studio.sidebar", on ? "hidden" : "shown")
+      return !on
+    })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault()
+        toggleSidebar()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
   const [exporting, setExporting] = useState(false)
   // Files waiting in the Import sheet; kept when the sheet closes.
   const [inputs, setInputs] = useState<string[]>([])
@@ -92,11 +109,20 @@ function Shell() {
     >
       {/* macOS draws the traffic lights over this bar (titleBarStyle: hiddenInset) */}
       <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-sidebar pl-20 [-webkit-app-region:drag]">
+        <button
+          onClick={toggleSidebar}
+          aria-label={t(sidebar ? "shell.hideSidebar" : "shell.showSidebar")}
+          title={`${t(sidebar ? "shell.hideSidebar" : "shell.showSidebar")} (⌘\\)`}
+          aria-pressed={sidebar}
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground [-webkit-app-region:no-drag]"
+        >
+          {sidebar ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+        </button>
         <img src={exaltoMark} alt="" className="size-4 object-contain" />
         <span className="text-[13px] font-medium text-muted-foreground">{t("app.name")}</span>
       </header>
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-58 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar p-3 text-sidebar-foreground">
+        <aside className={cn("flex w-58 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar p-3 text-sidebar-foreground", !sidebar && "hidden")}>
           <div className="flex items-center gap-2.5 px-2 pb-3 pt-1">
             <img src={exaltoMark} alt="Exalto" className="size-8 shrink-0 object-contain" />
             <div className="leading-tight">
