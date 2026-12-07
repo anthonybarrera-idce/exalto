@@ -15,6 +15,7 @@ import { useAuth } from "@/hooks/use-auth"
 import { useLocale } from "@/hooks/use-locale"
 import { useStudio } from "@/hooks/use-studio"
 import { studio, toReview } from "@/lib/studio"
+import { uploadedOf, useUploaded } from "@/lib/uploaded"
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
 
@@ -31,14 +32,25 @@ export function useViewName() {
  */
 export function HymnsPage({ go }: { go: (p: PageId) => void }) {
   const { job, hymns, select, remove, reprocess, visible: inView, view, workflows, moveToWorkflow } = useStudio()
-  const { canUpload: canEditLibrary } = useAuth()
-  const { t, plural } = useLocale()
+  const { canUpload: canEditLibrary, user } = useAuth()
+  // Hymns already sent to Exalto get a badge (checked once per sign-in; uploads from here show at once).
+  const uploaded = useUploaded(user?.uid)
+  const { t, plural, status } = useLocale()
   const title = useViewName()
   const workflowOptions = useWorkflowOptions()
   // Search the hymns of the project being viewed, by title (accents and case don't matter).
   const [q, setQ] = useState("")
   const words = useMemo(() => fold(q).split(/\s+/).filter(Boolean), [q])
-  const visible = useMemo(() => (words.length ? inView.filter((h) => words.every((w) => fold(h.title).includes(w))) : inView), [inView, words])
+  // ...and by whether the hymn has been uploaded to Exalto.
+  const [where, setWhere] = useState<"all" | "in" | "out">("all")
+  const filtering = words.length > 0 || where !== "all"
+  const visible = useMemo(
+    () =>
+      filtering
+        ? inView.filter((h) => words.every((w) => fold(h.title).includes(w)) && (where === "all" || !!uploadedOf(uploaded, h.slug) === (where === "in")))
+        : inView,
+    [inView, words, where, uploaded, filtering],
+  )
   const [checked, setChecked] = useState<Set<string>>(new Set())
   useEffect(() => {
     setChecked(new Set())
@@ -129,7 +141,15 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input type="search" className="pl-9" placeholder={t("hymns.search")} value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          {words.length > 0 && <span className="text-xs tabular-nums text-muted-foreground">{t("hymns.searchCount", { shown: visible.length, total: inView.length })}</span>}
+          <Select value={where} onValueChange={(v) => setWhere(v as typeof where)}>
+            <SelectTrigger className="w-44" aria-label={t("hymns.filterExalto")}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("hymns.filterAll")}</SelectItem>
+              <SelectItem value="in">{t("hymns.inExalto")}</SelectItem>
+              <SelectItem value="out">{t("hymns.notInExalto")}</SelectItem>
+            </SelectContent>
+          </Select>
+          {filtering && <span className="text-xs tabular-nums text-muted-foreground">{t("hymns.searchCount", { shown: visible.length, total: inView.length })}</span>}
         </div>
       )}
       <Card className="gap-0 overflow-hidden py-0">
@@ -157,6 +177,14 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
               <button className="block w-full min-w-0 text-left hover:underline" title={t("shell.openTitle", { title: h.title })} onClick={() => open(h.slug, h.kind === "lyrics")}>
                 <Name
                   title={h.title}
+                  badge={(() => {
+                    const up = uploadedOf(uploaded, h.slug)
+                    return up ? (
+                      <Badge variant="secondary" className="shrink-0 gap-1 [&_svg]:size-3" title={t("hymns.inExaltoHint")}>
+                        <CloudUpload />{up.status ? t("hymns.inExaltoStatus", { status: status(up.status) }) : t("hymns.inExalto")}
+                      </Badge>
+                    ) : null
+                  })()}
                   sub={[
                     h.kind === "lyrics" ? t("import.lyricsOnly") : t("import.measuresBpm", { measures: h.measures, bpm: h.bpm }),
                     view === "all" ? workflowName(h.workflow) : undefined,
@@ -217,10 +245,13 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
   )
 }
 
-function Name({ title, sub }: { title: string; sub: string }) {
+function Name({ title, sub, badge }: { title: string; sub: string; badge?: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <div className="truncate text-sm font-medium">{title}</div>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="truncate text-sm font-medium">{title}</span>
+        {badge}
+      </div>
       <div className="truncate text-xs text-muted-foreground">{sub}</div>
     </div>
   )

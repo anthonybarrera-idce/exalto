@@ -1,4 +1,4 @@
-import { Check, CloudUpload, FileText, FolderOpen, Link2, Loader2, LogIn, X } from "lucide-react"
+import { AudioLines, Check, ChevronRight, CloudUpload, FileJson, FileMusic, FileText, FolderOpen, Link2, Loader2, LogIn, TriangleAlert, X, type LucideIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import type { PageId } from "@/App"
@@ -17,6 +17,7 @@ import { existingHymn, hasSheets, numberTakenBy, SHEETS_LABEL, uploadHymn, type 
 import { Progress } from "@/components/ui/progress"
 import { AttachDialog, Modal } from "@/components/attach-dialog"
 import { useLocale } from "@/hooks/use-locale"
+import { cn } from "@/lib/utils"
 import type { StringKey } from "@/lib/i18n"
 import { VOICES, type Voice } from "@/lib/notes"
 import { hymnNumberText } from "@/lib/hymn-number"
@@ -36,6 +37,21 @@ const DESCRIBE: [RegExp, StringKey][] = [
   [/^review\.json$/, "file.review"],
 ]
 const isVoice = (v: string | undefined): v is Voice => VOICES.includes(v as Voice)
+
+/** An icon for the kind of file: audio, score, data, text. */
+const iconOf = (name: string): LucideIcon =>
+  /\.(m4a|wav|mp3)$/.test(name) ? AudioLines
+  : /\.(musicxml|mid)$/.test(name) ? FileMusic
+  : /\.json$/.test(name) ? FileJson
+  : /^WARNINGS/.test(name) ? TriangleAlert
+  : FileText
+
+/** Audio of one kind is listed together, folded: the mix and the four voices of each. */
+const AUDIO_GROUPS: { id: string; match: RegExp; label: StringKey }[] = [
+  { id: "piano-m4a", match: /-piano(-\w+)?\.m4a$/, label: "export.group.pianoM4a" },
+  { id: "piano-wav", match: /-piano(-\w+)?\.wav$/, label: "export.group.pianoWav" },
+  { id: "tone", match: /-tone(-\w+)?\.wav$/, label: "export.group.tone" },
+]
 
 /** lib/upload.ts reports its steps with English labels; show them in the current language. */
 const STEP_KEYS: Record<string, StringKey> = {
@@ -59,6 +75,8 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
   }
   const kb = (b: number) => (b > 1024 * 1024 ? `${num(b / 1024 / 1024, 1)} MB` : `${num(Math.max(1, Math.round(b / 1024)))} KB`)
   const [picked, setPicked] = useState<Set<string>>(new Set())
+  // Which audio groups are unfolded (all folded to start with).
+  const [open, setOpen] = useState<Set<string>>(new Set())
   useEffect(() => {
     if (!detail) return
     // Ticked by default: what goes to Exalto (score, practice notes, compressed piano audio) and the readable files.
@@ -67,6 +85,23 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
   }, [detail?.slug])
   if (!detail) return null
   const files = detail.files.filter((f) => f.name.includes("."))
+  const groups = AUDIO_GROUPS.map((g) => ({ ...g, files: files.filter((f) => g.match.test(f.name)) })).filter((g) => g.files.length)
+  const single = files.filter((f) => !groups.some((g) => g.files.includes(f)))
+  const setMany = (names: string[], on: boolean) => setPicked((s) => { const n = new Set(s); names.forEach((x) => (on ? n.add(x) : n.delete(x))); return n })
+  const fileRow = (f: { name: string; size: number }, nested = false) => {
+    const Icon = iconOf(f.name)
+    return (
+      <label key={f.name} className={cn("flex items-center gap-3 border-t py-2.5", nested && "pl-9")}>
+        <Checkbox checked={picked.has(f.name)} onCheckedChange={(c) => setMany([f.name], c === true)} />
+        <Icon className="size-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium">{f.name}</div>
+          <div className="text-xs text-muted-foreground">{describe(f.name)}</div>
+        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">{kb(f.size)}</span>
+      </label>
+    )
+  }
 
   const save = async () => {
     const dest = await studio.saveTo(detail.slug, [...picked])
@@ -85,17 +120,33 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
       <div className="grid flex-1 grid-cols-[1fr_360px] items-start gap-5 overflow-y-auto p-5">
         <Card className="gap-0 p-5">
           <div className="mb-2 flex items-center gap-2 text-sm font-semibold">{t("export.files")} <Badge className="bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300">{t("export.selected", { count: picked.size })}</Badge></div>
-          {files.map((f) => (
-            <label key={f.name} className="flex items-center gap-3 border-t py-2.5">
-              <Checkbox checked={picked.has(f.name)} onCheckedChange={(c) => setPicked((s) => { const n = new Set(s); c ? n.add(f.name) : n.delete(f.name); return n })} />
-              <FileText className="size-4 text-muted-foreground" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{f.name}</div>
-                <div className="text-xs text-muted-foreground">{describe(f.name)}</div>
+          {single.map((f) => fileRow(f))}
+          {groups.map((g) => {
+            const names = g.files.map((f) => f.name)
+            const on = names.filter((n) => picked.has(n)).length
+            const isOpen = open.has(g.id)
+            return (
+              <div key={g.id}>
+                <div className="flex items-center gap-3 border-t py-2.5">
+                  <Checkbox aria-label={t(g.label)} checked={on === names.length ? true : on ? "indeterminate" : false} onCheckedChange={(c) => setMany(names, c === true)} />
+                  <button
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpen((s) => { const n = new Set(s); isOpen ? n.delete(g.id) : n.add(g.id); return n })}
+                  >
+                    <AudioLines className="size-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">{t(g.label)}</div>
+                      <div className="text-xs text-muted-foreground">{t("export.group.count", { on, total: names.length })}</div>
+                    </div>
+                    <span className="text-xs text-muted-foreground tabular-nums">{kb(g.files.reduce((a, f) => a + f.size, 0))}</span>
+                    <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", isOpen && "rotate-90")} />
+                  </button>
+                </div>
+                {isOpen && g.files.map((f) => fileRow(f, true))}
               </div>
-              <span className="text-xs text-muted-foreground tabular-nums">{kb(f.size)}</span>
-            </label>
-          ))}
+            )
+          })}
           <div className="pt-3">
             <Button variant="outline" disabled={!picked.size} onClick={save}>{t("export.saveTo")}</Button>
           </div>

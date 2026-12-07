@@ -5,6 +5,7 @@ import { getOwnerScope } from "@/lib/library"
 import { studio, type HymnDetail } from "@/lib/studio"
 import { hymnNumberText } from "@/lib/hymn-number"
 import { optimizeSheet, sheetSlides } from "@/lib/sheets"
+import { noteUploaded } from "@/lib/uploaded"
 
 export const VOICES = ["soprano", "alto", "tenor", "bass"] as const
 export type UploadStep = { label: string; done: boolean; progress: number }
@@ -218,6 +219,8 @@ export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[
       ...(urls.practice ? { practiceData: { url: urls.practice, version: practiceVersion } } : {}),
       ...(sheetPages.length ? { sheetPages } : {}),
       source: "hymn-studio",
+      // Which Studio conversion this is, so My hymns can show it as uploaded (attach writes it too).
+      studioSlug: slug,
       updatedAt: serverTimestamp(),
       updatedBy: user.uid,
       ...(prev ? {} : { ownerUid: user.uid }),
@@ -225,6 +228,7 @@ export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[
     { merge: true },
   )
   await batch.commit()
+  noteUploaded(slug, id, prev?.status ?? "draft")
   steps[steps.length - 1] = { ...steps[steps.length - 1], done: true, progress: 1 }
   report()
   return { id, created: !prev, status: prev?.status ?? "draft" }

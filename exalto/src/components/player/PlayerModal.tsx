@@ -39,7 +39,7 @@ const MINI_ART_TOP = (MiniPlayerHeight - MINI_ART_SIZE) / 2;
 const MINI_ART_LEFT = Spacing.three;
 const MINI_ART_RADIUS = 8;
 const FULL_ART_SIZE = Math.min(SCREEN_WIDTH - 68, PLAYER_ART_MAX); // matches ARTWORK_SIZE in FullPlayer
-const FULL_ART_TOP = Spacing.two + 20 + 56; // paddingTop + drag handle + top bar
+const FULL_ART_TOP = Spacing.two + 20 + 52; // paddingTop + drag handle + top bar (its 12 pt margin below: FullPlayer styles.topBar)
 // Centred in the sheet (24 pt on phones; wide web windows cap the art, so it sits in the middle).
 const FULL_ART_LEFT = (SCREEN_WIDTH - 2 * H_INSET - FULL_ART_SIZE) / 2;
 const FULL_ART_RADIUS = 16;

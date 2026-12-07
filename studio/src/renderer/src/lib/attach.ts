@@ -3,6 +3,7 @@ import { db } from "@/lib/firebase"
 import { batchWithAudit, type LibraryHymn } from "@/lib/library"
 import { cleanLyrics } from "@/lib/lyric-blocks"
 import type { HymnDetail, HymnDoc, HymnSummary, LyricSection } from "@/lib/studio"
+import { noteUploaded } from "@/lib/uploaded"
 import { hasSheets, hymnFiles, pickedFiles, SHEETS_LABEL, uploadFiles, uploadSheets, VOICES, type SheetPage, type UploadStep } from "@/lib/upload"
 import { hymnNumberText } from "@/lib/hymn-number"
 
@@ -210,6 +211,7 @@ export async function attachNotes(
     updatedBy: uid,
   })
   await batch.commit()
+  noteUploaded(detail.slug, target.id, now.status)
   steps[steps.length - 1] = { ...steps[steps.length - 1], done: true, progress: 1 }
   report()
   return { id: target.id, status: now.status }
