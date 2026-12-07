@@ -13,7 +13,7 @@ import { studio, type HymnDetail } from "@/lib/studio"
 import { useAuth } from "@/hooks/use-auth"
 import { firebaseConfigured, usingEmulators } from "@/lib/firebase"
 import { useHymnals } from "@/lib/hymnals"
-import { existingHymn, hasSheets, numberTakenBy, SHEETS_LABEL, uploadHymn, type UploadStep } from "@/lib/upload"
+import { existingHymn, hasSheets, hymnFiles, numberTakenBy, SHEETS_LABEL, uploadHymn, type UploadStep } from "@/lib/upload"
 import { Progress } from "@/components/ui/progress"
 import { AttachDialog, Modal } from "@/components/attach-dialog"
 import { useLocale } from "@/hooks/use-locale"
@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils"
 import type { StringKey } from "@/lib/i18n"
 import { VOICES, type Voice } from "@/lib/notes"
 import { hymnNumberText } from "@/lib/hymn-number"
+import { useExportChanges, type Change, type ExportChanges } from "@/lib/exported"
+import { uploadedOf, useUploaded } from "@/lib/uploaded"
 
 /** What each converter file is; `{voice}` is filled from the file name (soprano, alto…). */
 const DESCRIBE: [RegExp, StringKey][] = [
@@ -77,6 +79,14 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
   const [picked, setPicked] = useState<Set<string>>(new Set())
   // Which audio groups are unfolded (all folded to start with).
   const [open, setOpen] = useState<Set<string>>(new Set())
+  // What differs from the last upload to Exalto (nothing to show when it was never sent from here).
+  const changes = useExportChanges(detail)
+  const changeBadge = (c: Change | undefined) =>
+    c && (
+      <Badge title={c === "changed" ? t("export.changedHint") : undefined} className="bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+        {t(c === "changed" ? "export.changed" : "export.notSent")}
+      </Badge>
+    )
   useEffect(() => {
     if (!detail) return
     // Ticked by default: what goes to Exalto (score, practice notes, compressed piano audio) and the readable files.
@@ -98,6 +108,7 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
           <div className="truncate text-sm font-medium">{f.name}</div>
           <div className="text-xs text-muted-foreground">{describe(f.name)}</div>
         </div>
+        {changeBadge(changes?.files.get(f.name))}
         <span className="text-xs text-muted-foreground tabular-nums">{kb(f.size)}</span>
       </label>
     )
@@ -125,6 +136,7 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
             const names = g.files.map((f) => f.name)
             const on = names.filter((n) => picked.has(n)).length
             const isOpen = open.has(g.id)
+            const differ = names.filter((n) => changes?.files.has(n)).length
             return (
               <div key={g.id}>
                 <div className="flex items-center gap-3 border-t py-2.5">
@@ -139,6 +151,7 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
                       <div className="truncate text-sm font-medium">{t(g.label)}</div>
                       <div className="text-xs text-muted-foreground">{t("export.group.count", { on, total: names.length })}</div>
                     </div>
+                    {differ > 0 && <Badge className="bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300">{t("export.group.changed", { count: differ })}</Badge>}
                     <span className="text-xs text-muted-foreground tabular-nums">{kb(g.files.reduce((a, f) => a + f.size, 0))}</span>
                     <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", isOpen && "rotate-90")} />
                   </button>
@@ -151,16 +164,17 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
             <Button variant="outline" disabled={!picked.size} onClick={save}>{t("export.saveTo")}</Button>
           </div>
         </Card>
-        <UploadCard detail={detail} picked={picked} go={(p) => (onClose(), go(p))} />
+        <UploadCard detail={detail} picked={picked} changes={changes} go={(p) => (onClose(), go(p))} />
       </div>
     </Modal>
   )
 }
 
-function UploadCard({ detail, picked, go }: { detail: HymnDetail; picked: Set<string>; go: (p: PageId) => void }) {
+function UploadCard({ detail, picked, changes, go }: { detail: HymnDetail; picked: Set<string>; changes: ExportChanges | null | undefined; go: (p: PageId) => void }) {
   const { user, canUpload, composer, signIn, refreshRole } = useAuth()
   const mine = useHymnals()
-  const { t, rich, hymnal, status, voiceName } = useLocale()
+  const { t, rich, hymnal, status, voiceName, language } = useLocale()
+  const inExalto = !!uploadedOf(useUploaded(user?.uid), detail.slug)
   const stepLabel = (label: string) => {
     const voice = /^Piano · (\w+)$/.exec(label)?.[1]
     if (STEP_KEYS[label]) return t(STEP_KEYS[label])
@@ -173,6 +187,17 @@ function UploadCard({ detail, picked, go }: { detail: HymnDetail; picked: Set<st
   useEffect(() => setSteps(null), [detail.slug])
   const h = detail.hymn
   const lyricsOnly = detail.review.kind === "lyrics"
+  // What has changed since the last upload, named as the upload's own steps are.
+  const changed: string[] = []
+  if (changes) {
+    const name = (item: string, c: Change) => (c === "new" ? t("upload.item.notSent", { item }) : item)
+    if (changes.doc) changed.push(name(t("upload.step.hymn"), changes.doc))
+    for (const f of hymnFiles(detail, "")) {
+      const c = changes.files.get(f.file)
+      if (c) changed.push(name(stepLabel(f.label), c))
+    }
+    if (changes.sheets) changed.push(name(t("upload.step.sheets"), changes.sheets))
+  }
 
   if (!firebaseConfigured && !usingEmulators) {
     return (
@@ -216,6 +241,25 @@ function UploadCard({ detail, picked, go }: { detail: HymnDetail; picked: Set<st
           {hymnal(h.hymnalId)} · {h.number != null ? t("upload.numberLabel", { number: hymnNumberText(h) ?? "" }) : t("upload.noNumber")} · {h.author || t("upload.noAuthor")}
         </div>
       </div>
+      {changes === undefined ? (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />{t("upload.checking")}</p>
+      ) : changes ? (
+        <div className="rounded-lg border p-3 text-sm">
+          <div className="font-medium">{t("upload.last", { when: new Date(changes.last.at).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" }) })}</div>
+          {changes.same ? (
+            <p className="mt-1 flex items-center gap-1.5 text-muted-foreground"><Check className="size-3.5 text-green-600" />{t("upload.noChanges")}</p>
+          ) : (
+            <>
+              <p className="mt-1 text-muted-foreground">{t("upload.changedSince")}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {changed.map((c) => <li key={c}>{c}</li>)}
+              </ul>
+            </>
+          )}
+        </div>
+      ) : inExalto ? (
+        <p className="text-xs text-muted-foreground">{t("upload.untracked")}</p>
+      ) : null}
       {!user ? (
         <Button onClick={() => signIn().catch((e) => toast.error(t("upload.signInFailed"), { description: String(e) }))}>
           <LogIn />{t("upload.signIn")}

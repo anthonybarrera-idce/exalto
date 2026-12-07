@@ -4,6 +4,7 @@ import { batchWithAudit, type LibraryHymn } from "@/lib/library"
 import { cleanLyrics } from "@/lib/lyric-blocks"
 import type { HymnDetail, HymnDoc, HymnSummary, LyricSection } from "@/lib/studio"
 import { noteUploaded } from "@/lib/uploaded"
+import { noteExported } from "@/lib/exported"
 import { hasSheets, hymnFiles, pickedFiles, SHEETS_LABEL, uploadFiles, uploadSheets, VOICES, type SheetPage, type UploadStep } from "@/lib/upload"
 import { hymnNumberText } from "@/lib/hymn-number"
 
@@ -212,6 +213,8 @@ export async function attachNotes(
   })
   await batch.commit()
   noteUploaded(detail.slug, target.id, now.status)
+  // (attaching never sends the details, so those stay as they were last sent, if ever)
+  await noteExported(detail, target.id, { files: files.map((f) => f.file), sheets: withSheets, doc: false })
   steps[steps.length - 1] = { ...steps[steps.length - 1], done: true, progress: 1 }
   report()
   return { id: target.id, status: now.status }

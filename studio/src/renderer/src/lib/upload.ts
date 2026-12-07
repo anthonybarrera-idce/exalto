@@ -6,6 +6,7 @@ import { studio, type HymnDetail } from "@/lib/studio"
 import { hymnNumberText } from "@/lib/hymn-number"
 import { optimizeSheet, sheetSlides } from "@/lib/sheets"
 import { noteUploaded } from "@/lib/uploaded"
+import { noteExported } from "@/lib/exported"
 
 export const VOICES = ["soprano", "alto", "tenor", "bass"] as const
 export type UploadStep = { label: string; done: boolean; progress: number }
@@ -229,6 +230,7 @@ export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[
   )
   await batch.commit()
   noteUploaded(slug, id, prev?.status ?? "draft")
+  await noteExported(detail, id, { files: files.map((f) => f.file), sheets: withSheets, doc: true })
   steps[steps.length - 1] = { ...steps[steps.length - 1], done: true, progress: 1 }
   report()
   return { id, created: !prev, status: prev?.status ?? "draft" }
