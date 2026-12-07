@@ -98,7 +98,7 @@ def main():
                              help="How the sheet music is read: local (free, offline shape-note reader), claude or gemini")
     deck_parser.add_argument("--api-key", help="Gemini API key for --engine gemini (defaults to GEMINI_API_KEY / .env)")
     deck_parser.add_argument("--no-cache", action="store_true", help="Re-transcribe pages even if cached")
-    deck_parser.add_argument("--tempo", type=float, default=80, help="Beats per minute when the music doesn't say (default 80)")
+    deck_parser.add_argument("--tempo", type=float, default=None, help="Beats per minute when the music doesn't say (default: guessed from the meter and rhythm)")
     deck_parser.add_argument("--no-audio", action="store_true", help="Skip rendering piano audio")
     deck_parser.add_argument("--no-correct", action="store_true", help="Keep OCR'd lyrics exactly as read")
 

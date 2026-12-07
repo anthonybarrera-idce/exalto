@@ -283,6 +283,40 @@ def _bar_length(ts: str) -> float:
     return num * 4 / den
 
 
+def guess_bpm(ts: str, measures: list[dict]) -> float:
+    """A quarter-note tempo for a hymn whose page prints none, from its meter and how busy the melody is.
+
+    Each meter has a usual congregational pace for its felt beat (6/8 swings in two dotted quarters,
+    2/2 in half notes). A melody with many notes per beat is sung slower, one of mostly long notes
+    a little faster. It's a starting point for the reviewer, roughly ±15 BPM.
+    """
+    try:
+        num, den = (int(x) for x in ts.split("/"))
+    except ValueError:
+        num, den = 4, 4
+    if den == 8 and num in (6, 9, 12):
+        beat, per_beat = 1.5, {6: 56, 9: 52, 12: 52}[num]  # dotted quarter
+    elif den == 2:
+        beat, per_beat = 2.0, 64 if num == 2 else 60  # half note
+    elif den == 8:
+        beat, per_beat = 0.5, 126  # 3/8 and friends: eighth note
+    else:
+        beat, per_beat = 4 / den, {2: 92, 3: 96}.get(num, 84)
+    notes = [n for m in measures for n in m.get("soprano", [])
+             if str(n.get("pitch", "")).upper() != "REST" and n.get("tie") not in ("stop", "continue")]
+    beats = sum(float(n.get("dur") or 0) for m in measures for n in m.get("soprano", [])) / beat
+    if notes and beats:
+        density = len(notes) / beats
+        if density > 1.6:
+            per_beat *= 0.85
+        elif density > 1.2:
+            per_beat *= 0.93
+        elif density < 0.75:
+            per_beat *= 1.08
+    bpm = per_beat * beat  # as quarter notes per minute, like the rest of the pipeline
+    return float(min(160, max(48, round(bpm / 2) * 2)))
+
+
 def _measure_beats(m: dict) -> float:
     return sum(float(n.get("dur") or 0) for n in m.get("soprano", []))
 
@@ -574,13 +608,13 @@ def convert_hymn(
     hymnal_id: str,
     language: str,
     log: Callable[[str], None] = print,
-    tempo: float = 80,
+    tempo: float | None = None,
     render_audio: bool = True,
     correct_lyrics: bool = True,
     slug: str | None = None,
     keep_extra: list[list[dict]] | None = None,
 ) -> HymnResult:
-    """Convert one hymn. `slug` keeps an existing folder's name (reprocessing); `keep_extra` adds
+    """Convert one hymn. `tempo`: BPM when the page prints none (None: guess it from the notes). `slug` keeps an existing folder's name (reprocessing); `keep_extra` adds
     verse transcriptions already made, for verses whose slide images weren't kept."""
     slug = slug or slugify(hymn.title)
     res = HymnResult(title=hymn.title, slug=slug, out_dir=out_root / slug)
@@ -674,7 +708,14 @@ def convert_hymn(
     bar = _bar_length(ts)
     res.warnings += measure_warnings(pages)
 
-    bpm = float(next((p.get("tempo_bpm") for p in pages if p.get("tempo_bpm")), None) or tempo)
+    printed = next((p.get("tempo_bpm") for p in pages if p.get("tempo_bpm")), None)
+    if printed:
+        bpm = float(printed)
+    elif tempo:
+        bpm = float(tempo)
+    else:
+        bpm = guess_bpm(ts, join_split_measures([m for p in pages for m in p.get("measures", [])], bar))
+        res.warnings.append(f"No tempo printed: guessed {bpm:g} BPM from the meter and rhythm (check it).")
     pages[0]["tempo_bpm"] = bpm
     score = build_piano_score(title, credits, pages, extra_pages)
     xml_path = res.out_dir / f"{res.slug}.musicxml"
@@ -825,7 +866,10 @@ def reprocess_hymn(
         deck_verses[0].pages = deck_verses[0].pages[:-n_chorus]
         hymn.chorus_times = 2 if old_doc.get("repeatChorus") else 1
     log(f"  ♪ {hymn.title} — reading again with {engine}")
-    tempo = float(old_review.get("bpm") or 80)
+    # Keep the tempo it had, unless that was the old fixed default (80): then guess it from the notes.
+    tempo = float(old_review.get("bpm") or 0) or None
+    if tempo == 80:
+        tempo = None
     res = convert_hymn(hymn, transcribe, d.parent, old_doc.get("hymnalId", "community"), old_doc.get("language", "es"),
                        log, tempo=tempo, render_audio=render_audio, correct_lyrics=correct_lyrics,
                        slug=d.name, keep_extra=keep)
@@ -1123,7 +1167,7 @@ def run_batch(
     engine: str = "local",
     transcriber: Transcriber | None = None,
     log: Callable[[str], None] = print,
-    tempo: float = 80,
+    tempo: float | None = None,
     render_audio: bool = True,
     correct_lyrics: bool = True,
 ) -> list[HymnResult]:
