@@ -160,9 +160,29 @@ def test_chorus_with_a_second_line_for_the_lower_voices():
     in italics ("Se-pa-ra-ción a-llí no ha-brá"). The two lines touch; they used to be read as one
     garbled line. The second goes on the tenor and bass notes."""
     d = read_page(str(PAGES / "canaan_chorus_two_lines.png"))
-    assert "habrá" in d["lyric_lines"][0] and "Se" not in d["lyric_lines"][0]
+    # (letter spacing inside a word is settled later, by lyrics_fix.rejoin_fragments)
+    assert "habrá" in d["lyric_lines"][0].replace(" ", "") and "Se" not in d["lyric_lines"][0]
     lower = d["lower_lyric_lines"][0]
     assert lower.startswith("Se") and "habrá" in lower
     tenor = [n["syllable"] for m in d["measures"] for n in m["tenor"] if n.get("syllable")]
     assert tenor[:2] == ["Se", "pa"]
     assert len(tenor) > len([n for m in d["measures"] for n in m["soprano"] if n.get("syllable")])
+
+
+def test_heads_centred_on_a_staff_line_are_not_lost():
+    """A diamond centred on a staff line loses its side tips when the line is erased, and was then
+    too narrow to pass for a head: the voice was given the other voice's head instead (soprano
+    doubling the alto). And a head right after a sharp was dropped as a "fragment" of the white
+    between the sign and the note, while the sharp itself was read as a quarter rest.
+
+    Yo Volaré, slide 1: soprano diamonds on the D5 line, and a C#5 after a sharp sign.
+    """
+    d = read_page(str(PAGES / "volare_heads_on_lines.png"))
+    first, second = d["measures"][0], d["measures"][1]
+    assert notes(first, "soprano") == ["D5/1", "Bb4/1", "F4/1", "Bb4/1"]
+    assert notes(first, "alto") == ["F4/1", "D4/1", "D4/1", "D4/1"]
+    assert notes(second, "soprano")[:4] == ["D5/0.75", "C#5/0.25", "D5/0.75", "E5/0.25"]
+    assert notes(second, "alto")[:4] == ["F4/0.75", "E4/0.25", "F4/0.75", "G4/0.25"]
+    assert all(n["pitch"] != "REST" for v in ("soprano", "alto") for n in second[v])
+    # each voice sings its own head on the first beat
+    assert first["soprano"][0]["box"] != first["alto"][0]["box"]

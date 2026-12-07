@@ -1,7 +1,11 @@
-import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Link2, Plus, Trash2, Volume2 } from "lucide-react"
+import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Link2, Plus, Trash2, Volume2, X } from "lucide-react"
 import { useEffect, useState } from "react"
+import { createPortal } from "react-dom"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { indexByX } from "@/lib/add-note"
+import { dropLooseHeads } from "@/lib/flags"
+import { chordMates, isDotted, isTriplet, toggleDot, toggleTriplet } from "@/lib/playback"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { usePressHold } from "@/hooks/use-press-hold"
 import { useLocale } from "@/hooks/use-locale"
@@ -44,12 +48,18 @@ type Props = {
   onPlayed?: () => void
   /** Apply a change to the draft (the caller records it for undo). */
   onChange: (mutate: (pages: Page[]) => void) => void
+  /** Where the selected note's settings go (the panel beside the page); under the measure when not given. */
+  toolsSlot?: HTMLElement | null
+  /** Notes sounding right now during playback (lit in amber) */
+  sounding?: ReadonlySet<Note>
 }
 
+/** Number keys set the length: 1 whole, 2 half, 4 quarter, 8 eighth, 6 sixteenth. */
+const KEY_LENGTH: Record<string, number> = { "1": 4, "2": 2, "4": 1, "8": 0.5, "6": 0.25 }
 const DEFAULT: Record<Voice, string> = { soprano: "C5", alto: "G4", tenor: "E4", bass: "C3" }
 
 /** Edit one measure: four voice rows of notes; select one to change pitch/length, add, rest, tie or delete it. */
-export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sound, sel, onSelect, onChange, onPlayed }: Props) {
+export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sound, sel, onSelect, onChange, onPlayed, toolsSlot, sounding }: Props) {
   const { t, num, noteName, durName, voiceName } = useLocale()
   const measureOf = (piece: number) => pages[bar.pieces[piece].pi].measures[bar.pieces[piece].mi]
   const note = sel ? measureOf(sel.piece)?.[sel.voice][sel.i] : undefined
@@ -63,13 +73,20 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
   const chipHold = usePressHold()
   const keyHold = usePressHold()
 
-  // Change the selected note (and hear it)
-  const edit = (fn: (n: Note) => void, audition = true) => {
+  // "Whole chord": a length change also goes to the notes the other voices start at the same moment.
+  const [chord, setChord] = useState(false)
+  // Change the selected note (and hear it). `wide` changes (lengths) follow the "whole chord" switch.
+  const edit = (fn: (n: Note) => void, audition = true, wide = false) => {
     if (!sel || !note) return
     onChange((ps) => {
       const p = bar.pieces[sel.piece]
-      const n = ps[p.pi].measures[p.mi][sel.voice][sel.i]
-      if (n) fn(n)
+      const m = ps[p.pi].measures[p.mi]
+      const n = m[sel.voice][sel.i]
+      if (!n) return
+      // (found before the change: a new length moves what comes after it)
+      const mates = wide && chord ? chordMates(m, sel.voice, sel.i) : []
+      fn(n)
+      for (const x of mates) fn(m[x.voice][x.i])
     })
     // The draft updates on the next render; hear the result now from a copy.
     const after = { ...note }
@@ -96,10 +113,24 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
     if (!sel) return
     onChange((ps) => {
       const p = bar.pieces[sel.piece]
-      ps[p.pi].measures[p.mi][sel.voice].splice(sel.i, 1)
+      const [gone] = ps[p.pi].measures[p.mi][sel.voice].splice(sel.i, 1)
+      // Its red square goes too, unless another voice sings that notehead.
+      dropLooseHeads(ps[p.pi], gone?.box)
     })
     const left = measureOf(sel.piece)[sel.voice].length - 1
     onSelect(left > 0 ? { ...sel, i: Math.min(sel.i, left - 1) } : null)
+  }
+  // Give the selected note to another voice of the measure (e.g. a note read as alto that the tenor sings).
+  const toVoice = (voice: Voice) => {
+    if (!sel || !note || voice === sel.voice) return
+    const to = measureOf(sel.piece)[voice]
+    const i = note.box ? indexByX(to, (note.box[0] + note.box[2]) / 2) : Math.min(sel.i, to.length)
+    onChange((ps) => {
+      const p = bar.pieces[sel.piece]
+      const m = ps[p.pi].measures[p.mi]
+      m[voice].splice(i, 0, ...m[sel.voice].splice(sel.i, 1))
+    })
+    onSelect({ piece: sel.piece, voice, i })
   }
   const move = (d: 1 | -1) => {
     if (!sel) return
@@ -128,6 +159,11 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
         if (!e.repeat) keyHold.press(play(note))
       }
       else if (e.key === "Escape") onSelect(null)
+      else if (e.key === "." && !e.repeat) edit((n) => (n.dur = toggleDot(n.dur)), false, true)
+      else if (e.key === "3" && !e.repeat) edit((n) => (n.dur = toggleTriplet(n.dur)), false, true)
+      else if (KEY_LENGTH[e.key] && !e.repeat) edit((n) => (n.dur = KEY_LENGTH[e.key]), false, true)
+      else if (e.key.toLowerCase() === "t" && !rest && !e.repeat) edit((n) => (n.tie = n.tie === "start" || n.tie === "continue" ? null : "start"), false)
+      else if (e.key.toLowerCase() === "r" && !e.repeat) edit((n) => (n.pitch = isRest(n.pitch) ? "C4" : "REST"), false)
       else return
       e.preventDefault()
     }
@@ -179,6 +215,7 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
                             "flex min-w-10 flex-col items-start justify-center rounded px-1.5 py-1 text-left leading-tight",
                             isRest(n.pitch) ? "bg-background/60 text-muted-foreground" : "bg-background shadow-xs",
                             on && "ring-2 ring-sky-500",
+                            sounding?.has(n) && "bg-amber-300 ring-2 ring-amber-500 dark:bg-amber-500/50",
                           )}
                         >
                           <span className="text-sm font-semibold">
@@ -203,15 +240,38 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
         })}
       </div>
 
-      {note ? (
+      {note && toolsSlot ? (
+        createPortal(
+          <NoteTools
+            key={`${number}-${sel!.piece}-${sel!.voice}-${sel!.i}`}
+            note={note}
+            voice={sel!.voice}
+            toVoice={toVoice}
+            fifths={fifths}
+            edit={edit}
+            insert={insert}
+            remove={remove}
+            play={() => play(note)}
+            chord={chord}
+            setChord={setChord}
+            measure={number + 1}
+            onClose={() => onSelect(null)}
+          />,
+          toolsSlot,
+        )
+      ) : note ? (
         <NoteTools
           key={`${number}-${sel!.piece}-${sel!.voice}-${sel!.i}`}
           note={note}
+          voice={sel!.voice}
+          toVoice={toVoice}
           fifths={fifths}
           edit={edit}
           insert={insert}
           remove={remove}
           play={() => play(note)}
+          chord={chord}
+          setChord={setChord}
         />
       ) : (
         <div className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
@@ -224,25 +284,49 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
 
 function NoteTools({
   note,
+  voice,
+  toVoice,
   fifths,
   edit,
   insert,
   remove,
   play,
+  chord,
+  setChord,
+  measure,
+  onClose,
 }: {
   note: Note
+  voice: Voice
+  toVoice: (v: Voice) => void
   fifths: number
-  edit: (fn: (n: Note) => void, audition?: boolean) => void
+  edit: (fn: (n: Note) => void, audition?: boolean, wide?: boolean) => void
+  chord: boolean
+  setChord: (on: boolean) => void
   insert: (w: "before" | "after") => void
   remove: () => void
   play: () => void
+  /** Shown as a panel beside the page: the measure number for its heading, and how to close it */
+  measure?: number
+  onClose?: () => void
 }) {
-  const { t, num, durName } = useLocale()
+  const { t, num, durName, voiceName, noteName } = useLocale()
+  const side = !!onClose
+  const label = cn("text-xs text-muted-foreground", side ? "w-full" : "w-16")
   const rest = isRest(note.pitch)
   const [text, setText] = useState(rest ? "" : note.pitch)
   useEffect(() => setText(rest ? "" : note.pitch), [note.pitch, rest])
   const acc = parsePitch(note.pitch)?.acc ?? ""
   const tied = note.tie === "start" || note.tie === "continue"
+  // The word or syllable sung on this note (the score's own text; the Lyrics screen keeps the verses).
+  const setSyllable = (raw: string) => {
+    const v = raw.trim()
+    if (v === (note.syllable ?? "")) return
+    edit((n) => {
+      n.syllable = v || null
+      n.syllabic = v ? n.syllabic ?? "single" : null
+    }, false)
+  }
   const commit = () => {
     const p = normalizePitch(text)
     if (p && p !== note.pitch) edit((n) => (n.pitch = p))
@@ -250,9 +334,18 @@ function NoteTools({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border p-3">
+    <div className={cn("flex flex-col gap-3 border", side ? "rounded-xl bg-card p-4 shadow-sm" : "rounded-md p-3")}>
+      {side && (
+        <div className="flex items-start gap-2">
+          <div className="flex-1">
+            <div className="text-sm font-semibold">{voiceName(voice)} · {noteName(note.pitch)} · {durName(note.dur)}</div>
+            <div className="text-xs text-muted-foreground">{t("review.measure", { n: measure ?? 0 })}</div>
+          </div>
+          <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label={t("note.close")} title={t("note.close")}><X /></Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-16 text-xs text-muted-foreground">{t("note.pitch")}</span>
+        <span className={label}>{t("note.pitch")}</span>
         <Input
           value={text}
           disabled={rest}
@@ -285,22 +378,56 @@ function NoteTools({
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-16 text-xs text-muted-foreground">{t("note.length")}</span>
+        <span className={label}>{t("note.length")}</span>
         <div className="flex flex-wrap gap-1">
           {DURATIONS.map((d) => (
             <button
               key={d.label}
               title={t("note.lengthTitle", { name: durName(d.dur), beats: num(d.dur, 3) })}
-              onClick={() => edit((n) => (n.dur = d.dur))}
+              onClick={() => edit((n) => (n.dur = d.dur), true, true)}
               className={cn("h-8 min-w-9 rounded-md border px-2 text-xs", near(note.dur, d.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
             >
               {d.short}
             </button>
           ))}
+          <button
+            title={t("note.dotTitle")}
+            aria-pressed={isDotted(note.dur)}
+            onClick={() => edit((n) => (n.dur = toggleDot(n.dur)), true, true)}
+            className={cn("h-8 rounded-md border border-dashed px-2 text-xs", isDotted(note.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
+          >
+            {t("note.dot")}
+          </button>
+          <button
+            title={t("note.tripletTitle")}
+            aria-pressed={isTriplet(note.dur)}
+            onClick={() => edit((n) => (n.dur = toggleTriplet(n.dur)), true, true)}
+            className={cn("h-8 rounded-md border border-dashed px-2 text-xs", isTriplet(note.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
+          >
+            {t("note.triplet")}
+          </button>
+        </div>
+        <label className="flex w-full items-center gap-2 text-xs text-muted-foreground" title={t("note.chordHint")}>
+          <input type="checkbox" checked={chord} onChange={(e) => setChord(e.target.checked)} /> {t("note.chord")}
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={label}>{t("note.voice")}</span>
+        <div className="flex flex-wrap gap-1">
+          {VOICES.map((v) => (
+            <button
+              key={v}
+              title={v === voice ? undefined : t("note.toVoice", { voice: voiceName(v) })}
+              onClick={() => toVoice(v)}
+              className={cn("h-8 rounded-md border px-2.5 text-xs", v === voice && "border-sky-500 bg-sky-500/10 font-semibold")}
+            >
+              {voiceName(v)}
+            </button>
+          ))}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-16 text-xs text-muted-foreground">{t("note.note")}</span>
+        <span className={label}>{t("note.note")}</span>
         <Button size="sm" variant="outline" onClick={play} disabled={rest}><Volume2 /> {t("note.play")}</Button>
         <Button size="sm" variant={tied ? "secondary" : "outline"} disabled={rest} onClick={() => edit((n) => (n.tie = tied ? null : "start"), false)}>
           <Link2 /> {tied ? t("note.tied") : t("note.tie")}
@@ -310,7 +437,24 @@ function NoteTools({
         <div className="flex-1" />
         <Button size="sm" variant="ghost" className="text-destructive" onClick={remove}><Trash2 /> {t("note.delete")}</Button>
       </div>
-      {note.syllable && <div className="text-xs text-muted-foreground">{t("note.sungOn", { syllable: note.syllable })}</div>}
+      {side && (
+        <Button size="sm" variant="outline" className="w-full" title={t("note.close")} onClick={onClose}><X /> {t("note.closeShort")}</Button>
+      )}
+      {!rest && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={label}>{t("note.syllable")}</span>
+          <Input
+            key={note.syllable ?? ""}
+            defaultValue={note.syllable ?? ""}
+            placeholder="—"
+            onBlur={(e) => setSyllable(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            className="h-8 w-28"
+            aria-label={t("note.syllable")}
+          />
+          <span className="text-xs text-muted-foreground">{t("note.syllableHint")}</span>
+        </div>
+      )}
     </div>
   )
 }

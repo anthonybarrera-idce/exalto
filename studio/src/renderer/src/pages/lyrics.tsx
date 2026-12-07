@@ -1,4 +1,4 @@
-import { RotateCcw, Save } from "lucide-react"
+import { Check, RotateCcw, Save } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Empty, PageHeader } from "@/components/page-header"
@@ -78,6 +78,7 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
   const save = async () => {
     const clean = cleanLyrics(sections)
     await studio.saveLyrics(detail.slug, lyricsToPlainText(clean), clean)
+    await studio.markLyricsReviewed(detail.slug)
     if (repeatChorus !== !!detail.hymn.repeatChorus) await studio.saveDetails(detail.slug, { repeatChorus })
     let notesChanged = 0
     if (aiFixes.length && detail.review.kind !== "lyrics") {
@@ -125,6 +126,13 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
           <Card className="gap-3 p-5">
             <div className="flex items-center gap-2 text-sm font-semibold">{t("lyrics.corrections")} <Badge variant="secondary">{corrections.length}</Badge></div>
             {corrections.length === 0 && <div className="text-sm text-muted-foreground">{t("lyrics.noCorrections")}</div>}
+            {corrections.length > 0 && (detail.review.lyricsReviewed ? (
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Check className="size-3.5" />{t("lyrics.checked")}</div>
+            ) : (
+              <Button variant="outline" size="sm" className="self-start" title={t("lyrics.looksRightHint")} onClick={async () => { await studio.markLyricsReviewed(detail.slug); refresh() }}>
+                <Check />{t("lyrics.looksRight")}
+              </Button>
+            ))}
             {corrections.map((c, i) => (
               <div key={i} className="flex items-center gap-2 text-sm">
                 <div className="flex-1">

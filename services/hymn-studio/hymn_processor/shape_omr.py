@@ -173,6 +173,10 @@ class ShapeNotePage:
     def clean(self) -> None:
         sp = self.sp
         rv = vertical_runs(self.img)
+        self._rv_img = rv
+        # How thick the staff lines really are (line_t is a generous allowance for erasing them).
+        on_lines = [rv[int(round(ly))][self.img[int(round(ly))]] for s in self.staves for ly in s.lines if 0 <= int(round(ly)) < self.H]
+        self.line_px = int(np.median(np.concatenate(on_lines))) if on_lines and sum(len(a) for a in on_lines) else self.line_t
         nost = self.img.copy()
         for s in self.staves:
             for ly in s.lines:
@@ -252,9 +256,14 @@ class ShapeNotePage:
             if sl is None:
                 continue
             h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            mask = lbl[sl] == i
+            if 0.5 * sp <= w < 0.8 * sp and 0.7 * sp <= h <= 1.35 * sp:
+                # A head centred on a staff line (a diamond, above all) loses its side tips when
+                # the line is erased, and is then too narrow to pass for a head: give them back.
+                sl, mask = self._unclip(sl, mask)
+                h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
             if not (0.8 * sp <= w <= 1.8 * sp and 0.7 * sp <= h <= 4.4 * sp):
                 continue
-            mask = lbl[sl] == i
             k = max(1, int(round(h / sp)))
             if h <= 1.35 * sp:
                 k = 1
@@ -292,6 +301,28 @@ class ShapeNotePage:
             self.heads.append(head)
         self.find_hollow_heads()
         self.heads.sort(key=lambda h: (h.staff, h.cx))
+
+    def _unclip(self, sl, mask):
+        """Regrow a shape into the ink that erasing a staff line took from its sides (same rows only).
+
+        Only ink taller than the line itself comes back, so the line is not followed along."""
+        sp = self.sp
+        y0, y1 = sl[0].start, sl[0].stop
+        # (the line runs through the middle of the shape: a head centred on it)
+        if not any(abs(ly - (y0 + y1) / 2) <= 0.2 * sp for s in self.staves for ly in s.lines):
+            return sl, mask
+        pad = int(0.45 * sp)
+        x0, x1 = max(0, sl[1].start - pad), min(self.W, sl[1].stop + pad)
+        seed = np.zeros((y1 - y0, x1 - x0), dtype=bool)
+        seed[:, sl[1].start - x0 : sl[1].stop - x0] = mask
+        ink = self.img[y0:y1, x0:x1] & (self._rv_img[y0:y1, x0:x1] > self.line_px + 1) & ~self.vertical[y0:y1, x0:x1]
+        grown = ndi.binary_propagation(seed, mask=ink | seed)
+        cols = np.flatnonzero(grown.any(axis=0))
+        left, right = sl[1].start - (x0 + cols[0]), x0 + cols[-1] + 1 - sl[1].stop
+        # Both tips come back, about as much each; a flag or slur crossing the line grows one way.
+        if min(left, right) < 2 or abs(left - right) > max(2, 0.1 * sp):
+            return sl, mask
+        return (slice(y0, y1), slice(x0 + cols[0], x0 + cols[-1] + 1)), grown[:, cols[0] : cols[-1] + 1]
 
     def find_hollow_heads(self) -> None:
         """Half and whole notes: find the white hole each outline encloses in the ORIGINAL image.
@@ -387,7 +418,10 @@ class ShapeNotePage:
             if staff is None:
                 continue
             # drop filled-pass fragments of this head
-            self.heads = [h for h in self.heads if not (h.filled and x0 <= h.cx <= x1 and y0 <= h.cy <= y1)]
+            # (a fragment lies inside the hollow head; a full head beside a hole, e.g. the white
+            # between a sharp sign and the note it belongs to, only overlaps it)
+            self.heads = [h for h in self.heads if not (h.filled and x0 <= h.cx <= x1 and y0 <= h.cy <= y1
+                                                        and h.x0 >= x0 - 0.2 * sp and h.x1 <= x1 + 0.2 * sp)]
             mask = ndi.binary_fill_holes(self.img[y0:y1, x0:x1])
             if any(not h.filled and abs(h.cx - (x0 + x1) / 2) < 0.4 * sp and abs(h.cy - cy) < 0.4 * sp for h in self.heads):
                 continue
@@ -472,6 +506,17 @@ class ShapeNotePage:
             flagged = [h for h in touching if h.cx > st.x and ((h.cy < mid) if st.up else (h.cy > mid)) and self._tip_blob(h, st)]
             if flagged and self._flag_roots(st, [h for h in touching if h not in flagged]) < 2:
                 flagged = []
+            # A compact double flag (short stem) is a blob barely two heads tall, so its pieces
+            # pass the test above. A flag needs a good two spacings of stem beyond the head, so
+            # a "head" on the stem's right that ends closer to the tip than that, with the note's
+            # head further down the same stem, is flag.
+            tip_y = st.y0 if st.up else st.y1
+            rest_ = [h for h in touching if h not in flagged]
+            if len(rest_) >= 2:
+                base = max(rest_, key=lambda h: abs(h.cy - tip_y))
+                flagged += [h for h in rest_ if h is not base and h.filled and h.x0 >= st.x - 0.15 * sp
+                            and ((h.y0 - tip_y) if st.up else (tip_y - h.y1)) <= 1.9 * sp
+                            and abs(base.cy - tip_y) >= abs(h.cy - tip_y) + 0.7 * sp]
             for h in flagged:
                 touching.remove(h)
                 if h in self.heads:
@@ -512,7 +557,7 @@ class ShapeNotePage:
                     st.flags = 0 if span < 1.2 else 1 if span < 3.6 else 2
                 # Compact fonts draw a double flag barely taller than a single one, so count the
                 # flag strokes leaving the stem instead: two separate runs of ink beside it = 2.
-                st.flags = max(st.flags, self._flag_roots(st, touching))
+                st.flags = max(st.flags, self._flag_roots(st, touching), self._flag_strokes(st, touching))
 
         # Dots: small round blobs just right of a head.
         lbl, n = ndi.label(self.residue)
@@ -541,9 +586,10 @@ class ShapeNotePage:
                 if h.x1 < dx < h.x1 + reach and abs(dy - h.cy) < 0.75 * sp:
                     h.dotted = True
 
-    def _tip_blob(self, h: Head, st: Stem) -> bool:
+    def _tip_blob(self, h: Head, st: Stem, own_head: bool = True) -> bool:
         """True if `h` was cut from a tall blob (over 2.6 spacings) that starts at the stem's tip:
-        a flag, not a notehead."""
+        a flag, not a notehead. own_head=False: the note's head is known to be another one, so the
+        blob only has to be taller than a head and none of it is spared."""
         sp = self.sp
         if not hasattr(self, "_res_lbl"):
             self._res_lbl, _ = ndi.label(self.residue, structure=np.ones((3, 3)))
@@ -552,11 +598,11 @@ class ShapeNotePage:
         for i in ids[ids > 0]:
             o = self._res_objs[i - 1]
             top, bottom = o[0].start, o[0].stop
-            if bottom - top <= 2.6 * sp:
+            if bottom - top <= (2.6 if own_head else 1.4) * sp:
                 continue
             # A real head can merge with its own flag into one blob, but it's then the blob's end
             # nearest the stem's base (its bottom for an up-stem, top for a down-stem).
-            if (st.up and abs(h.y1 - bottom) <= 0.3 * sp) or (not st.up and abs(h.y0 - top) <= 0.3 * sp):
+            if own_head and ((st.up and abs(h.y1 - bottom) <= 0.3 * sp) or (not st.up and abs(h.y0 - top) <= 0.3 * sp)):
                 continue
             if (st.up and abs(top - st.y0) <= 0.6 * sp) or (not st.up and abs(bottom - st.y1) <= 0.6 * sp):
                 return True
@@ -596,6 +642,72 @@ class ShapeNotePage:
         runs = sum(1 for n in lengths if n >= 0.25 * sp)
         return runs if runs >= 2 else 0
 
+    def _flag_strokes(self, st: Stem, heads: list[Head]) -> int:
+        """2 when two flag strokes run side by side a little way out from the stem's tip.
+
+        Against the stem the strokes of a compact double flag are one mass of ink, so look at
+        the columns just past it, where they have parted (and before the curl joins them again).
+        Only ink that hangs from the tip counts (not a neighbouring note, a dot or a word)."""
+        sp = self.sp
+        tip_y = st.y0 if st.up else st.y1
+        ya = max(0, int(tip_y - (0.3 if st.up else 3.2) * sp))
+        yb = int(tip_y + (3.2 if st.up else 0.3) * sp)
+        for h in heads:  # stay clear of the note's own heads at the other end of the stem
+            if st.up:
+                yb = min(yb, int(h.y0) - 2)
+            else:
+                ya = max(ya, int(h.y1) + 2)
+        bx = max(0, st.x - 2)
+        box = self.residue[ya:yb, bx : int(st.x + 1.6 * sp)]
+        if yb - ya < sp or not box.size:
+            return 0
+        lbl_b, _ = ndi.label(box, structure=np.ones((3, 3)))
+        tip_row = int(tip_y - ya)
+        ids = set(np.unique(lbl_b[max(0, tip_row - int(0.5 * sp)) : tip_row + int(0.5 * sp), :5])) - {0}
+        if not ids:
+            return 0
+        flag = np.isin(lbl_b, list(ids))
+        # A flag hangs from the tip towards the head; ink beyond the tip is another note's.
+        if st.up:
+            edge = max(0, tip_row - 2)
+            beyond = flag[max(0, edge - 3) : edge].any(axis=0) if edge else np.zeros(flag.shape[1], dtype=bool)
+            flag[:edge] = False
+        else:
+            edge = min(flag.shape[0], tip_row + 3)
+            beyond = flag[edge : edge + 3].any(axis=0)
+            flag[edge:] = False
+        seen = 0
+        for x in range(st.x + 3, min(self.W, st.x + int(0.8 * sp))):
+            if x - bx >= flag.shape[1]:
+                break
+            col, ink = flag[:, x - bx].copy(), self.img[ya:yb, x]
+            if beyond[x - bx]:
+                # ink that carries on past the tip here is the other note's: drop the run it is part of
+                rows = range(edge, len(col)) if st.up else range(edge - 1, -1, -1)
+                for r in rows:
+                    if not col[r]:
+                        break
+                    col[r] = False
+            # runs of flag ink; a staff line erased through a stroke does not split it in two
+            runs, n, gap_ink = [], 0, True
+            for on, im in zip(col, ink):
+                if on:
+                    if n and not gap_ink:
+                        runs.append(n)
+                        n = 0
+                    n += 1
+                    gap_ink = True
+                elif n:
+                    gap_ink = gap_ink and bool(im)
+            if n:
+                runs.append(n)
+            seen = seen + 1 if sum(1 for r in runs if r >= 0.2 * sp) >= 2 else 0
+            # (side by side for a good stretch: the tail of another note's flag crossing the tip
+            # is a wedge that is gone within a few columns)
+            if seen >= max(4, int(0.3 * sp)):
+                return 2
+        return 0
+
     def find_rests(self) -> None:
         """Quarter rests: a tall zig-zag about 2.5 spacings high and 1 wide, inside the staff, touching no stem."""
         sp = self.sp
@@ -627,6 +739,10 @@ class ShapeNotePage:
             if sl[1].start < key_end.get(staff, self.clef_end) or sl[1].start < first_note.get(staff, 0):
                 continue  # key or time signature (a rest before a line's first note isn't recognised)
             if any(h_.x0 - 2 < sl[1].stop and h_.x1 + 2 > sl[1].start and h_.y0 < sl[0].stop and h_.y1 > sl[0].start for h_ in self.heads):
+                continue
+            # A sharp or natural already read as one (two strokes with their bars) is not a rest.
+            if any(s_ == staff and sl[1].start - 2 <= x <= sl[1].stop + 2 and sl[0].start <= y <= sl[0].stop
+                   for _, s_, x, y in getattr(self, "sign_pairs", [])):
                 continue
             mask = lbl[sl] == i
             # A rest is drawn with a thick body; a stray stem or letter is thin.
@@ -1165,10 +1281,19 @@ class ShapeNotePage:
             # printed under the main line) can touch: let Tesseract find the lines in that case.
             # (only when the words aren't typed text in a PDF's text layer)
             typed = bool(self.chars) and bool(self._lyric_chars(y0 + max(0, a - 4), y0 + b + 4))
-            text_rows = [(a, b)] if typed else (_text_line_rows(band, sp) or [(a, b)])
-            a, b = text_rows[0]
-            full = band
-            band = full[max(0, a - 4) : b + 4]
+            # Lines printed close together overlap row by row (a comma of the upper one beside an
+            # accent of the lower one): tell them apart letter by letter where that works.
+            split = None if typed else _split_text_lines(band, sp)
+            if split:
+                (main, r1), (lower, r2) = split
+                text_rows, full = [r1, r2], lower
+                a, b = r1
+                band = main[max(0, a - 4) : b + 4]
+            else:
+                text_rows = [(a, b)] if typed else (_text_line_rows(band, sp) or [(a, b)])
+                a, b = text_rows[0]
+                full = band
+                band = full[max(0, a - 4) : b + 4]
             text_chars = self._lyric_chars(y0 + max(0, a - 4), y0 + b + 4) if self.chars else []
             syl = _syllables_from_chars([(c["ch"], c["x0"], c["x1"]) for c in text_chars]) if text_chars else _ocr_syllables(band)
             if text_chars:
@@ -1526,6 +1651,48 @@ def _text_line_rows(band: np.ndarray, sp: float) -> list[tuple[int, int]]:
             t = mid
         rows.append((t, b))
     return rows
+
+
+def _split_text_lines(band: np.ndarray, sp: float):
+    """Two lines of words in a lyric band, each as (the band with only that line's marks, its rows).
+
+    Letters are grouped by height on the page (the two lines' letters sit well apart even when
+    accents, commas and descenders overlap); small marks go with the line they start in.
+    None unless there are clearly two lines."""
+    lbl, _ = ndi.label(band, structure=np.ones((3, 3)))
+    # (marks reaching the band's edge are notes, stems and flags poking in from the staves)
+    H = band.shape[0]
+    objs = [(i, sl) for i, sl in enumerate(ndi.find_objects(lbl), start=1)
+            if sl is not None and sl[0].start > 1 and sl[0].stop < H - 1]
+    letters = [(i, sl) for i, sl in objs if 0.7 * sp <= sl[0].stop - sl[0].start <= 2.6 * sp and sl[1].stop - sl[1].start <= 3 * sp]
+    if len(letters) < 6:
+        return None
+    letters.sort(key=lambda o: o[1][0].stop)  # by baseline (ascenders vary the top, few letters descend)
+    gaps = [(letters[k + 1][1][0].stop - letters[k][1][0].stop, k) for k in range(len(letters) - 1)]
+    gap, k = max(gaps)
+    up, low = letters[: k + 1], letters[k + 1 :]
+    if gap < 1.2 * sp or min(len(up), len(low)) < 4:
+        return None
+    base_up = float(np.median([sl[0].stop for _, sl in up]))
+    top_low = float(np.median([sl[0].start for _, sl in low]))
+    if top_low - base_up < -0.6 * sp:  # not one line above the other
+        return None
+    # Letters of the two lines that touch are one mark across both: leave those to Tesseract's line finding.
+    if any(sl[0].start < base_up - 0.3 * sp and sl[0].stop > top_low + 0.3 * sp for _, sl in objs):
+        return None
+    out = []
+    upper_ids = {i for i, _ in up}
+    lower_ids = {i for i, _ in low}
+    for i, sl in objs:
+        if i in upper_ids or i in lower_ids:
+            continue
+        # a comma or hyphen of the upper line starts at or above its baseline; an accent of the lower one, below it
+        (upper_ids if sl[0].start <= base_up + 0.1 * sp else lower_ids).add(i)
+    for ids, group in ((upper_ids, up), (lower_ids, low)):
+        mask = np.isin(lbl, list(ids))
+        # the line's rows are its letters' (as Tesseract's line box is), not a stray mark's
+        out.append((mask, (min(sl[0].start for _, sl in group), max(sl[0].stop for _, sl in group))))
+    return out
 
 
 def _ocr_chars(band: np.ndarray) -> list[tuple[str, float, float]]:

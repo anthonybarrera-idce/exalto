@@ -38,7 +38,8 @@ function headOf(heads: Head[], box: Box): Head | null {
 export function noteSpot(page: Page | undefined, note: Note | undefined): Box | null {
   const box = note?.box
   if (!box) return null
-  if (!page?.heads?.length || isRest(note.pitch)) return box
+  // (a note added by hand shows where its square was put)
+  if (!page?.heads?.length || isRest(note.pitch) || note.added) return box
   const head = headOf(page.heads, box)
   const from = head && step(head.pitch)
   const to = step(note.pitch)
@@ -83,7 +84,7 @@ export function editedNotes(page: Page | undefined, saved?: Page): EditedNote[] 
     VOICES.forEach((voice) =>
       m[voice].forEach((n) => {
         const spot = noteSpot(page, n)
-        if (!n.box || !spot) return
+        if (!n.box || !spot || n.added) return
         const head = page.heads?.length ? headOf(page.heads, n.box) : null
         const offHead = !!head && (isRest(n.pitch) || step(head.pitch) !== step(n.pitch))
         const was = saved?.measures[mi]?.[voice].find((o) => sameBox(o.box, n.box))

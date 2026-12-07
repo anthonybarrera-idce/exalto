@@ -418,6 +418,17 @@ ipcMain.handle("hymns:saveLyrics", async (_e, slug: string, text: string, sectio
   return true
 })
 
+// The reviewer has looked at the lyric corrections: the hymns list stops counting them as "to review".
+// (A new conversion writes review.json afresh, so its corrections count again.)
+ipcMain.handle("hymns:lyricsReviewed", async (_e, slug: string) => {
+  const file = join(inOutDir(slug), "review.json")
+  const review = JSON.parse(await readFile(file, "utf8"))
+  if (review.lyricsReviewed) return true
+  review.lyricsReviewed = true
+  await writeFile(file, JSON.stringify(review, null, 2))
+  return true
+})
+
 // Save syllables edited on the notes, then rewrite the MusicXML/MIDI from them.
 ipcMain.handle("hymns:saveSyllables", async (_e, slug: string, pages: unknown[]) => {
   const dir = inOutDir(slug)

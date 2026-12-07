@@ -1,4 +1,4 @@
-import { CloudUpload, Download, Loader2, Music, Sparkles, Trash2 } from "lucide-react"
+import { CloudUpload, Download, Loader2, Music, Search, Sparkles, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import type { PageId } from "@/App"
@@ -9,11 +9,14 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useAuth } from "@/hooks/use-auth"
 import { useLocale } from "@/hooks/use-locale"
 import { useStudio } from "@/hooks/use-studio"
-import { studio } from "@/lib/studio"
+import { studio, toReview } from "@/lib/studio"
+
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
 
 /** The name of the project being viewed: "All hymns", "No project", or the project's own name. */
 export function useViewName() {
@@ -27,13 +30,20 @@ export function useViewName() {
  * Open one to work on it, move hymns between projects, read one again with AI, or delete it.
  */
 export function HymnsPage({ go }: { go: (p: PageId) => void }) {
-  const { job, hymns, select, remove, reprocess, visible, view, workflows, moveToWorkflow } = useStudio()
+  const { job, hymns, select, remove, reprocess, visible: inView, view, workflows, moveToWorkflow } = useStudio()
   const { canUpload: canEditLibrary } = useAuth()
   const { t, plural } = useLocale()
   const title = useViewName()
   const workflowOptions = useWorkflowOptions()
+  // Search the hymns of the project being viewed, by title (accents and case don't matter).
+  const [q, setQ] = useState("")
+  const words = useMemo(() => fold(q).split(/\s+/).filter(Boolean), [q])
+  const visible = useMemo(() => (words.length ? inView.filter((h) => words.every((w) => fold(h.title).includes(w))) : inView), [inView, words])
   const [checked, setChecked] = useState<Set<string>>(new Set())
-  useEffect(() => setChecked(new Set()), [view])
+  useEffect(() => {
+    setChecked(new Set())
+    setQ("")
+  }, [view])
   const shownChecked = visible.filter((h) => checked.has(h.slug)).map((h) => h.slug)
   const toggle = (slug: string, on: boolean) =>
     setChecked((cur) => {
@@ -113,6 +123,15 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
           <Button variant="ghost" size="sm" onClick={() => setChecked(new Set())}>{t("bulk.clear")}</Button>
         </div>
       )}
+      {inView.length > 0 && (
+        <div className="mb-3 flex items-center gap-3">
+          <div className="relative w-80">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input type="search" className="pl-9" placeholder={t("hymns.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          {words.length > 0 && <span className="text-xs tabular-nums text-muted-foreground">{t("hymns.searchCount", { shown: visible.length, total: inView.length })}</span>}
+        </div>
+      )}
       <Card className="gap-0 overflow-hidden py-0">
         <Row
           head
@@ -145,8 +164,8 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
                 />
               </button>,
               h.kind === "lyrics" ? "—" : t("import.measuresShort", { measures: h.measures }),
-              h.flagged.length || h.corrections.length ? (
-                <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{t("import.doneReview", { count: h.flagged.length + h.corrections.length })}</Badge>
+              toReview(h) ? (
+                <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{t("import.doneReview", { count: toReview(h) })}</Badge>
               ) : (
                 <Badge className="bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300">{t("import.done")}</Badge>
               ),
@@ -184,7 +203,7 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
           />
         ))}
         {!hymns.length && !job.running && <div className="p-8 text-center text-sm text-muted-foreground">{t("shell.noHymns")}</div>}
-        {hymns.length > 0 && !visible.length && !job.running && <div className="p-8 text-center text-sm text-muted-foreground">{t("workflows.emptyView")}</div>}
+        {hymns.length > 0 && !visible.length && !job.running && <div className="p-8 text-center text-sm text-muted-foreground">{t(inView.length ? "hymns.searchNone" : "workflows.emptyView")}</div>}
       </Card>
 
       {uploading && <BatchUploadDialog slugs={uploading} onClose={() => setUploading(null)} />}

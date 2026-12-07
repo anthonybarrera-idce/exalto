@@ -229,6 +229,21 @@ def repair_note_syllables(notes: list[dict], line_words: set[str]) -> None:
 def correct_line(line: str) -> tuple[str, list[tuple[str, str]]]:
     changes: list[tuple[str, str]] = []
     line = re.sub(r"([,;:!?])(?=[A-Za-zÁÉÍÓÚÑáéíóúñ¡¿])", r"\1 ", line)  # space after punctuation
+    # An opening "¡" with no closing "!": the OCR read the "!" as a letter ("¡Yo volarél").
+    if "¡" in line and "!" not in line:
+        m = re.search(r"([A-Za-zÁÉÍÓÚÑáéíóúñ]+)([lI1|])\s*$", line)
+        if m and is_known(m.group(1)) and not is_known(m.group(1) + m.group(2)):
+            changes.append((m.group(0).strip(), m.group(1) + "!"))
+            line = line[: m.start()] + m.group(1) + "!"
+    # A short word in capitals among lower-case words is a misread ("¡YO volaré"), not a Roman numeral.
+    if re.search(r"[a-záéíóúñ]{3}", line):
+        def lower(m):
+            w = m.group(0)
+            if re.fullmatch(r"[IVX]+", w):
+                return w
+            changes.append((w, w.capitalize()))
+            return w.capitalize()
+        line = re.sub(r"(?<![A-Za-zÁÉÍÓÚÑáéíóúñ])[A-ZÁÉÍÓÚÑ]{2,3}(?![A-Za-zÁÉÍÓÚÑáéíóúñ])", lower, line)
 
     def fix(m):
         old = m.group(0)

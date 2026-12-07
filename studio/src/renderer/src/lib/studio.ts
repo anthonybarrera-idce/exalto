@@ -8,7 +8,8 @@ declare global {
 export const studio = window.studio
 
 export type Box = [number, number, number, number]
-export type Note = { pitch: string; dur: number; box?: Box; tie?: "start" | "stop" | "continue" | null; syllable?: string | null; syllabic?: "single" | "begin" | "middle" | "end" | null }
+/** box: the notehead's square on the page image. added: placed by hand on the page (the converter missed it). */
+export type Note = { pitch: string; dur: number; box?: Box; added?: boolean; tie?: "start" | "stop" | "continue" | null; syllable?: string | null; syllabic?: "single" | "begin" | "middle" | "end" | null }
 export type Measure = { soprano: Note[]; alto: Note[]; tenor: Note[]; bass: Note[]; pickup?: boolean; box?: Box }
 export type Head = { x0: number; y0: number; x1: number; y1: number; pitch: string; ok: boolean; staff: number }
 /** A notehead whose shape didn't match its pitch (centre point on the page image). */
@@ -23,10 +24,15 @@ export type Review = {
   key_fifths: number
   time_signature: string
   corrections: { from: string; to: string }[]
+  /** the reviewer saved the lyrics or marked the corrections as right: they no longer count as "to review" */
+  lyricsReviewed?: boolean
   flagged: { page: number; x: number; y: number; pitch: string }[]
   warnings: string[]
   files: Record<string, string>
 }
+/** What is still waiting for a look: open note flags, and lyric corrections nobody has checked yet. */
+export const toReview = (r: Pick<Review, "flagged" | "corrections" | "lyricsReviewed">) =>
+  r.flagged.length + (r.lyricsReviewed ? 0 : r.corrections.length)
 /** workflow: id of the workflow it was sorted into (workflows.json), null when unsorted. */
 export type HymnSummary = Review & { slug: string; updatedAt: number; workflow: string | null }
 export type Workflow = { id: string; name: string }

@@ -15,6 +15,8 @@ type Props = {
   showOk: boolean
   /** Notes changed by hand: marked (in green) where they sit now, linked to where the head was found */
   edited?: { box: Box; from: Box; moved: boolean; label: string }[]
+  /** Notes sounding right now during playback (lit in amber) */
+  sounding?: Box[]
   /** The selected measure's box (shaded) */
   measure?: Box | null
   /** The selected note's box (ringed and labelled) */
@@ -28,22 +30,42 @@ type Props = {
   focusKey?: string
   /** A click (not a drag) on the page, in page pixels: select the note or measure there */
   onPick?: (x: number, y: number) => void
+  /** Notes added by hand: their squares (in violet) */
+  added?: { box: Box; label: string }[]
+  /** Add mode: a click marks a notehead at that point, a drag draws its square */
+  adding?: boolean
+  onAdd?: (box: Box | null, x: number, y: number) => void
+  /** The selected note's square can be dragged to move it and resized by its corners */
+  editable?: boolean
+  /** resized: a corner was dragged (the square's centre is no longer where the notehead was marked) */
+  onEdit?: (box: Box, resized: boolean) => void
 }
+
+type Gesture =
+  | { kind: "pan"; x: number; y: number; vx: number; vy: number; moved: boolean }
+  | { kind: "draw" | "move" | "resize"; x: number; y: number; px: number; py: number; from: Box; corner: number; moved: boolean }
 
 const MAX = 8
 const EDITED = "#059669"
+const ADDED = "#7c3aed"
+const SOUNDING = "#f59e0b"
+const MIN_BOX = 8 // page pixels: the smallest square a note can have
+const norm = (b: Box): Box => [Math.round(Math.min(b[0], b[2])), Math.round(Math.min(b[1], b[3])), Math.round(Math.max(b[0], b[2])), Math.round(Math.max(b[1], b[3]))]
 
 /**
  * The page image with the detected noteheads drawn on top, zoomable and pannable:
  * pinch or ⌘/Ctrl + scroll to zoom at the pointer, scroll or drag to pan, buttons to zoom/fit.
  */
-export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], measure, note, label, pulse = 0, follow, focusKey, onPick }: Props) {
+export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], sounding = [], measure, note, label, pulse = 0, follow, focusKey, onPick, added = [], adding = false, onAdd, editable = false, onEdit }: Props) {
   const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const [cw, setCw] = useState(0)
   const [view, setView] = useState<View>({ s: 1, x: 0, y: 0 })
   const [animate, setAnimate] = useState(false)
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null)
+  const drag = useRef<Gesture | null>(null)
+  // The square being drawn, moved or resized (shown live; the change is made on release)
+  const [live, setLive] = useState<{ kind: "draw" | "move" | "resize"; box: Box } | null>(null)
+  const [hover, setHover] = useState<"move" | "nwse" | "nesw" | null>(null)
 
   const base = cw / W // page px → screen px at scale 1 (page as wide as the frame)
   const full = cw * (H / W)
@@ -108,7 +130,8 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], m
 
   // Follow the selection: the note with its measure around it, or the whole measure.
   useEffect(() => {
-    if (!follow) return
+    // (not while marking notes: the page stays put so the next one can be clicked)
+    if (!follow || adding) return
     if (note && measure) {
       // Note in the middle, about a third of the measure wide, its whole system's height.
       const span = Math.max((measure[2] - measure[0]) / 3, (note[2] - note[0]) * 10)
@@ -140,6 +163,22 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], m
 
   const k = base * view.s // page px → screen px now
   const sw = (px: number) => px / k // a stroke `px` screen pixels wide, in page units
+  const ring = live && live.kind !== "draw" ? live.box : note
+  const canEdit = editable && !!note && !!onEdit
+  const toPage = (e: { clientX: number; clientY: number; currentTarget: Element }): [number, number] => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return [(e.clientX - r.left - view.x) / k, (e.clientY - r.top - view.y) / k]
+  }
+  // What of the selected note's square is under a point: a corner (0-3: ↖ ↗ ↘ ↙), its body (4), or nothing (-1).
+  const grip = (px: number, py: number): number => {
+    if (!canEdit || !note) return -1
+    const pad = sw(5)
+    const [x0, y0, x1, y1] = [note[0] - pad, note[1] - pad, note[2] + pad, note[3] + pad]
+    const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    const c = corners.findIndex(([cx, cy]) => Math.hypot(cx - px, cy - py) <= sw(9))
+    if (c >= 0) return c
+    return px >= x0 && px <= x1 && py >= y0 && py <= y1 ? 4 : -1
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -147,33 +186,71 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], m
         ref={box}
         className={cn(
           "relative overflow-hidden rounded-md border bg-white select-none",
-          onPick ? "cursor-pointer" : view.s > MIN + 0.001 && "cursor-grab active:cursor-grabbing",
-          onPick && view.s > MIN + 0.001 && "active:cursor-grabbing",
+          hover === "move" ? "cursor-move" : hover === "nwse" ? "cursor-nwse-resize" : hover === "nesw" ? "cursor-nesw-resize" : adding ? "cursor-crosshair" : onPick ? "cursor-pointer" : view.s > MIN + 0.001 && "cursor-grab active:cursor-grabbing",
+          !hover && !adding && onPick && view.s > MIN + 0.001 && "active:cursor-grabbing",
         )}
         style={{ height: ch || undefined }}
         onPointerDown={(e) => {
           if (e.button !== 0) return
-          drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }
+          const [px, py] = toPage(e)
+          const g = grip(px, py)
+          const at = { x: e.clientX, y: e.clientY, px, py, moved: false }
+          if (g >= 0 && note) drag.current = { kind: g === 4 ? "move" : "resize", ...at, from: note, corner: g }
+          else if (adding && onAdd) drag.current = { kind: "draw", ...at, from: [px, py, px, py], corner: 2 }
+          else drag.current = { kind: "pan", x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }
           ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
           const d = drag.current
-          if (!d) return
+          const [px, py] = toPage(e)
+          if (!d) {
+            const g = grip(px, py)
+            const h = g < 0 ? null : g === 4 ? "move" : g % 2 === 0 ? "nwse" : "nesw"
+            if (h !== hover) setHover(h)
+            return
+          }
           if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true
-          if (!d.moved || view.s <= MIN + 0.001) return
-          setAnimate(false)
-          setView(clamp({ s: view.s, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }))
+          if (!d.moved) return
+          if (d.kind === "pan") {
+            if (view.s <= MIN + 0.001) return
+            setAnimate(false)
+            setView(clamp({ s: view.s, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }))
+          } else if (d.kind === "draw") setLive({ kind: "draw", box: norm([d.px, d.py, px, py]) })
+          else if (d.kind === "move") {
+            const [dx, dy] = [px - d.px, py - d.py]
+            setLive({ kind: "move", box: norm([d.from[0] + dx, d.from[1] + dy, d.from[2] + dx, d.from[3] + dy]) })
+          } else {
+            // The dragged corner follows the pointer; the opposite one stays.
+            const b: Box = [...d.from]
+            const left = d.corner === 0 || d.corner === 3
+            const top = d.corner === 0 || d.corner === 1
+            b[left ? 0 : 2] = left ? Math.min(px, b[2] - MIN_BOX) : Math.max(px, b[0] + MIN_BOX)
+            b[top ? 1 : 3] = top ? Math.min(py, b[3] - MIN_BOX) : Math.max(py, b[1] + MIN_BOX)
+            setLive({ kind: "resize", box: norm(b) })
+          }
         }}
         onPointerUp={(e) => {
           const d = drag.current
+          const box = live?.box
           drag.current = null
-          // A click (no drag) picks what's under the pointer.
-          if (d && !d.moved && onPick && e.detail < 2) {
-            const r = e.currentTarget.getBoundingClientRect()
-            onPick((e.clientX - r.left - view.x) / k, (e.clientY - r.top - view.y) / k)
-          }
+          setLive(null)
+          if (!d) return
+          const [px, py] = toPage(e)
+          if (d.kind === "draw") {
+            // A drag draws the square; a click marks a notehead-sized one at the point.
+            const drawn = d.moved && box && box[2] - box[0] >= MIN_BOX && box[3] - box[1] >= MIN_BOX
+            if (d.moved ? drawn : e.detail < 2) onAdd?.(drawn ? box : null, px, py)
+          } else if (d.kind !== "pan" && d.moved) {
+            if (box) onEdit?.(box, d.kind === "resize")
+          } else if (!d.moved && onPick && e.detail < 2) onPick(px, py) // a click (no drag) picks what's under the pointer
         }}
+        onPointerCancel={() => {
+          drag.current = null
+          setLive(null)
+        }}
+        onPointerLeave={() => hover && setHover(null)}
         onDoubleClick={(e) => {
+          if (adding) return
           const r = e.currentTarget.getBoundingClientRect()
           zoomAt(view.s > 2.5 ? MIN / view.s : 2, e.clientX - r.left, e.clientY - r.top, true)
         }}
@@ -204,21 +281,39 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], m
                 </g>
               )
             })}
-            {note && (
+            {added.map((a, i) => (
+              <g key={`a${i}`}>
+                <rect x={a.box[0] - 3} y={a.box[1] - 3} width={a.box[2] - a.box[0] + 6} height={a.box[3] - a.box[1] + 6} fill={ADDED} fillOpacity={0.12} stroke={ADDED} strokeWidth={sw(2)} rx={3} />
+                <text x={a.box[2] + sw(5)} y={(a.box[1] + a.box[3]) / 2 + sw(4)} fill={ADDED} fontSize={sw(11)} fontWeight={700} stroke="#fff" strokeWidth={sw(3)} paintOrder="stroke">+ {a.label}</text>
+              </g>
+            ))}
+            {sounding.map((b, i) => (
+              <rect key={`s${i}`} x={b[0] - sw(5)} y={b[1] - sw(5)} width={b[2] - b[0] + sw(10)} height={b[3] - b[1] + sw(10)} fill={SOUNDING} fillOpacity={0.45} stroke="#d97706" strokeWidth={sw(2.5)} rx={sw(5)} />
+            ))}
+            {live?.kind === "draw" && (
+              <rect x={live.box[0]} y={live.box[1]} width={live.box[2] - live.box[0]} height={live.box[3] - live.box[1]} fill={ADDED} fillOpacity={0.12} stroke={ADDED} strokeWidth={sw(2)} strokeDasharray={`${sw(4)} ${sw(3)}`} rx={sw(3)} />
+            )}
+            {ring && (
               <g>
-                <circle key={pulse} cx={(note[0] + note[2]) / 2} cy={(note[1] + note[3]) / 2} r={sw(10)} fill="#0ea5e9" fillOpacity={0.35}>
-                  <animate attributeName="r" from={sw(8)} to={sw(34)} dur="0.7s" fill="freeze" />
-                  <animate attributeName="fill-opacity" from="0.45" to="0" dur="0.7s" fill="freeze" />
-                </circle>
-                <rect x={note[0] - sw(5)} y={note[1] - sw(5)} width={note[2] - note[0] + sw(10)} height={note[3] - note[1] + sw(10)} fill="#0ea5e9" fillOpacity={0.15} stroke="#0284c7" strokeWidth={sw(2.5)} rx={sw(5)} />
+                {!live && (
+                  <circle key={pulse} cx={(ring[0] + ring[2]) / 2} cy={(ring[1] + ring[3]) / 2} r={sw(10)} fill="#0ea5e9" fillOpacity={0.35}>
+                    <animate attributeName="r" from={sw(8)} to={sw(34)} dur="0.7s" fill="freeze" />
+                    <animate attributeName="fill-opacity" from="0.45" to="0" dur="0.7s" fill="freeze" />
+                  </circle>
+                )}
+                <rect x={ring[0] - sw(5)} y={ring[1] - sw(5)} width={ring[2] - ring[0] + sw(10)} height={ring[3] - ring[1] + sw(10)} fill="#0ea5e9" fillOpacity={0.15} stroke="#0284c7" strokeWidth={sw(2.5)} rx={sw(5)} />
+                {canEdit &&
+                  [[ring[0] - sw(5), ring[1] - sw(5)], [ring[2] + sw(5), ring[1] - sw(5)], [ring[2] + sw(5), ring[3] + sw(5)], [ring[0] - sw(5), ring[3] + sw(5)]].map(([hx, hy], i) => (
+                    <rect key={i} x={hx - sw(4)} y={hy - sw(4)} width={sw(8)} height={sw(8)} fill="#fff" stroke="#0284c7" strokeWidth={sw(1.5)} rx={sw(1.5)} />
+                  ))}
               </g>
             )}
           </svg>
         </div>
-        {note && label && (
+        {ring && label && (
           <div
             className="pointer-events-none absolute -translate-x-1/2 -translate-y-[calc(100%+10px)] whitespace-nowrap rounded-md bg-sky-600 px-2 py-0.5 text-xs font-medium text-white shadow"
-            style={{ left: view.x + ((note[0] + note[2]) / 2) * k, top: view.y + note[1] * k, transition: animate ? "left 300ms ease-out, top 300ms ease-out" : undefined }}
+            style={{ left: view.x + ((ring[0] + ring[2]) / 2) * k, top: view.y + ring[1] * k, transition: animate ? "left 300ms ease-out, top 300ms ease-out" : undefined }}
           >
             ♪ {label}
           </div>
