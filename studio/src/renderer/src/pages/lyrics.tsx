@@ -4,6 +4,8 @@ import { toast } from "sonner"
 import { Empty, PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import { PagesPanel } from "@/components/pages-panel"
 import { Card } from "@/components/ui/card"
 import { LyricsEditor } from "@/components/lyrics-editor"
 import { useStudio } from "@/hooks/use-studio"
@@ -98,6 +100,8 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
     refresh()
   }
 
+  const hasPages = detail.review.kind !== "lyrics" && detail.transcription.pages.length > 0
+
   return (
     <>
       <PageHeader
@@ -108,7 +112,14 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
         <Button variant="outline" disabled={!dirty} onClick={discard}>{t("lyrics.discard")}</Button>
         <Button disabled={!dirty} onClick={save}><Save />{t("lyrics.save")}</Button>
       </PageHeader>
-      <div className="grid grid-cols-[1fr_340px] gap-5">
+      {/* With page images: the slides on the left to check the words against, everything else on the right. */}
+      <div className={cn("grid gap-5", hasPages ? "grid-cols-2 items-start" : "grid-cols-[1fr_340px]")}>
+        {hasPages && (
+          <div className="sticky top-16">
+            <PagesPanel />
+          </div>
+        )}
+        <div className={cn(hasPages ? "flex min-w-0 flex-col gap-4" : "contents")}>
         <Card className="gap-3 p-5">
           <div className="flex items-center justify-between text-sm">
             <span className="font-semibold">{t("lyrics.text")}</span>
@@ -151,6 +162,7 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
               {otherNotes.map((w, i) => <p key={i} className="text-muted-foreground">{w}</p>)}
             </Card>
           )}
+        </div>
         </div>
       </div>
       {detail.review.kind !== "lyrics" && (

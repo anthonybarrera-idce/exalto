@@ -73,7 +73,7 @@ class Head:
     stems: list["Stem"] = field(default_factory=list)
     dotted: bool = False
     shape_ok: bool = True
-    rest: bool = False  # a quarter rest stored as a "head" so it takes part in voice timing
+    rest: bool = False  # a rest (quarter or eighth) stored as a "head" so it takes part in voice timing
     tuplet: float = 1.0  # 2/3 inside a triplet
     rest_dur: float = 1.0  # length of a rest, in quarter notes
 
@@ -120,6 +120,26 @@ def vertical_runs(b: np.ndarray) -> np.ndarray:
 
 def horizontal_runs(b: np.ndarray) -> np.ndarray:
     return vertical_runs(b.T).T
+
+
+def _eighth_rest_shape(mask: np.ndarray, sp: float) -> bool:
+    """Is this mark an eighth rest: a dot at the top left, and below it only a thin stroke that comes down
+    from the top right corner? (A time-signature digit, a flat or a letter has wide or doubled strokes.)"""
+    h, w = mask.shape
+    low = mask[int(0.55 * h):].sum(axis=1)
+    # Lower half: one thin stroke in every row.
+    if (low == 0).mean() > 0.15 or (low > 0.3 * sp).mean() > 0.05:
+        return False
+    # Upper left: the dot, about half a spacing each way.
+    dot = mask[: int(0.5 * h), : int(0.6 * w)]
+    if (dot.sum(axis=1) >= 0.3 * sp).sum() < 0.25 * sp or (dot.sum(axis=0) >= 0.3 * sp).sum() < 0.25 * sp:
+        return False
+    # The stroke starts at the top right and ends further left.
+    top_x = np.flatnonzero(mask[: max(1, int(0.2 * h))].any(axis=0))
+    bottom_x = np.flatnonzero(mask[-max(1, int(0.15 * h)):].any(axis=0))
+    if not len(top_x) or not len(bottom_x):
+        return False
+    return bool(top_x.max() >= 0.8 * w and 0.25 * w <= bottom_x.mean() <= top_x.max() - 0.15 * w)
 
 
 # --------------------------------------------------------------------------- page reader
@@ -753,6 +773,50 @@ class ShapeNotePage:
                 continue
             self.heads.append(Head(sl[1].start, sl[0].start, sl[1].stop, sl[0].stop, filled=True,
                                    mask=mask, staff=staff, rest=True))
+
+    def find_eighth_rests(self) -> None:
+        """Eighth rests: a round dot at the top left and a thin stroke slanting down from the top right,
+        about 1.8 spacings high and 1 wide, inside the staff, touching no head or stem."""
+        sp = self.sp
+        first_note: dict[int, float] = {}
+        for h_ in self.heads:
+            if not h_.rest:
+                first_note[h_.staff] = min(first_note.get(h_.staff, 1e9), h_.x0)
+        lbl, _ = ndi.label(self.nostaff, structure=np.ones((3, 3)))
+        for i, sl in enumerate(ndi.find_objects(lbl), start=1):
+            if sl is None:
+                continue
+            h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            if not (1.5 * sp <= h <= 2.2 * sp and 0.75 * sp <= w <= 1.25 * sp) or sl[1].start < self.clef_end:
+                continue
+            staff = self._nearest_staff((sl[0].start + sl[0].stop) / 2)
+            if staff is None:
+                continue
+            st_ = self.staves[staff]
+            # Inside the staff (a voice's own rest may sit a line above or below the middle).
+            if sl[0].start < st_.top - 0.6 * sp or sl[0].stop > st_.bottom + 0.6 * sp:
+                continue
+            mask = lbl[sl] == i
+            # Before a line's first note are the key and time signature. A pickup's rest is there too: it has
+            # the staff to itself from top to bottom, while a time-signature digit has the other digit above or below.
+            if sl[1].start < first_note.get(staff, 0):
+                band = self.nostaff[int(st_.top) : int(st_.bottom) + 1, sl[1].start : sl[1].stop].copy()
+                a = max(0, sl[0].start - int(st_.top))
+                band[a : a + h][mask[: band.shape[0] - a]] = False
+                if band.sum() > 0.25 * sp * sp:
+                    continue
+            if any(h_.x0 - 2 < sl[1].stop and h_.x1 + 2 > sl[1].start and h_.y0 < sl[0].stop and h_.y1 > sl[0].start for h_ in self.heads):
+                continue  # part of a note, or already read as a quarter rest
+            if any(s_ == staff and sl[1].start - 2 <= x <= sl[1].stop + 2 and sl[0].start <= y <= sl[0].stop
+                   for _, s_, x, y in getattr(self, "sign_pairs", [])):
+                continue
+            if any(sl[1].start - 2 <= st.x <= sl[1].stop + 2 and st.y0 < sl[0].stop and st.y1 > sl[0].start
+                   and (st.y1 - st.y0) > 1.2 * h for st in self.stems):
+                continue
+            if not _eighth_rest_shape(mask, sp):
+                continue
+            self.heads.append(Head(sl[1].start, sl[0].start, sl[1].stop, sl[0].stop, filled=True,
+                                   mask=mask, staff=staff, rest=True, rest_dur=0.5))
 
     def _count_beams(self) -> None:
         """Beamed eighths/sixteenths: a beam is a thick bar (≈0.35–0.75 spacing) joining stem tips.
@@ -1432,6 +1496,7 @@ class ShapeNotePage:
             self.filter_heads()
             self.read_key()
             self.find_rests()
+            self.find_eighth_rests()
             self.assign_pitches()
             self.apply_triplets()
             self.check_shapes()

@@ -16,7 +16,8 @@ export function SheetPages({ pages }: { pages: SheetPage[] }) {
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} maximumZoomScale={4} minimumZoomScale={1} bouncesZoom>
       {pages.map((p, i) => (
-        <View key={p.url} style={[styles.page, { aspectRatio: p.width / p.height }]}>
+        // (by position: a repeated chorus lists the same image again)
+        <View key={i} style={[styles.page, { aspectRatio: p.width / p.height }]}>
           <Image
             source={{ uri: p.url }}
             style={StyleSheet.absoluteFill}

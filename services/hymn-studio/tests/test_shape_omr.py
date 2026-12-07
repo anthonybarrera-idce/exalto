@@ -186,3 +186,18 @@ def test_heads_centred_on_a_staff_line_are_not_lost():
     assert all(n["pitch"] != "REST" for v in ("soprano", "alto") for n in second[v])
     # each voice sings its own head on the first beat
     assert first["soprano"][0]["box"] != first["alto"][0]["box"]
+
+
+def test_eighth_rests_at_a_line_start_and_at_the_end_of_a_bar():
+    """Eighth rests (a dot with a thin slanted stroke) used to be skipped, leaving the voice half a beat short.
+
+    A Ti Y A Mí, slide 3: the men rest on the pickup while the women sing it (a rest before the line's
+    first note, where the key signature is), and all four voices rest on the last half beat of the line.
+    """
+    measures = read_page(str(PAGES / "a_ti_y_a_mi_eighth_rests.png"))["measures"]
+    pickup, last = measures[0], measures[4]
+    assert notes(pickup, "soprano") == ["Eb4/0.5"]
+    assert notes(pickup, "tenor") == notes(pickup, "bass") == ["REST/0.5"]
+    for v in ("soprano", "alto", "tenor", "bass"):
+        assert notes(last, v)[-1] == "REST/0.5", (v, notes(last, v))
+        assert sum(n["dur"] for n in last[v]) == 3

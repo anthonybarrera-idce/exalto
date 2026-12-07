@@ -4,7 +4,7 @@ import { auth, db, storage } from "@/lib/firebase"
 import { getOwnerScope } from "@/lib/library"
 import { studio, type HymnDetail } from "@/lib/studio"
 import { hymnNumberText } from "@/lib/hymn-number"
-import { optimizeSheet, sheetBlobs } from "@/lib/sheets"
+import { optimizeSheet, sheetSlides } from "@/lib/sheets"
 
 export const VOICES = ["soprano", "alto", "tenor", "bass"] as const
 export type UploadStep = { label: string; done: boolean; progress: number }
@@ -86,11 +86,14 @@ export const hasSheets = (detail: HymnDetail) => detail.review.kind !== "lyrics"
 
 /**
  * Uploads the hymn's page images to Storage `hymns/{id}/sheets/01.webp…`, shrunk first (lib/sheets.ts),
- * and removes pages left over from an earlier, longer upload. Returns them in reading order.
+ * and removes pages left over from an earlier, longer upload. Returns them in the deck's order:
+ * verse 1, the chorus, then each later verse, followed by the chorus again when the hymn repeats it
+ * (the same images listed again, so nothing is stored twice).
  */
 export async function uploadSheets(detail: HymnDetail, id: string, onProgress: (p: number) => void): Promise<SheetPage[]> {
-  const blobs = await sheetBlobs(detail.slug, detail.transcription.pages.length)
-  const pages: SheetPage[] = []
+  const { score, verses } = await sheetSlides(detail.slug, detail.transcription.pages.length)
+  const blobs = [...score, ...verses.flat()]
+  const up: SheetPage[] = []
   const kept = new Set<string>()
   for (const [i, blob] of blobs.entries()) {
     const img = await optimizeSheet(blob)
@@ -99,10 +102,10 @@ export async function uploadSheets(detail: HymnDetail, id: string, onProgress: (
     await new Promise<void>((ok, fail) =>
       task.on("state_changed", (s) => onProgress((i + s.bytesTransferred / Math.max(1, s.totalBytes)) / blobs.length), fail, () => ok()),
     )
-    pages.push({ url: await getDownloadURL(task.snapshot.ref), width: img.width, height: img.height })
+    up.push({ url: await getDownloadURL(task.snapshot.ref), width: img.width, height: img.height })
     kept.add(name)
   }
-  if (pages.length) {
+  if (up.length) {
     // Best effort: a leftover page is only wasted space, never shown (the hymn lists its pages).
     try {
       const all = await listAll(ref(storage, `hymns/${id}/sheets`))
@@ -110,6 +113,15 @@ export async function uploadSheets(detail: HymnDetail, id: string, onProgress: (
     } catch {
       /* ignore */
     }
+  }
+  // The score's last pages are the chorus (hymn.json `source.chorusPages`, written by the converter).
+  const nChorus = Math.min(score.length, Math.max(0, Number(detail.hymn.source?.chorusPages) || 0))
+  const chorus = detail.hymn.repeatChorus && nChorus < score.length ? up.slice(score.length - nChorus, score.length) : []
+  const pages = up.slice(0, score.length)
+  let at = score.length
+  for (const v of verses) {
+    pages.push(...up.slice(at, at + v.length), ...chorus)
+    at += v.length
   }
   return pages
 }
@@ -120,9 +132,16 @@ export async function uploadSheets(detail: HymnDetail, id: string, onProgress: (
  * New hymns start as drafts; an existing hymn keeps its status. A new hymn's doc is written first (as a draft,
  * with `ownerUid`), because the Storage rules let composers upload only the files of hymns they own.
  */
-/** Whether a converter file is among the ones ticked on Export; a .wav and its .m4a count as the same audio. */
-const isPicked = (picked: Set<string>, file: string) =>
-  picked.has(file) || picked.has(file.replace(/\.wav$/, ".m4a")) || picked.has(file.replace(/\.m4a$/, ".wav"))
+/**
+ * The hymn's files to send, limited to the ones ticked (Export's list, or the batch dialog's kinds).
+ * A file counts only by its own tick. The one exception: a hymn that has just the .wav of an audio
+ * (no .m4a was made) sends it when the .m4a's name was ticked, since that is the name the lists use.
+ */
+export function pickedFiles(detail: HymnDetail, id: string, picked?: Set<string>) {
+  const files = hymnFiles(detail, id)
+  if (!picked) return files
+  return files.filter((f) => picked.has(f.file) || (f.file.endsWith(".wav") && picked.has(f.file.replace(/\.wav$/, ".m4a"))))
+}
 
 export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[]) => void, picked?: Set<string>, opts: { sheets?: boolean } = {}) {
   const user = auth.currentUser
@@ -130,7 +149,7 @@ export async function uploadHymn(detail: HymnDetail, onStep: (steps: UploadStep[
   const { slug, hymn } = detail
   const id = hymnDocId(hymn.hymnalId, slug)
   // Only the files ticked on Export; the hymn and its lyrics are always written.
-  const files = hymnFiles(detail, id).filter((f) => !picked || isPicked(picked, f.file))
+  const files = pickedFiles(detail, id, picked)
 
   // The page images the notes were read from (the app's "Sheet music" view): only when asked for.
   const withSheets = !!opts.sheets && hasSheets(detail)

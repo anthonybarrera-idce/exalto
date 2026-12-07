@@ -1,9 +1,9 @@
 /**
  * The page images a hymn's notes were read from (the slides of its deck), made small for Exalto.
  *
- * They live in the hymn's folder as `pages/page{n}.png` (the pages the score was read from) and
- * `pages/verse{v}-{k}.png` (the same music again under the later verses). The mobile app shows them
- * in that order as the hymn's "Sheet music" view.
+ * They live in the hymn's folder as `pages/page{n}.png` (the pages the score was read from: verse 1,
+ * then the chorus) and `pages/verse{v}-{k}.png` (the same music again under the later verses). The
+ * mobile app shows them as the hymn's "Sheet music" view, in the deck's order.
  */
 import { asset } from "@/lib/studio"
 
@@ -23,24 +23,41 @@ async function load(slug: string, name: string): Promise<Blob | null> {
   }
 }
 
-/** The hymn's page images in reading order: the score's pages, then each later verse's. */
-export async function sheetBlobs(slug: string, scorePages: number): Promise<Blob[]> {
-  const out: Blob[] = []
-  for (let n = 1; n <= Math.min(scorePages, MAX_PAGES); n++) {
-    const b = await load(slug, `page${n}`)
-    if (!b) break
-    out.push(b)
-  }
-  if (!out.length) return out
+export type VerseSlide = { verse: number; k: number; name: string }
+
+/** The later verses' slides kept in the hymn's folder (`verse2-1`, `verse2-2`, `verse3-1`…), with their images. */
+export async function verseSlides(slug: string): Promise<(VerseSlide & { blob: Blob })[]> {
+  const out: (VerseSlide & { blob: Blob })[] = []
   // Verse numbers can start at 1 or 2 and are not always all there, so try each.
   for (let v = 1; v <= 12 && out.length < MAX_PAGES; v++) {
     for (let k = 1; out.length < MAX_PAGES; k++) {
-      const b = await load(slug, `verse${v}-${k}`)
-      if (!b) break
-      out.push(b)
+      const name = `verse${v}-${k}`
+      const blob = await load(slug, name)
+      if (!blob) break
+      out.push({ verse: v, k, name, blob })
     }
   }
   return out
+}
+
+/** The hymn's page images: the pages the score was read from, and each later verse's own slides. */
+export async function sheetSlides(slug: string, scorePages: number): Promise<{ score: Blob[]; verses: Blob[][] }> {
+  const score: Blob[] = []
+  for (let n = 1; n <= Math.min(scorePages, MAX_PAGES); n++) {
+    const b = await load(slug, `page${n}`)
+    if (!b) break
+    score.push(b)
+  }
+  const verses: Blob[][] = []
+  if (score.length) {
+    let last = -1
+    for (const s of await verseSlides(slug)) {
+      if (s.verse !== last) verses.push([])
+      last = s.verse
+      verses[verses.length - 1].push(s.blob)
+    }
+  }
+  return { score, verses }
 }
 
 /**

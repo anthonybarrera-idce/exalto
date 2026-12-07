@@ -212,7 +212,7 @@ function UploadCard({ detail, picked, go }: { detail: HymnDetail; picked: Set<st
               <Button variant="outline" onClick={() => setAttaching(true)} disabled={busy} title={t("attach.openHint")}>
                 <Link2 />{t("attach.open")}
               </Button>
-              {attaching && <AttachDialog slug={detail.slug} onClose={() => setAttaching(false)} />}
+              {attaching && <AttachDialog slug={detail.slug} picked={picked} sheets={sheets} onClose={() => setAttaching(false)} />}
             </>
           )}
           <p className="text-xs text-muted-foreground">{t("upload.signedInAs", { email: user.email ?? "" })}</p>

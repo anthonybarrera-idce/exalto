@@ -251,6 +251,7 @@ export function StepList({ steps, busy }: { steps: UploadStep[]; busy: boolean }
     "Piano · all voices": "upload.step.audio",
     "Score (MusicXML)": "upload.step.score",
     "Practice notes": "upload.step.practice",
+    "Sheet images": "upload.step.sheets",
     "Link to hymn": "attach.step.link",
   }
   const label = (l: string) => {
@@ -275,9 +276,9 @@ export function StepList({ steps, busy }: { steps: UploadStep[]; busy: boolean }
 
 type Props =
   /** From a converted hymn (Export): pick the existing hymn. */
-  | { slug: string; target?: undefined; onClose: () => void }
+  | { slug: string; target?: undefined; onClose: () => void; /** Export's ticked files and its sheet-images choice */ picked?: Set<string>; sheets?: boolean }
   /** From the library (a hymn without notes): pick the converted hymn. */
-  | { target: LibraryHymn; slug?: undefined; onClose: () => void }
+  | { target: LibraryHymn; slug?: undefined; onClose: () => void; picked?: undefined; sheets?: undefined }
 
 /** Attach a converted score to one existing hymn, with a before/after and a lyrics choice. */
 export function AttachDialog(props: Props) {
@@ -315,7 +316,7 @@ export function AttachDialog(props: Props) {
     if (now.hasScore && !confirm(t("attach.confirmReplace", { title: now.title }))) return
     setBusy(true)
     try {
-      const r = await attachNotes(detail, target, { replaceLyrics }, setSteps)
+      const r = await attachNotes(detail, target, { replaceLyrics, picked: props.picked, sheets: props.sheets }, setSteps)
       toast.success(t("attach.done", { title: now.title }), { description: t("attach.doneSub", { status: statusLabel(r.status) }) })
       setDone(true)
     } catch (e) {

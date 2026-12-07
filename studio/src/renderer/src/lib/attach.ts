@@ -3,7 +3,7 @@ import { db } from "@/lib/firebase"
 import { batchWithAudit, type LibraryHymn } from "@/lib/library"
 import { cleanLyrics } from "@/lib/lyric-blocks"
 import type { HymnDetail, HymnDoc, HymnSummary, LyricSection } from "@/lib/studio"
-import { hymnFiles, uploadFiles, VOICES, type UploadStep } from "@/lib/upload"
+import { hasSheets, hymnFiles, pickedFiles, SHEETS_LABEL, uploadFiles, uploadSheets, VOICES, type SheetPage, type UploadStep } from "@/lib/upload"
 import { hymnNumberText } from "@/lib/hymn-number"
 
 /**
@@ -167,18 +167,31 @@ const describe = (t: Pick<TargetNow, "title">, h: Pick<LibraryHymn, "number" | "
 export async function attachNotes(
   detail: HymnDetail,
   target: Pick<LibraryHymn, "id" | "number" | "label">,
-  opts: { replaceLyrics: boolean },
+  /** picked: only these files (Export's ticks); all of them when not given. sheets: also the page images (default yes). */
+  opts: { replaceLyrics: boolean; picked?: Set<string>; sheets?: boolean },
   onStep: (steps: UploadStep[]) => void,
 ) {
   const now = await readTarget(target.id)
   if (!now.exists) throw new Error("That hymn no longer exists in Exalto.")
-  const files = hymnFiles(detail, target.id)
-  if (!files.some((f) => f.key === "score")) throw new Error("This converted hymn has no score to attach.")
+  if (!hymnFiles(detail, target.id).some((f) => f.key === "score")) throw new Error("This converted hymn has no score to attach.")
+  const files = pickedFiles(detail, target.id, opts.picked)
+  const withSheets = opts.sheets !== false && hasSheets(detail)
 
-  const steps: UploadStep[] = [...files.map((f) => ({ label: f.label, done: false, progress: 0 })), { label: "Link to hymn", done: false, progress: 0 }]
+  const steps: UploadStep[] = [
+    ...files.map((f) => ({ label: f.label, done: false, progress: 0 })),
+    ...(withSheets ? [{ label: SHEETS_LABEL, done: false, progress: 0 }] : []),
+    { label: "Link to hymn", done: false, progress: 0 },
+  ]
   const report = () => onStep(steps.map((s) => ({ ...s })))
   report()
   const { urls, practiceVersion } = await uploadFiles(detail.slug, files, steps, report)
+  let sheetPages: SheetPage[] = []
+  if (withSheets) {
+    const at = files.length
+    sheetPages = await uploadSheets(detail, target.id, (p) => ((steps[at].progress = p), report()))
+    steps[at] = { ...steps[at], done: true, progress: 1 }
+    report()
+  }
 
   const action = opts.replaceLyrics ? "Added notes to hymn and replaced lyrics" : "Added notes to hymn"
   const { batch, uid } = batchWithAudit(action, describe(now, target))
@@ -188,6 +201,7 @@ export async function attachNotes(
     ...Object.fromEntries(VOICES.filter((v) => urls[v]).map((v) => [`practiceAudio.${v}`, urls[v]])),
     ...(urls.score ? { scoreUrl: urls.score } : {}),
     ...(urls.practice ? { practiceData: { url: urls.practice, version: practiceVersion } } : {}),
+    ...(sheetPages.length ? { sheetPages } : {}),
     ...(opts.replaceLyrics ? { lyrics: cleanLyrics(detail.hymn.lyrics), repeatChorus: !!detail.hymn.repeatChorus } : {}),
     // Which Studio conversion these notes came from, so the library can open it again.
     studioSlug: detail.slug,

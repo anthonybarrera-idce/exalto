@@ -66,7 +66,7 @@ export type HymnDoc = {
   tags: string[]
   repeatChorus: boolean
   lyrics: LyricSection[]
-  source?: { hymnalCode?: string | null }
+  source?: { hymnalCode?: string | null; /** how many of the score's last pages are the chorus */ chorusPages?: number }
 }
 
 /** Hymnals now live in Firestore, shared with the admin and the app (lib/hymnals.ts). */
