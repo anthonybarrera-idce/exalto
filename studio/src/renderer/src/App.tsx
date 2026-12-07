@@ -7,6 +7,8 @@ import { AuthProvider, useAuth } from "@/hooks/use-auth"
 import { AccessGate } from "@/components/access-gate"
 import { ImportSheet } from "@/components/import-sheet"
 import { ProjectNav } from "@/components/project-nav"
+import { SharedBar } from "@/components/shared-bar"
+import { SharedProvider } from "@/hooks/use-shared"
 import { Button } from "@/components/ui/button"
 import { usingEmulators } from "@/lib/firebase"
 import { studio } from "@/lib/studio"
@@ -46,7 +48,9 @@ export function App() {
     <AuthProvider>
       <AccessGate>
         <StudioProvider>
-          <Shell />
+          <SharedProvider>
+            <Shell />
+          </SharedProvider>
         </StudioProvider>
       </AccessGate>
     </AuthProvider>
@@ -162,6 +166,7 @@ function Shell() {
         </aside>
         <main className="min-w-0 flex-1 overflow-y-auto px-8 pb-6">
           {isHymnTab(page) ? <HymnBar page={page} go={go} /> : <div className="h-6" />}
+          {isHymnTab(page) && <SharedBar />}
           <Page go={go} />
         </main>
       </div>

@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url"
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, shell, systemPreferences } from "electron"
 import { hymnChat, setChatLog } from "./ai-chat"
 import { googleSignIn } from "./google-signin"
+import { registerShare } from "./share"
 import { setSpellcheckLog, spellcheck } from "./spellcheck"
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL
@@ -457,7 +458,6 @@ ipcMain.handle("hymns:saveSyllables", async (_e, slug: string, pages: unknown[],
   return true
 })
 
-// Reviewer edits to notes, key, time and tempo (settings on the first page): rebuild the score,
 // Read the words under the notes again from the saved slides (the notes stay as they are); the score is rewritten.
 ipcMain.handle("hymns:rereadWords", async (_e, slug: string) => {
   await new Promise<void>((ok, fail) => {
@@ -469,6 +469,7 @@ ipcMain.handle("hymns:rereadWords", async (_e, slug: string) => {
   return true
 })
 
+// Reviewer edits to notes, key, time and tempo (settings on the first page): rebuild the score,
 // recheck measures and re-render audio. respellFrom = the old key, to re-read notes under a corrected one.
 ipcMain.handle("hymns:saveEdits", async (_e, slug: string, pages: unknown[], respellFrom: number | null) => {
   const dir = inOutDir(slug)
@@ -664,6 +665,15 @@ ipcMain.handle("workflows:move", async (_e, slugs: unknown, id: string | null) =
     }
   })
   return true
+})
+
+// ---- shared projects: syncing a project's hymns with the other people it's shared with (share.ts)
+registerShare({
+  outDir: OUT_DIR,
+  runCli,
+  converterReady,
+  assign: (slug, id) => editWorkflows((w) => (w.workflows.some((x) => x.id === id) ? void (w.assign[slug] = id) : false)),
+  notify: (channel, value) => win?.webContents.send(channel, value),
 })
 
 ipcMain.handle("hymns:reveal", (_e, slug: string) => shell.showItemInFolder(join(inOutDir(slug), "hymn.json")))

@@ -57,6 +57,26 @@ service firebase.storage {
       allow delete: if canEditContent() || ownsHymnal(hymnalId);
     }
 
+    // Working files of hymns in a shared Hymn Studio project (firestore.rules → studioProjects): the notes
+    // (transcription.json), lyrics, review state, score pages, MusicXML, practice.json and compressed audio.
+    // Private to the project's members. Only the member holding the hymn's lock writes, so two Studios can't
+    // mix their files; Studio takes the lock before it uploads. The owner can also delete (removing a hymn).
+    match /studioProjects/{projectId}/{slug}/{allPaths=**} {
+      function project() { return firestore.get(/databases/(default)/documents/studioProjects/$(projectId)).data; }
+      function isMember() { return request.auth != null && request.auth.uid in project().memberUids; }
+      function holdsLock() {
+        let h = firestore.get(/databases/(default)/documents/studioProjects/$(projectId)/hymns/$(slug));
+        return h != null && h.data.get('lock', null) != null && h.data.lock.uid == request.auth.uid;
+      }
+      allow read: if isMember();
+      allow create, update: if isMember() && holdsLock()
+        && request.resource.size < 20 * 1024 * 1024
+        && (request.resource.contentType.matches('audio/.*')
+            || request.resource.contentType.matches('image/(png|jpeg|webp)')
+            || request.resource.contentType in ['application/json', 'text/plain', 'application/vnd.recordare.musicxml+xml']);
+      allow delete: if isMember() && (holdsLock() || project().ownerUid == request.auth.uid);
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

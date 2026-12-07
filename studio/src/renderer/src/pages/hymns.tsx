@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import type { PageId } from "@/App"
 import { BatchUploadDialog } from "@/components/batch-upload-dialog"
 import { PageHeader } from "@/components/page-header"
+import { useSharedLabel } from "@/components/shared-bar"
 import { useWorkflowOptions } from "@/components/workflow-bar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -38,6 +39,7 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
   const { t, plural, status } = useLocale()
   const title = useViewName()
   const workflowOptions = useWorkflowOptions()
+  const sharedLabel = useSharedLabel()
   // Search the hymns of the project being viewed, by title (accents and case don't matter).
   const [q, setQ] = useState("")
   const words = useMemo(() => fold(q).split(/\s+/).filter(Boolean), [q])
@@ -188,6 +190,7 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
                   sub={[
                     h.kind === "lyrics" ? t("import.lyricsOnly") : t("import.measuresBpm", { measures: h.measures, bpm: h.bpm }),
                     view === "all" ? workflowName(h.workflow) : undefined,
+                    sharedLabel(h.slug),
                   ].filter(Boolean).join(" · ")}
                 />
               </button>,

@@ -283,6 +283,87 @@ service cloud.firestore {
       allow delete: if canManageTeam();
     }
 
+    // Shared Hymn Studio projects (Studio → a project → Share). A project is a named group of imported hymns that
+    // its members' Studios keep in sync; the hymns' working files live in Storage under studioProjects/{id}/{slug}/.
+    // These are drafts being worked on, not the published `hymns`: the admin and the mobile app don't read them.
+    // `memberUids` (who may read and edit) and `members` (name, @handle and role for the member list) change only
+    // through the shareStudioProject / removeStudioProjectMember / deleteStudioProject Cloud Functions, which check
+    // that an invited person has Studio access. The owner renames the project; nobody else changes the doc.
+    function hasStudioAccess() {
+      return canEditContent() || isComposer() || (request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/studioAccess/$(request.auth.token.email.lower())));
+    }
+    match /studioProjects/{projectId} {
+      function validProjectName() {
+        return request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60;
+      }
+      allow read: if request.auth != null && request.auth.uid in resource.data.memberUids;
+      allow create: if hasStudioAccess() && validProjectName()
+        && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'memberUids', 'members', 'createdAt', 'updatedAt', 'updatedBy'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.members.keys().hasOnly([request.auth.uid])
+        && request.resource.data.members[request.auth.uid].keys().hasOnly(['name', 'handle', 'role'])
+        && request.resource.data.members[request.auth.uid].role == 'owner'
+        && request.resource.data.members[request.auth.uid].name is string && request.resource.data.members[request.auth.uid].name.size() <= 80
+        && request.resource.data.members[request.auth.uid].handle is string && request.resource.data.members[request.auth.uid].handle.size() <= 20
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if request.auth != null && resource.data.ownerUid == request.auth.uid && validProjectName()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt', 'updatedBy'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+
+      // One doc per hymn in the project. `rev` counts saved versions: 0 while the first upload is still going,
+      // then +1 with every push, so a Studio that is behind can't overwrite newer work. `files` lists the working
+      // files of that version (name, size, sha1). `lock` says who has the hymn open for editing; it runs out
+      // 10 minutes after its last renewal, and the project's owner can take it over.
+      match /hymns/{slug} {
+        function project() { return get(/databases/$(database)/documents/studioProjects/$(projectId)).data; }
+        function isMember() { return request.auth != null && request.auth.uid in project().memberUids; }
+        function isProjectOwner() { return request.auth != null && project().ownerUid == request.auth.uid; }
+        function lockLive(d) { return d.get('lock', null) != null && d.lock.at + duration.value(10, 'm') > request.time; }
+        function lockedByOther(d) { return lockLive(d) && d.lock.uid != request.auth.uid; }
+        // The lock a write leaves behind: none, or the writer's own, stamped now (or their own lock left untouched).
+        function validLock() {
+          let l = request.resource.data.get('lock', null);
+          return l == null
+            || (resource != null && l == resource.data.get('lock', null) && l.uid == request.auth.uid)
+            || (l.keys().hasOnly(['uid', 'name', 'at']) && l.uid == request.auth.uid
+              && l.name is string && l.name.size() <= 80 && l.at == request.time);
+        }
+        function validHymn() {
+          let d = request.resource.data;
+          return slug.matches('[a-z0-9][a-z0-9_-]{0,119}')
+            && d.keys().hasOnly(['title', 'kind', 'rev', 'files', 'toReview', 'updatedBy', 'updatedByName', 'updatedAt', 'lock'])
+            && d.title is string && d.title.size() <= 200
+            && d.kind in ['score', 'lyrics']
+            && d.rev is int
+            && d.files is list && d.files.size() <= 200
+            && d.toReview is int && d.toReview >= 0
+            && d.updatedBy == request.auth.uid
+            && d.updatedByName is string && d.updatedByName.size() <= 80
+            && d.updatedAt == request.time
+            && validLock();
+        }
+        allow read: if isMember();
+        // First upload: the doc is made at rev 0, locked by the uploader, before any file goes to Storage.
+        allow create: if isMember() && validHymn() && request.resource.data.rev == 0 && request.resource.data.files.size() == 0
+          && request.resource.data.get('lock', null) != null;
+        allow update: if isMember() && (
+          // A push: the next revision, by someone nobody else has locked out.
+          (validHymn() && request.resource.data.rev == resource.data.rev + 1 && !lockedByOther(resource.data))
+          // Taking, renewing or releasing the lock, and nothing else.
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lock']) && validLock()
+            && (!lockedByOther(resource.data) || isProjectOwner()))
+        );
+        allow delete: if isProjectOwner();
+      }
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -5,7 +5,37 @@ declare global {
     studio: StudioApi
   }
 }
-export const studio = window.studio
+/** The bridge as it is, for code that must not be stopped by the guard below (the sync itself). */
+export const rawStudio = window.studio
+
+/**
+ * Shared projects (hooks/use-shared.tsx) check these calls first: a hymn someone else has open can't be saved over,
+ * and only a shared project's owner removes hymns from it. The guard throws the message to show; the call then fails
+ * like any other failed save, so no page needs to know about sharing.
+ */
+const GUARDED = [
+  "saveLyrics", "markLyricsReviewed", "markNotesReviewed", "saveDetails", "saveSyllables", "saveEdits", "reprocessHymn",
+  "deleteHymn", "moveToWorkflow", "renameWorkflow", "deleteWorkflow",
+] as const
+export type GuardedCall = (typeof GUARDED)[number]
+let guard: ((call: GuardedCall, args: unknown[]) => void) | null = null
+export const setStudioGuard = (g: typeof guard) => void (guard = g)
+export const studio: StudioApi = {
+  ...rawStudio,
+  ...Object.fromEntries(
+    GUARDED.map((name) => [
+      name,
+      (...args: unknown[]) => {
+        try {
+          guard?.(name, args)
+        } catch (e) {
+          return Promise.reject(e)
+        }
+        return (rawStudio[name] as (...a: unknown[]) => unknown)(...args)
+      },
+    ]),
+  ),
+}
 
 export type Box = [number, number, number, number]
 /** box: the notehead's square on the page image. added: placed by hand on the page (the converter missed it). */

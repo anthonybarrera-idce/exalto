@@ -59,6 +59,18 @@ const api = {
   deleteWorkflow: (id: string): Promise<boolean> => ipcRenderer.invoke("workflows:delete", id),
   /** Move imports into a workflow, or null for unsorted. */
   moveToWorkflow: (slugs: string[], id: string | null): Promise<boolean> => ipcRenderer.invoke("workflows:move", slugs, id),
+  /** Shared projects (main/share.ts): what this computer last had in sync, and the files that sync. */
+  shareState: (): Promise<import("../main/share").ShareState> => ipcRenderer.invoke("share:state"),
+  shareLink: (workflowId: string, link: { projectId: string; name: string } | null): Promise<boolean> => ipcRenderer.invoke("share:link", workflowId, link),
+  shareTrack: (slug: string, entry: { projectId: string; rev: number; files: Record<string, string> } | null): Promise<boolean> =>
+    ipcRenderer.invoke("share:track", slug, entry),
+  shareManifest: (slug: string): Promise<import("../main/share").SharedFile[] | null> => ipcRenderer.invoke("share:manifest", slug),
+  shareRead: (slug: string, file: string): Promise<Uint8Array> => ipcRenderer.invoke("share:read", slug, file),
+  /** Download a version of a shared hymn into its folder (replace: this computer's own copy goes to the Trash first). */
+  sharePull: (o: { slug: string; projectId: string; rev: number; files: import("../main/share").SharedFile[]; workflowId: string; replace: boolean; base: string; idToken: string }): Promise<boolean> =>
+    ipcRenderer.invoke("share:pull", o),
+  /** A downloaded hymn's audio tracks finished rendering. */
+  onShareAudio: on("share:audio"),
   reveal: (slug: string) => ipcRenderer.invoke("hymns:reveal", slug),
   revealFolder: (): Promise<string> => ipcRenderer.invoke("hymns:revealFolder"),
 }

@@ -10,6 +10,7 @@
 import { initializeApp } from "firebase-admin/app"
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth"
 import { FieldValue, getFirestore } from "firebase-admin/firestore"
+import { getStorage } from "firebase-admin/storage"
 import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https"
 import { onSchedule } from "firebase-functions/v2/scheduler"
 
@@ -110,6 +111,7 @@ export const deleteUser = onCall(CALL_OPTIONS, async (req) => {
     if (e.code !== "auth/user-not-found") throw e
   })
   await profile.delete()
+  await leaveStudioProjects(uid)
   await audit(caller.uid, actorName(caller), "Deleted account", `@${handle}`)
   return { ok: true }
 })
@@ -138,6 +140,7 @@ export const deleteMyAccount = onCall(CALL_OPTIONS, async (req) => {
   await profile.delete()
   await db.collection("composers").doc(uid).delete()
   await db.collection("composerRequests").doc(uid).delete()
+  await leaveStudioProjects(uid)
   await getAuth().deleteUser(uid).catch((e: { code?: string }) => {
     if (e.code !== "auth/user-not-found") throw e
   })
@@ -216,6 +219,113 @@ export const getUserEmail = onCall(CALL_OPTIONS, async (req) => {
   const user = await getAuth().getUser(uid).catch(() => null)
   if (!user) throw new HttpsError("not-found", "This account no longer exists.")
   return { email: user.email?.toLowerCase() ?? null, verified: user.emailVerified === true }
+})
+
+// ---- Shared Hymn Studio projects (`studioProjects/{id}`, see firestore.rules). Studio creates the project and
+// syncs its hymns; who is in it changes only here, so an invite can be checked and no email ever reaches a client.
+
+const MAX_PROJECT_MEMBERS = 20
+
+/** Same test as Studio's sign-in: a content role, an approved composer, or an entry on the Studio access list. */
+async function hasStudioAccess(uid: string) {
+  const user = await getAuth().getUser(uid).catch(() => null)
+  if (!user || user.disabled) return false
+  const claims = user.customClaims ?? {}
+  if (["owner", "admin", "editor"].includes(claims.role) || claims.composer === true) return true
+  const email = user.email?.toLowerCase()
+  if (!email || !user.emailVerified) return false
+  return (await db.collection("studioAccess").doc(email).get()).exists
+}
+
+/** The project, if the caller owns it. */
+async function ownedProject(req: CallableRequest, projectId: unknown) {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.")
+  if (typeof projectId !== "string" || !/^[A-Za-z0-9_-]{1,60}$/.test(projectId)) throw new HttpsError("invalid-argument", "Expected { projectId }.")
+  const ref = db.collection("studioProjects").doc(projectId)
+  const snap = await ref.get()
+  // (the same answer whether it doesn't exist or isn't theirs)
+  if (!snap.exists || snap.get("ownerUid") !== req.auth.uid) throw new HttpsError("permission-denied", "Only the project's owner can do this.")
+  return { ref, snap, auth: req.auth }
+}
+
+async function deleteProject(ref: FirebaseFirestore.DocumentReference) {
+  await getStorage().bucket().deleteFiles({ prefix: `studioProjects/${ref.id}/` })
+  await db.recursiveDelete(ref)
+}
+
+/** Takes someone out of a project and frees any hymn they had locked. */
+async function removeMember(ref: FirebaseFirestore.DocumentReference, uid: string) {
+  await ref.update({ memberUids: FieldValue.arrayRemove(uid), [`members.${uid}`]: FieldValue.delete() })
+  const locked = await ref.collection("hymns").where("lock.uid", "==", uid).get()
+  await Promise.all(locked.docs.map((d) => d.ref.update({ lock: null })))
+}
+
+/** An account is being deleted: the shared projects it owns go with it (members keep their own copies); it leaves the rest. */
+async function leaveStudioProjects(uid: string) {
+  const projects = await db.collection("studioProjects").where("memberUids", "array-contains", uid).get()
+  for (const p of projects.docs) {
+    if (p.get("ownerUid") === uid) await deleteProject(p.ref)
+    else await removeMember(p.ref, uid)
+  }
+}
+
+/**
+ * Adds someone to a shared Studio project, found by @handle or by sign-in email. Only the project's owner, and
+ * only people who can open Hymn Studio. Returns their name and @handle for the member list, never their email;
+ * "no such person" and "no Studio access" give the same answer, so this can't be used to test which emails have accounts.
+ */
+export const shareStudioProject = onCall(CALL_OPTIONS, async (req) => {
+  const { ref, snap, auth } = await ownedProject(req, (req.data ?? {}).projectId)
+  const raw = (req.data ?? {}).who
+  const who = typeof raw === "string" ? raw.trim().toLowerCase() : ""
+  if (!who || who.length > 200) throw new HttpsError("invalid-argument", "Enter an @handle or an email.")
+
+  let uid: string | null = null
+  if (isEmail(who)) uid = (await getAuth().getUserByEmail(who).catch(() => null))?.uid ?? null
+  else {
+    const handle = who.replace(/^@/, "")
+    if (/^[a-z0-9_.]{3,20}$/.test(handle)) uid = ((await db.collection("handles").doc(handle).get()).get("uid") as string | undefined) ?? null
+  }
+  if (uid === auth.uid) throw new HttpsError("failed-precondition", "You're already in this project.")
+  if (!uid || !(await hasStudioAccess(uid))) throw new HttpsError("not-found", "Nobody with Hymn Studio access matches that.")
+
+  const profile = await db.collection("users").doc(uid).get()
+  const member = {
+    name: String(profile.get("displayName") || (await getAuth().getUser(uid)).displayName || "Studio user").slice(0, 80),
+    handle: String(profile.get("handle") || "").slice(0, 20),
+  }
+  const memberUids = (snap.get("memberUids") as string[] | undefined) ?? []
+  if (memberUids.includes(uid)) return { ok: true, uid, ...member, already: true }
+  if (memberUids.length >= MAX_PROJECT_MEMBERS) throw new HttpsError("resource-exhausted", `A project can have up to ${MAX_PROJECT_MEMBERS} people.`)
+  await ref.update({
+    memberUids: FieldValue.arrayUnion(uid),
+    [`members.${uid}`]: { ...member, role: "editor", addedBy: auth.uid, addedAt: FieldValue.serverTimestamp() },
+  })
+  return { ok: true, uid, ...member, already: false }
+})
+
+/** The owner removes a member, or a member leaves ({ uid } omitted or their own). The owner can't leave: they stop sharing instead. */
+export const removeStudioProjectMember = onCall(CALL_OPTIONS, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.")
+  const { projectId, uid: target } = (req.data ?? {}) as { projectId?: string; uid?: string }
+  if (typeof projectId !== "string" || !/^[A-Za-z0-9_-]{1,60}$/.test(projectId)) throw new HttpsError("invalid-argument", "Expected { projectId }.")
+  const uid = typeof target === "string" && target ? target : req.auth.uid
+  const ref = db.collection("studioProjects").doc(projectId)
+  const snap = await ref.get()
+  const memberUids = (snap.get("memberUids") as string[] | undefined) ?? []
+  if (!snap.exists || !memberUids.includes(req.auth.uid)) throw new HttpsError("permission-denied", "You're not in this project.")
+  const owner = snap.get("ownerUid") as string
+  if (uid !== req.auth.uid && owner !== req.auth.uid) throw new HttpsError("permission-denied", "Only the project's owner can remove someone else.")
+  if (uid === owner) throw new HttpsError("failed-precondition", "The owner can't leave a project; stop sharing it instead.")
+  if (memberUids.includes(uid)) await removeMember(ref, uid)
+  return { ok: true }
+})
+
+/** The owner stops sharing: the shared copy (project, hymn docs and files) is deleted. Everyone keeps what is on their computer. */
+export const deleteStudioProject = onCall(CALL_OPTIONS, async (req) => {
+  const { ref } = await ownedProject(req, (req.data ?? {}).projectId)
+  await deleteProject(ref)
+  return { ok: true }
 })
 
 /**

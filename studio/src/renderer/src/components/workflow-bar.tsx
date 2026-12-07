@@ -1,9 +1,11 @@
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react"
+import { Check, Pencil, Plus, Trash2, UserPlus, X } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
+import { ShareDialog } from "@/components/share-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useLocale } from "@/hooks/use-locale"
+import { useShared } from "@/hooks/use-shared"
 import { inView, useStudio } from "@/hooks/use-studio"
 import type { HymnSummary, WorkflowView } from "@/lib/studio"
 import { cn } from "@/lib/utils"
@@ -23,6 +25,10 @@ export function WorkflowBar({ only }: { only?: (h: HymnSummary) => boolean }) {
   const counted = only ? hymns.filter(only) : hymns
   const count = (v: WorkflowView) => counted.filter((h) => inView(h, v)).length
   const active = workflows.find((w) => w.id === view)
+  const shared = useShared()
+  const [sharing, setSharing] = useState(false)
+  const sharedProject = active ? shared.projectOf(active.id) : undefined
+  const theirs = !!sharedProject && sharedProject.ownerUid !== shared.uid
 
   const startNaming = (target: "new" | string, initial = "") => {
     setNaming(target)
@@ -113,14 +119,24 @@ export function WorkflowBar({ only }: { only?: (h: HymnSummary) => boolean }) {
       )}
       {active && naming !== active.id && (
         <span className="ml-auto flex items-center">
-          <Button variant="ghost" size="icon" className="size-7" aria-label={t("workflows.rename", { name: active.name })} title={t("workflows.rename", { name: active.name })} onClick={() => startNaming(active.id, active.name)}>
-            <Pencil />
-          </Button>
-          <Button variant="ghost" size="icon" className="size-7" aria-label={t("workflows.delete", { name: active.name })} title={t("workflows.delete", { name: active.name })} onClick={remove}>
-            <Trash2 />
-          </Button>
+          {shared.available && (
+            <Button variant="ghost" size="icon" className="size-7" aria-label={t("share.open", { name: active.name })} title={t("share.open", { name: active.name })} onClick={() => setSharing(true)}>
+              <UserPlus />
+            </Button>
+          )}
+          {!theirs && (
+            <Button variant="ghost" size="icon" className="size-7" aria-label={t("workflows.rename", { name: active.name })} title={t("workflows.rename", { name: active.name })} onClick={() => startNaming(active.id, active.name)}>
+              <Pencil />
+            </Button>
+          )}
+          {!sharedProject && (
+            <Button variant="ghost" size="icon" className="size-7" aria-label={t("workflows.delete", { name: active.name })} title={t("workflows.delete", { name: active.name })} onClick={remove}>
+              <Trash2 />
+            </Button>
+          )}
         </span>
       )}
+      {sharing && active && <ShareDialog workflow={active} onClose={() => setSharing(false)} />}
     </div>
   )
 }
