@@ -32,6 +32,8 @@ const api = {
   ensureTones: (slug: string, held = false): Promise<boolean> => ipcRenderer.invoke("hymns:ensureTones", slug, held),
   saveDetails: (slug: string, patch: Record<string, unknown>) => ipcRenderer.invoke("hymns:saveDetails", slug, patch),
   saveSyllables: (slug: string, pages: unknown[], extraVerses?: unknown[][]) => ipcRenderer.invoke("hymns:saveSyllables", slug, pages, extraVerses),
+  /** Read the words under the notes again from the saved slides; the notes stay as they are. */
+  rereadWords: (slug: string): Promise<boolean> => ipcRenderer.invoke("hymns:rereadWords", slug),
   saveEdits: (slug: string, pages: unknown[], respellFrom: number | null) => ipcRenderer.invoke("hymns:saveEdits", slug, pages, respellFrom),
   /** Asks to confirm, then moves the import to the Trash; false if the user cancelled. */
   deleteHymn: (slug: string): Promise<boolean> => ipcRenderer.invoke("hymns:delete", slug),

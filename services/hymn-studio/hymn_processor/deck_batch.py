@@ -1117,6 +1117,63 @@ def rebuild_score(hymn_dir: str | Path) -> dict[str, Path]:
     return out
 
 
+def reread_words(hymn_dir: str | Path) -> dict:
+    """Read the words under the notes again from the saved slides, keeping the notes as they are.
+
+    For a hymn whose syllables sit on the wrong notes (read by an older version, or the notes were
+    fixed afterwards): verse 1 and the chorus go back onto the saved notes by where each note is on
+    the page; the later verses' slides are read afresh. lyrics.txt and the reviewed lyrics are not
+    touched. The transcription as it was is kept in .before-words/."""
+    from .lyrics_fix import correct_page, join_broken_words, join_syllables_across_pages
+    from .shape_omr import read_page, read_words_onto
+
+    d = Path(hymn_dir)
+    tfile = d / "transcription.json"
+    t = json.loads(tfile.read_text())
+    pages, extra = t["pages"], t.get("extra_verses") or []
+    images = {f.stem: f for f in (d / "pages").glob("*.*")} if (d / "pages").is_dir() else {}
+    done, skipped = 0, 0
+    fresh_groups: list[list[dict]] = []
+    for pi, pg in enumerate(pages, start=1):
+        img = images.get(f"page{pi}")
+        # (typed text from a PDF's own text layer is exact already, and isn't in the saved picture)
+        got = None if not img or pg.get("exact_lyrics") else read_words_onto(str(img), pg.get("measures", []))
+        if got is None:
+            skipped += 1
+            continue
+        pg.update(got)
+        done += 1
+    if done:
+        fresh_groups.append(pages)
+    for k, old in enumerate(extra):
+        imgs = [images.get(f"verse{k + 2}-{i}") for i in range(1, len(old) + 1)]
+        if not old or not all(imgs) or f"verse{k + 2}-{len(old) + 1}" in images or any(p.get("exact_lyrics") for p in old):
+            skipped += len(old)
+            continue
+        new = [read_page(str(f)) for f in imgs]
+        for a, b in zip(old, new):  # the hymn's own settings stay (a reviewer may have fixed them)
+            for key in ("key_fifths", "time_signature", "time_found", "tempo_bpm"):
+                if key in a:
+                    b[key] = a[key]
+        extra[k] = new
+        fresh_groups.append(new)
+        done += len(new)
+    if not done:
+        raise ValueError("No saved slide images with note positions to read the words from")
+    for group in fresh_groups:
+        join_broken_words(group)
+        join_syllables_across_pages(group)
+        for pg in group:
+            correct_page(pg)
+    backup = d / ".before-words"
+    backup.mkdir(exist_ok=True)
+    shutil.copy2(tfile, backup / "transcription.json")
+    t["extra_verses"] = extra
+    tfile.write_text(json.dumps(t, ensure_ascii=False, indent=2))
+    rebuild_score(d)
+    return {"pages": done, "skipped": skipped}
+
+
 def pdf_slides(path: Path) -> list[SlidePage]:
     """PDF pages as slides: pages with staves keep their image (sheet music); pages without staves
     but with typed text keep only the text (lyrics). All music pages form one hymn titled after the

@@ -458,6 +458,17 @@ ipcMain.handle("hymns:saveSyllables", async (_e, slug: string, pages: unknown[],
 })
 
 // Reviewer edits to notes, key, time and tempo (settings on the first page): rebuild the score,
+// Read the words under the notes again from the saved slides (the notes stay as they are); the score is rewritten.
+ipcMain.handle("hymns:rereadWords", async (_e, slug: string) => {
+  await new Promise<void>((ok, fail) => {
+    const p = runCli(["words", "--dir", inOutDir(slug)])
+    let log = ""
+    p.stderr?.on("data", (d) => (log += d))
+    p.on("close", (code) => (code === 0 ? ok() : fail(new Error(log.slice(-500)))))
+  })
+  return true
+})
+
 // recheck measures and re-render audio. respellFrom = the old key, to re-read notes under a corrected one.
 ipcMain.handle("hymns:saveEdits", async (_e, slug: string, pages: unknown[], respellFrom: number | null) => {
   const dir = inOutDir(slug)

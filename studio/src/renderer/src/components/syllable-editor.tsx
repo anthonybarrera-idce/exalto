@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Loader2, Save, X } from "lucide-react"
+import { ArrowLeft, ArrowRight, Loader2, Save, ScanText, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { ScoreView } from "@/components/score-view"
@@ -110,6 +110,7 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
   const [sel, setSel] = useState(0)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [reading, setReading] = useState(false)
   const [hear, setHear] = useState(true)
   const [sound] = useSound()
   const t = useT()
@@ -231,6 +232,30 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
     }
   }
 
+  // Read the words again from the slides, onto the notes as they are now (for words that landed on the wrong notes).
+  const reread = async () => {
+    if (!window.confirm(t("syl.rereadConfirm"))) return
+    setSaving(true)
+    setReading(true)
+    const note = toast.loading(t("syl.rereading"), { description: t("syl.rereadingSub") })
+    try {
+      await studio.rereadWords(detail.slug)
+      const fresh = await studio.getHymn(detail.slug)
+      if (fresh) {
+        setPages(clone(fresh.transcription.pages))
+        setExtra(clone(fresh.transcription.extra_verses ?? []))
+      }
+      setDirty(false)
+      toast.success(t("syl.rereadDone"), { id: note, description: undefined })
+      onSaved()
+    } catch (e) {
+      toast.error(t("syl.rereadFailed"), { id: note, description: String(e).slice(0, 300) })
+    } finally {
+      setSaving(false)
+      setReading(false)
+    }
+  }
+
   const joins = !!cur && joinsOn(cur.note)
   return (
     <Card className="gap-4 p-5">
@@ -239,11 +264,14 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
           <div className="text-sm font-semibold">{t("syl.title")}</div>
           <div className="text-xs text-muted-foreground">{t("syl.sub")}</div>
         </div>
+        <Button variant="outline" disabled={saving} title={t("syl.rereadHint")} onClick={reread}>
+          {reading ? <Loader2 className="animate-spin" /> : <ScanText />}{t(reading ? "syl.rereading" : "syl.reread")}
+        </Button>
         <Button variant="outline" disabled={!dirty || saving} onClick={() => (setPages(clone(detail.transcription.pages)), setExtra(clone(detail.transcription.extra_verses ?? [])), setDirty(false))}>
           {t("common.discard")}
         </Button>
         <Button disabled={!dirty || saving} onClick={save}>
-          {saving ? <Loader2 className="animate-spin" /> : <Save />}{t("syl.save")}
+          {saving && !reading ? <Loader2 className="animate-spin" /> : <Save />}{t("syl.save")}
         </Button>
       </div>
 

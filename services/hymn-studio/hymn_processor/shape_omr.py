@@ -1674,6 +1674,40 @@ def read_page(image, chars: list[dict] | None = None) -> dict:
     return ShapeNotePage(load_binary(image), chars).read()
 
 
+def read_words_onto(image, measures: list[dict]) -> dict | None:
+    """Read a page's words again and put them on the notes it already has (`measures`, as saved:
+    notes a reviewer fixed keep their fixes). Each syllable goes under the note printed above it,
+    found by the notes' saved positions. Returns the page's text lines, or None when the saved
+    notes can't be placed on the page (no positions recorded)."""
+    page = ShapeNotePage(load_binary(image))
+    page.read()
+    n_systems = len(page.staves) // 2
+    if not n_systems or any(not m.get("box") for m in measures):
+        return None
+    mid = [(page.staves[s * 2].top + page.staves[s * 2 + 1].bottom) / 2 for s in range(n_systems)]
+    for m in measures:
+        x0, y0, x1, y1 = m["box"]
+        m["_system"] = min(range(n_systems), key=lambda s: abs(mid[s] - (y0 + y1) / 2))
+        for v in ("soprano", "alto", "tenor", "bass"):
+            notes = m.get(v) or []
+            total = sum(float(n.get("dur") or 0) for n in notes) or 1.0
+            at = 0.0
+            for n in notes:
+                box = n.get("box")
+                # (a note without a position: where its beat falls across the measure)
+                n["_x"] = (box[0] + box[2]) / 2 if box else x0 + (x1 - x0) * (0.1 + 0.85 * at / total)
+                at += float(n.get("dur") or 0)
+                if v != "alto":
+                    n["syllable"], n["syllabic"] = None, None
+    lines = page.read_lyrics(measures)
+    for m in measures:
+        m.pop("_system", None)
+        for v in ("soprano", "alto", "tenor", "bass"):
+            for n in m.get(v) or []:
+                n.pop("_x", None)
+    return {"lyric_lines": lines, "lower_lyric_lines": page.lower_lyric_lines}
+
+
 # --------------------------------------------------------------------------- lyrics (Tesseract)
 
 def _ocr_words(band: np.ndarray) -> list[tuple[str, float]]:
@@ -2110,7 +2144,8 @@ def _place_syllables(syl: list[dict], notes: list[dict], sp: float, carry: bool 
             if j > 0 and A[i - 1][j - 1] < best:
                 best, arg = A[i - 1][j - 1], j - 1
             new_note = best
-            same_note = A[i - 1][j] + share
+            # (only separate words share a note; "la-" and "ré" of one word are always two notes)
+            same_note = INF if syl[i - 1]["cont"] else A[i - 1][j] + share
             if new_note <= same_note:
                 A[i][j], B[i][j] = d[i][j] + new_note, (i - 1, arg)
             else:

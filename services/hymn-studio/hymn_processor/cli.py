@@ -110,6 +110,8 @@ def main():
     edit_parser.add_argument("--no-audio", action="store_true")
     boxes_parser = subparsers.add_parser("boxes", help="Add note/measure positions to an older conversion (notes unchanged)")
     boxes_parser.add_argument("--dir", required=True, help="The hymn's output folder")
+    words_parser = subparsers.add_parser("words", help="Read the words under the notes again from the saved slides (notes unchanged)")
+    words_parser.add_argument("--dir", required=True, help="The hymn's output folder")
     audio_parser = subparsers.add_parser("audio", help="Re-render a hymn's piano and plain-tone tracks")
     audio_parser.add_argument("--dir", required=True, help="The hymn's output folder")
     practice_parser = subparsers.add_parser("practice", help="Write practice.json (notes for the mobile app's practice screen)")
@@ -165,6 +167,11 @@ def main():
         from .deck_batch import add_boxes
 
         print(f"{add_boxes(args.dir)} measure(s) placed")
+    elif args.command == "words":
+        from .deck_batch import reread_words
+
+        r = reread_words(args.dir)
+        print(f"{r['pages']} page(s) read, {r['skipped']} left as they were")
     elif args.command == "rebuild":
         from .deck_batch import rebuild_score
 
