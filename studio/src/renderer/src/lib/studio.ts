@@ -46,7 +46,8 @@ export type HymnDetail = {
   slug: string
   review: Review
   hymn: HymnDoc
-  transcription: { pages: Page[] }
+  /** extra_verses: the pages of verses 2+ (from their own slides); their soprano syllables are the score's lyric lines 2, 3, … */
+  transcription: { pages: Page[]; extra_verses?: Page[][] }
   lyricsText: string
   files: { name: string; size: number }[]
 }

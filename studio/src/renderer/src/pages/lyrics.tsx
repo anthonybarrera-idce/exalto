@@ -15,6 +15,7 @@ import { studio, type HymnDetail, type LyricSection } from "@/lib/studio"
 import { SyllableEditor } from "@/components/syllable-editor"
 import { AiSpellcheckCard } from "@/components/ai-spellcheck-card"
 import { applyToNotes, applyToSections, type ReviewItem } from "@/lib/ai-spellcheck"
+import { lyricsToNotes } from "@/lib/lyric-notes"
 import type { PageId } from "@/App"
 import { useT } from "@/hooks/use-locale"
 
@@ -83,13 +84,18 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
     await studio.saveLyrics(detail.slug, lyricsToPlainText(clean), clean)
     await studio.markLyricsReviewed(detail.slug)
     if (repeatChorus !== !!detail.hymn.repeatChorus) await studio.saveDetails(detail.slug, { repeatChorus })
+    // The same word edits go onto the notes' syllables, so a fix is made once (lib/lyric-notes.ts).
     let notesChanged = 0
-    if (aiFixes.length && detail.review.kind !== "lyrics") {
-      const r = applyToNotes(detail.transcription.pages, aiFixes)
-      if (r.changed) {
+    let skipped: string[] = []
+    if (detail.review.kind !== "lyrics" && detail.transcription?.pages?.length) {
+      const sync = lyricsToNotes(detail.transcription.pages, detail.transcription.extra_verses ?? [], savedSections(detail), clean)
+      // (accepted AI fixes that split a run-together word aren't a word-for-word edit: the older pass takes those)
+      const ai = aiFixes.length ? applyToNotes(sync.pages, aiFixes) : { pages: sync.pages, changed: 0 }
+      skipped = sync.skipped
+      if (sync.changed + ai.changed) {
         try {
-          await studio.saveSyllables(detail.slug, r.pages)
-          notesChanged = r.changed
+          await studio.saveSyllables(detail.slug, ai.pages, sync.extra)
+          notesChanged = sync.changed + ai.changed
         } catch (e) {
           toast.error(t("ai.notesFailed"), { description: String(e).slice(0, 300) })
         }
@@ -97,6 +103,7 @@ export function LyricsPage({ go }: { go?: (p: PageId) => void }) {
     }
     setAiFixes([])
     toast.success(t("lyrics.saved"), notesChanged ? { description: t("ai.notesUpdated", { count: notesChanged }) } : undefined)
+    if (skipped.length) toast.warning(t("lyrics.notesSkipped"), { description: [...new Set(skipped)].slice(0, 12).join(" · "), duration: 12000 })
     refresh()
   }
 

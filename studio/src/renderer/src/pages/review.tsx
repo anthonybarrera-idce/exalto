@@ -762,20 +762,33 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
               {t("review.measures")} {bad > 0 && <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{t("review.off", { count: bad })}</Badge>}
             </div>
             <div className="text-xs text-muted-foreground">{t("review.measuresHelp", { beats: num(barLen) })}</div>
-            <div className="flex flex-wrap gap-1.5">
-              {bars.map((b, i) => (
-                <button
-                  key={i}
-                  onClick={() => pickBar(i)}
-                  title={t("review.measureTitle", { n: i + 1, page: b.page + 1 })}
-                  className={cn(
-                    "flex size-7.5 items-center justify-center rounded-md text-xs font-medium",
-                    status[i] ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-                    i === barIdx && "ring-2 ring-sky-500",
-                  )}
-                >
-                  {i + 1}
-                </button>
+            {/* One group per page, so it's clear which measures are on which page (a measure split over two pages is under the page it starts on). */}
+            <div className="flex flex-col gap-2.5">
+              {[...new Set(bars.map((b) => b.page))].map((pg) => (
+                <div key={pg} className="flex flex-col gap-1.5">
+                  <div className={cn("flex items-center gap-2 text-xs font-medium", pg === page ? "text-foreground" : "text-muted-foreground")}>
+                    {t("review.page", { n: pg + 1 })}
+                    <div className="h-px flex-1 bg-border" />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {bars.map((b, i) =>
+                      b.page !== pg ? null : (
+                        <button
+                          key={i}
+                          onClick={() => pickBar(i)}
+                          title={t("review.measureTitle", { n: i + 1, page: b.page + 1 })}
+                          className={cn(
+                            "flex size-7.5 items-center justify-center rounded-md text-xs font-medium",
+                            status[i] ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+                            i === barIdx && "ring-2 ring-sky-500",
+                          )}
+                        >
+                          {i + 1}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                </div>
               ))}
             </div>
           </Card>

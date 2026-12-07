@@ -2,8 +2,8 @@ import { ArrowLeft, ArrowRight, Loader2, Save, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { ScoreView } from "@/components/score-view"
-import { withSopranoLyrics } from "@/lib/musicxml"
-import { pretty } from "@/lib/notes"
+import { withSopranoLyrics, type SungSyllable } from "@/lib/musicxml"
+import { barLength, groupBars, isRest, pretty, type Bar } from "@/lib/notes"
 import { startTone } from "@/lib/tone"
 import { useSound } from "@/hooks/use-sound"
 import { useT } from "@/hooks/use-locale"
@@ -11,31 +11,54 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
-import { studio, type HymnDetail, type Measure, type Note, type Page } from "@/lib/studio"
+import { studio, type HymnDetail, type Note, type Page } from "@/lib/studio"
 
-type Slot = { page: number; measure: number; index: number; beat: number; note: Note }
+/**
+ * One sung soprano note and the syllable on it for the verse being edited.
+ * Verse 1 (and the chorus) keeps its syllables on the score's own notes. A later verse has its own
+ * pages, read from its slides: its syllable for a note is on the same measure and place there, which
+ * may be missing (`note` null) until `ensure()` makes it. `tied`: the score's note is tied to the next.
+ */
+type Slot = { bar: number; tied: boolean; beat: number; pitch: string; note: Note | null; ensure: () => Note }
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v))
-const len = (m: Measure) => m.soprano.reduce((a, n) => a + n.dur, 0)
+const sopranoOf = (pages: Page[], bar: Bar) => bar.pieces.flatMap(({ pi, mi }) => pages[pi].measures[mi].soprano)
 
-/** Every sung soprano note, in order, with the beat it starts on (same timeline as the score). */
-function slots(pages: Page[]): Slot[] {
+/**
+ * Every sung soprano note, in order, with the beat it starts on (same timeline as the score).
+ * `verse`: a later verse's pages; it only covers the measures its slides have (not the chorus).
+ */
+function slots(pages: Page[], verse: Page[] | null, barLen: number): Slot[] {
   const out: Slot[] = []
-  const flat = pages.flatMap((p, pi) => p.measures.map((m, mi) => ({ m, pi, mi })))
+  const bars = groupBars(pages, barLen)
+  const own = verse ? groupBars(verse, barLen) : null
   let beat = 0
-  for (let k = 0; k < flat.length; k++) {
-    const { m, pi, mi } = flat[k]
+  for (let i = 0; i < bars.length && (!own || i < own.length); i++) {
+    const main = sopranoOf(pages, bars[i])
     let t = beat
-    m.soprano.forEach((n, i) => {
-      if (n.pitch !== "REST") out.push({ page: pi, measure: mi, index: i, beat: t, note: n })
+    main.forEach((n, j) => {
+      if (!isRest(n.pitch)) {
+        const slot: Slot = { bar: i, tied: n.tie === "start" || n.tie === "continue", beat: t, pitch: n.pitch, note: n, ensure: () => n }
+        if (verse && own) {
+          slot.note = sopranoOf(verse, own[i])[j] ?? null
+          slot.ensure = () => {
+            // (the verse's slide had fewer notes read here: fill up to this one, copying the score's)
+            const last = own[i].pieces[own[i].pieces.length - 1]
+            const row = verse[last.pi].measures[last.mi].soprano
+            for (let have = sopranoOf(verse, own[i]).length; have <= j; have++) row.push({ pitch: main[have].pitch, dur: main[have].dur, tie: null, syllable: null, syllabic: null })
+            return (slot.note = sopranoOf(verse, own[i])[j])
+          }
+        }
+        out.push(slot)
+      }
       t += n.dur
     })
-    beat += len(m)
+    beat = t
   }
   return out
 }
 
-const joinsOn = (n: Note) => n.syllabic === "begin" || n.syllabic === "middle"
+const joinsOn = (n: Note | null) => n?.syllabic === "begin" || n?.syllabic === "middle"
 
 /**
  * Make each syllable's place in its word follow from "the word continues" alone: begin / middle / end /
@@ -44,6 +67,7 @@ const joinsOn = (n: Note) => n.syllabic === "begin" || n.syllabic === "middle"
 function tidy(list: Slot[]) {
   let prev = false
   for (const { note } of list) {
+    if (!note) continue
     if (!note.syllable) {
       note.syllabic = null
       continue
@@ -62,6 +86,16 @@ function syllablesOf(text: string): { text: string; joins: boolean }[] {
   })
 }
 
+/** The keys of the row, shown as key caps under it. */
+const KEYS = [
+  [["syl.keySpace"], "syl.doSpace"],
+  [["-"], "syl.doHyphen"],
+  [["Tab", "⇧ Tab"], "syl.doTab"],
+  [["⌫"], "syl.doBack"],
+  [["⌥ ←", "⌥ →"], "syl.doShift"],
+  [["⌘ V"], "syl.doPaste"],
+] as const
+
 /**
  * The sung notes in a row, one box each: type a syllable, Space for the next note, a hyphen when the
  * word continues. Or click a note on the score. Shift moves every syllable from here one note left or
@@ -69,6 +103,10 @@ function syllablesOf(text: string): { text: string; joins: boolean }[] {
  */
 export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSaved: () => void }) {
   const [pages, setPages] = useState<Page[]>(() => clone(detail.transcription.pages))
+  // Later verses (their own pages, read from their slides) and which verse is being edited (0 = the first).
+  const [extra, setExtra] = useState<Page[][]>(() => clone(detail.transcription.extra_verses ?? []))
+  const [verse, setVerse] = useState(0)
+  const barLen = barLength(pages[0]?.time_signature ?? "4/4")
   const [sel, setSel] = useState(0)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -78,34 +116,44 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
   const [baseXml, setBaseXml] = useState<string | null>(null)
   useEffect(() => {
     setPages(clone(detail.transcription.pages))
+    setExtra(clone(detail.transcription.extra_verses ?? []))
+    setVerse(0)
     setDirty(false)
     setSel(0)
     studio.readText(detail.slug, `${detail.slug}.musicxml`).then(setBaseXml)
   }, [detail.slug, detail.transcription])
 
-  const list = useMemo(() => slots(pages), [pages])
+  const list = useMemo(() => slots(pages, verse ? extra[verse - 1] ?? null : null, barLen), [pages, extra, verse, barLen])
   // Live preview: put the edited syllables into the score as you type (debounced redraw).
   const [liveXml, setLiveXml] = useState<string | null>(null)
   useEffect(() => {
     if (!baseXml) return
     const t = setTimeout(
-      () => setLiveXml(withSopranoLyrics(baseXml, list.map((s) => ({ text: s.note.syllable, syllabic: s.note.syllabic })))),
+      () => {
+        // Every verse's line, so the score shows all the edits (a later verse is lyric line 2, 3, …).
+        const sung = (v: Page[] | null): SungSyllable[] => slots(pages, v, barLen).map((s) => ({ text: s.note?.syllable, syllabic: s.note?.syllabic, tied: s.tied }))
+        let xml = withSopranoLyrics(baseXml, sung(null))
+        extra.forEach((v, k) => (xml = withSopranoLyrics(xml, sung(v), k + 2)))
+        setLiveXml(xml)
+      },
       dirty ? 250 : 0,
     )
     return () => clearTimeout(t)
-  }, [baseXml, list, dirty])
+  }, [baseXml, pages, extra, barLen, dirty])
   const cur = list[sel]
 
   const update = (fn: (list: Slot[]) => void) => {
     const next = clone(pages)
-    const l = slots(next)
+    const nextExtra = clone(extra)
+    const l = slots(next, verse ? nextExtra[verse - 1] ?? null : null, barLen)
     fn(l)
     tidy(l)
     setPages(next)
+    setExtra(nextExtra)
     setDirty(true)
   }
-  const setText = (text: string) => update((l) => (l[sel].note.syllable = text || null))
-  const setJoins = (joins: boolean) => update((l) => (l[sel].note.syllabic = joins ? "begin" : "single"))
+  const setText = (text: string) => update((l) => (l[sel].ensure().syllable = text || null))
+  const setJoins = (joins: boolean) => update((l) => (l[sel].ensure().syllabic = joins ? "begin" : "single"))
   const go = (d: number) => setSel((i) => Math.max(0, Math.min(list.length - 1, i + d)))
   // Pasted words go one syllable per note from the selected note on.
   const spread = (text: string) => {
@@ -114,8 +162,9 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
       parts.forEach((part, k) => {
         const slot = l[sel + k]
         if (!slot) return
-        slot.note.syllable = part.text
-        slot.note.syllabic = part.joins ? "begin" : "single"
+        const n = slot.ensure()
+        n.syllable = part.text
+        n.syllabic = part.joins ? "begin" : "single"
       }),
     )
     go(parts.length)
@@ -137,7 +186,7 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
 
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const el = e.currentTarget
-    const text = cur?.note.syllable ?? ""
+    const text = cur?.note?.syllable ?? ""
     const arrow = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0
     if (e.altKey && arrow) {
       // ⌥← / ⌥→: everything from this note on, one note earlier / later
@@ -158,18 +207,20 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
   const shift = (dir: -1 | 1) =>
     update((l) => {
       const start = dir === 1 ? sel : sel - 1
-      const vals = l.map((s) => [s.note.syllable ?? null, s.note.syllabic ?? null] as const)
+      const vals = l.map((s) => [s.note?.syllable ?? null, s.note?.syllabic ?? null] as const)
       for (let i = start; i < l.length; i++) {
         const [syl, kind] = vals[i - dir] !== undefined && i - dir >= sel ? vals[i - dir] : [null, null]
-        l[i].note.syllable = syl
-        l[i].note.syllabic = kind
+        if (!syl && !l[i].note) continue
+        const n = l[i].ensure()
+        n.syllable = syl
+        n.syllabic = kind
       }
     })
 
   const save = async () => {
     setSaving(true)
     try {
-      await studio.saveSyllables(detail.slug, pages)
+      await studio.saveSyllables(detail.slug, pages, extra)
       toast.success(t("syl.saved"))
       setDirty(false)
       onSaved()
@@ -188,7 +239,7 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
           <div className="text-sm font-semibold">{t("syl.title")}</div>
           <div className="text-xs text-muted-foreground">{t("syl.sub")}</div>
         </div>
-        <Button variant="outline" disabled={!dirty || saving} onClick={() => (setPages(clone(detail.transcription.pages)), setDirty(false))}>
+        <Button variant="outline" disabled={!dirty || saving} onClick={() => (setPages(clone(detail.transcription.pages)), setExtra(clone(detail.transcription.extra_verses ?? [])), setDirty(false))}>
           {t("common.discard")}
         </Button>
         <Button disabled={!dirty || saving} onClick={save}>
@@ -196,11 +247,29 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
         </Button>
       </div>
 
+      {extra.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t("syl.verse")}>
+          <span className="mr-1 text-xs text-muted-foreground">{t("syl.verse")}</span>
+          {[0, ...extra.map((_, k) => k + 1)].map((v) => (
+            <button
+              key={v}
+              role="tab"
+              aria-selected={v === verse}
+              title={v ? t("syl.verseHint") : undefined}
+              onClick={() => (setVerse(v), setSel(0))}
+              className={cn("h-8 rounded-md border px-3 text-sm", v === verse ? "border-sky-500 bg-sky-500/10 font-semibold" : "hover:bg-muted")}
+            >
+              {v ? t("syl.verseN", { n: v + 1 }) : t("syl.verseFirst")}
+            </button>
+          ))}
+        </div>
+      )}
+
       {cur && (
         <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/40 p-3">
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">
-              {t("syl.noteOf", { n: sel + 1, total: list.length, pitch: pretty(cur.note.pitch) })}
+              {t("syl.noteOf", { n: sel + 1, total: list.length, pitch: pretty(cur.pitch) })}
             </span>
             <div className="flex gap-1.5">
               <Button variant="outline" size="icon" aria-label={t("syl.prev")} disabled={sel === 0} onClick={() => setSel(sel - 1)}><ArrowLeft /></Button>
@@ -230,18 +299,18 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
       {/* Every sung note in order, grouped by measure: the selected one is the box being typed in. */}
       <div ref={strip} className="relative flex max-h-44 flex-wrap items-end gap-x-0.5 gap-y-2 overflow-y-auto rounded-md border bg-muted/30 p-2" aria-label={t("syl.row")}>
         {list.map((s, i) => {
-          const text = s.note.syllable ?? ""
-          const newBar = i > 0 && (list[i - 1].measure !== s.measure || list[i - 1].page !== s.page)
+          const text = s.note?.syllable ?? ""
+          const newBar = i > 0 && list[i - 1].bar !== s.bar
           return (
             <div key={i} className={cn("flex flex-col items-start", newBar && "ml-1.5 border-l-2 border-border pl-2")}>
-              <span className="px-1.5 text-[10px] leading-4 text-muted-foreground">{pretty(s.note.pitch)}</span>
+              <span className="px-1.5 text-[10px] leading-4 text-muted-foreground">{pretty(s.pitch)}</span>
               {i === sel ? (
                 <div className="flex items-center">
                   <input
                     ref={field}
                     value={text}
                     placeholder="·"
-                    aria-label={t("syl.noteOf", { n: i + 1, total: list.length, pitch: pretty(s.note.pitch) })}
+                    aria-label={t("syl.noteOf", { n: i + 1, total: list.length, pitch: pretty(s.pitch) })}
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={onKey}
                     onPaste={(e) => {
@@ -280,9 +349,17 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
           }}
         />
       </div>
-      <p className="text-xs text-muted-foreground">
-        {t("syl.tip")}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+        {KEYS.map(([keys, label]) => (
+          <span key={label} className="flex items-center gap-1.5">
+            {keys.map((k) => (
+              <kbd key={k} className="rounded border border-b-2 bg-background px-1.5 py-0.5 font-sans text-[11px] font-medium text-foreground">{k.startsWith("syl.") ? t(k as "syl.keySpace") : k}</kbd>
+            ))}
+            {t(label)}
+          </span>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">{t("syl.tip")}</p>
     </Card>
   )
 }

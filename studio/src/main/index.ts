@@ -440,11 +440,13 @@ ipcMain.handle("hymns:notesReviewed", async (_e, slug: string) => {
 })
 
 // Save syllables edited on the notes, then rewrite the MusicXML/MIDI from them.
-ipcMain.handle("hymns:saveSyllables", async (_e, slug: string, pages: unknown[]) => {
+// extraVerses: the pages of verses 2+ (lyric lines 2, 3, … of the score), when their syllables were edited too.
+ipcMain.handle("hymns:saveSyllables", async (_e, slug: string, pages: unknown[], extraVerses?: unknown[][]) => {
   const dir = inOutDir(slug)
   const file = join(dir, "transcription.json")
   const t = JSON.parse(await readFile(file, "utf8"))
   t.pages = pages
+  if (Array.isArray(extraVerses)) t.extra_verses = extraVerses
   await writeFile(file, JSON.stringify(t, null, 2))
   await new Promise<void>((ok, fail) => {
     const p = runCli(["rebuild", "--dir", dir])

@@ -31,7 +31,7 @@ const api = {
   saveTo: (slug: string, names: string[]) => ipcRenderer.invoke("hymns:saveTo", slug, names),
   ensureTones: (slug: string, held = false): Promise<boolean> => ipcRenderer.invoke("hymns:ensureTones", slug, held),
   saveDetails: (slug: string, patch: Record<string, unknown>) => ipcRenderer.invoke("hymns:saveDetails", slug, patch),
-  saveSyllables: (slug: string, pages: unknown[]) => ipcRenderer.invoke("hymns:saveSyllables", slug, pages),
+  saveSyllables: (slug: string, pages: unknown[], extraVerses?: unknown[][]) => ipcRenderer.invoke("hymns:saveSyllables", slug, pages, extraVerses),
   saveEdits: (slug: string, pages: unknown[], respellFrom: number | null) => ipcRenderer.invoke("hymns:saveEdits", slug, pages, respellFrom),
   /** Asks to confirm, then moves the import to the Trash; false if the user cancelled. */
   deleteHymn: (slug: string): Promise<boolean> => ipcRenderer.invoke("hymns:delete", slug),
