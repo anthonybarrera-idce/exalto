@@ -201,3 +201,37 @@ def test_eighth_rests_at_a_line_start_and_at_the_end_of_a_bar():
     for v in ("soprano", "alto", "tenor", "bass"):
         assert notes(last, v)[-1] == "REST/0.5", (v, notes(last, v))
         assert sum(n["dur"] for n in last[v]) == 3
+
+
+def test_sixteenth_rest():
+    """El Amor De Dios: the men wait a sixteenth (an eighth rest with a second dot) before they come in."""
+    first = read_page(str(PAGES / "amor_de_dios_sixteenth_rest.png"))["measures"][0]
+    assert notes(first, "tenor")[0] == notes(first, "bass")[0] == "REST/0.25"
+
+
+def test_half_rests_sit_on_a_line():
+    """Alcancé Salvación: half rests (a block sitting on a staff line) while another voice holds or sings."""
+    measures = read_page(str(PAGES / "alcance_salvacion_half_rests.png"))["measures"]
+    assert notes(measures[1], "soprano") == ["REST/2", "F4/1", "F4/1"]
+    assert notes(measures[1], "bass") == ["REST/2", "D3/1", "F3/1"]
+    assert notes(measures[2], "tenor") == ["C4/2", "REST/2"]
+
+
+def test_whole_rest_for_one_voice_lasts_the_measure():
+    """Mi Fe Espera En Ti: the tenor rests whole measures (a block hanging from a line, drawn mid-measure)
+    while the bass sings. The rest is the tenor's whole measure, not a beat in the middle of the bass line."""
+    measures = read_page(str(PAGES / "mi_fe_espera_whole_rests.png"))["measures"]
+    for m in measures[:4]:
+        assert notes(m, "tenor") == ["REST/4"]
+        assert m["tenor"][0]["bar_rest"] is True
+        assert sum(n["dur"] for n in m["bass"]) == 4 and all(n["pitch"] != "REST" for n in m["bass"])
+
+
+def test_whole_rest_takes_the_length_of_the_measure():
+    """In 3/4 a whole rest is three beats: its length follows the hymn's time signature."""
+    from hymn_processor.deck_batch import set_time_signature
+
+    rest = {"pitch": "REST", "dur": 4.0, "bar_rest": True}
+    pages = [{"measures": [{"soprano": [{"pitch": "C4", "dur": 3.0}], "alto": [], "tenor": [rest], "bass": []}]}]
+    set_time_signature(pages, "3/4")
+    assert rest["dur"] == 3

@@ -360,6 +360,12 @@ def set_time_signature(pages: list[dict], ts: str) -> None:
     bar = _bar_length(ts)
     for i, pg in enumerate(pages):
         pg["time_signature"] = ts
+        # A whole rest lasts its whole measure (the local reader marks them, see shape_omr.fill_bar_rests).
+        for m in pg.get("measures", []):
+            for v in ("soprano", "alto", "tenor", "bass"):
+                for n in m.get(v, []):
+                    if n.get("bar_rest") and n.get("pitch") == "REST":
+                        n["dur"] = bar
         if i == 0 and pg.get("measures"):
             first = pg["measures"][0]
             first["pickup"] = 0 < _measure_beats(first) < bar - 1e-6

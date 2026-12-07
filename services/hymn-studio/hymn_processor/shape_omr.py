@@ -73,9 +73,10 @@ class Head:
     stems: list["Stem"] = field(default_factory=list)
     dotted: bool = False
     shape_ok: bool = True
-    rest: bool = False  # a rest (quarter or eighth) stored as a "head" so it takes part in voice timing
+    rest: bool = False  # a rest stored as a "head" so it takes part in voice timing
     tuplet: float = 1.0  # 2/3 inside a triplet
     rest_dur: float = 1.0  # length of a rest, in quarter notes
+    bar_rest: bool = False  # a whole rest: it lasts the whole measure, whatever the time signature
 
     @property
     def cx(self) -> float:
@@ -122,6 +123,15 @@ def horizontal_runs(b: np.ndarray) -> np.ndarray:
     return vertical_runs(b.T).T
 
 
+def fill_bar_rests(measures: list[dict], bar: float) -> None:
+    """A whole rest lasts its whole measure: give the ones the reader marked the measure's length."""
+    for m in measures:
+        for v in ("soprano", "alto", "tenor", "bass"):
+            for n in m.get(v, []):
+                if n.get("bar_rest") and n.get("pitch") == "REST":
+                    n["dur"] = bar
+
+
 def _eighth_rest_shape(mask: np.ndarray, sp: float) -> bool:
     """Is this mark an eighth rest: a dot at the top left, and below it only a thin stroke that comes down
     from the top right corner? (A time-signature digit, a flat or a letter has wide or doubled strokes.)"""
@@ -140,6 +150,31 @@ def _eighth_rest_shape(mask: np.ndarray, sp: float) -> bool:
     if not len(top_x) or not len(bottom_x):
         return False
     return bool(top_x.max() >= 0.8 * w and 0.25 * w <= bottom_x.mean() <= top_x.max() - 0.15 * w)
+
+
+def _sixteenth_rest_shape(mask: np.ndarray, sp: float) -> bool:
+    """An eighth rest with a second dot under the first: two dots on the left, then only the thin stroke."""
+    h, w = mask.shape
+    low = mask[int(0.72 * h):].sum(axis=1)
+    if (low == 0).mean() > 0.15 or (low > 0.3 * sp).mean() > 0.05:
+        return False
+    # The dots: two bands of rows with thick ink left of the stroke's top, about a spacing apart.
+    thick = np.append(mask[:, : int(0.75 * w)].sum(axis=1) >= 0.3 * sp, False)
+    bands, start = [], None
+    for y, on in enumerate(thick):
+        if on and start is None:
+            start = y
+        elif not on and start is not None:
+            if y - start >= 0.25 * sp:
+                bands.append((start, y))
+            start = None
+    if len(bands) != 2 or bands[1][1] > 0.72 * h or not 0.6 * sp <= bands[1][0] - bands[0][0] <= 1.4 * sp:
+        return False
+    top_x = np.flatnonzero(mask[: max(1, int(0.15 * h))].any(axis=0))
+    bottom_x = np.flatnonzero(mask[-max(1, int(0.1 * h)):].any(axis=0))
+    if not len(top_x) or not len(bottom_x):
+        return False
+    return bool(top_x.max() >= 0.8 * w and bottom_x.mean() <= top_x.max() - 0.15 * w)
 
 
 # --------------------------------------------------------------------------- page reader
@@ -776,7 +811,8 @@ class ShapeNotePage:
 
     def find_eighth_rests(self) -> None:
         """Eighth rests: a round dot at the top left and a thin stroke slanting down from the top right,
-        about 1.8 spacings high and 1 wide, inside the staff, touching no head or stem."""
+        about 1.8 spacings high and 1 wide, inside the staff, touching no head or stem.
+        Sixteenth rests are the same with a second dot below, about 2.8 spacings high."""
         sp = self.sp
         first_note: dict[int, float] = {}
         for h_ in self.heads:
@@ -787,7 +823,9 @@ class ShapeNotePage:
             if sl is None:
                 continue
             h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
-            if not (1.5 * sp <= h <= 2.2 * sp and 0.75 * sp <= w <= 1.25 * sp) or sl[1].start < self.clef_end:
+            eighth = 1.5 * sp <= h <= 2.2 * sp and 0.75 * sp <= w <= 1.25 * sp
+            sixteenth = 2.4 * sp <= h <= 3.3 * sp and 0.9 * sp <= w <= 1.5 * sp
+            if not (eighth or sixteenth) or sl[1].start < self.clef_end:
                 continue
             staff = self._nearest_staff((sl[0].start + sl[0].stop) / 2)
             if staff is None:
@@ -813,10 +851,42 @@ class ShapeNotePage:
             if any(sl[1].start - 2 <= st.x <= sl[1].stop + 2 and st.y0 < sl[0].stop and st.y1 > sl[0].start
                    and (st.y1 - st.y0) > 1.2 * h for st in self.stems):
                 continue
-            if not _eighth_rest_shape(mask, sp):
+            if not (_eighth_rest_shape(mask, sp) if eighth else _sixteenth_rest_shape(mask, sp)):
                 continue
             self.heads.append(Head(sl[1].start, sl[0].start, sl[1].stop, sl[0].stop, filled=True,
-                                   mask=mask, staff=staff, rest=True, rest_dur=0.5))
+                                   mask=mask, staff=staff, rest=True, rest_dur=0.5 if eighth else 0.25))
+
+    def find_block_rests(self) -> None:
+        """Half and whole rests: a solid block half a spacing high and a bit over one wide, alone inside the
+        staff. A half rest sits on a line; a whole rest hangs from one and lasts the whole measure."""
+        sp = self.sp
+        lbl, _ = ndi.label(self.nostaff, structure=np.ones((3, 3)))
+        for i, sl in enumerate(ndi.find_objects(lbl), start=1):
+            if sl is None:
+                continue
+            h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            if not (0.35 * sp <= h <= 0.75 * sp and 0.9 * sp <= w <= 1.5 * sp) or sl[1].start < self.clef_end:
+                continue
+            staff = self._nearest_staff((sl[0].start + sl[0].stop) / 2)
+            if staff is None:
+                continue
+            st_ = self.staves[staff]
+            top, bottom = (sl[0].start - st_.top) / sp, (sl[0].stop - st_.top) / sp
+            if top < -0.15 or bottom > 4.15:
+                continue  # above or below the staff: a ledger-line note's piece, a dash in the words
+            hangs, sits = abs(top - round(top)) < 0.15, abs(bottom - round(bottom)) < 0.15
+            if hangs == sits:
+                continue  # between the lines: not a rest
+            mask = lbl[sl] == i
+            if mask.mean() < 0.85:
+                continue
+            if any(h_.x0 - 2 < sl[1].stop and h_.x1 + 2 > sl[1].start and h_.y0 < sl[0].stop and h_.y1 > sl[0].start for h_ in self.heads):
+                continue
+            # A beam's stub or a flag's end touches a stem; a rest stands alone.
+            if any(sl[1].start - 4 <= st.x <= sl[1].stop + 4 and st.y0 < sl[0].stop + 3 and st.y1 > sl[0].start - 3 for st in self.stems):
+                continue
+            self.heads.append(Head(sl[1].start, sl[0].start, sl[1].stop, sl[0].stop, filled=True, mask=mask, staff=staff,
+                                   rest=True, rest_dur=4.0 if hangs else 2.0, bar_rest=hangs))
 
     def _count_beams(self) -> None:
         """Beamed eighths/sixteenths: a beam is a thick bar (≈0.35–0.75 spacing) joining stem tips.
@@ -1253,6 +1323,7 @@ class ShapeNotePage:
         if measures_out:
             num, den = (int(x) for x in (time_sig or "4/4").split("/"))
             bar = num * 4 / den
+            fill_bar_rests(measures_out, bar)
             first = measures_out[0]
             if 0 < sum(n["dur"] for n in first["soprano"]) < bar:
                 first["pickup"] = True
@@ -1399,6 +1470,10 @@ class ShapeNotePage:
     def _split_voices(self, heads: list[Head]) -> tuple[list[dict], list[dict]]:
         """Walk onsets left to right, giving each head to the upper and/or lower voice."""
         sp = self.sp
+        # A whole rest is drawn in the middle of its measure, not at a beat: it is set apart and given
+        # to its voice at the end.
+        whole = [h for h in heads if h.bar_rest]
+        heads = [h for h in heads if not h.bar_rest]
         onsets: list[list[Head]] = []
         for h in sorted(heads, key=lambda h: h.cx):
             prev = onsets[-1] if onsets else None
@@ -1458,6 +1533,14 @@ class ShapeNotePage:
                 voices[v].append({"pitch": _pitch_name(h), "dur": dur, "tie": None, "syllable": None, "syllabic": None,
                                   "_x": float(h.cx), "box": _box(h)})
                 free[v] = t + dur
+        if whole:
+            sung = [h for h in heads if not h.rest]
+            for r in sorted(whole, key=lambda h: h.cy)[:2]:
+                bar = {"pitch": "REST", "dur": r.rest_dur, "tie": None, "syllable": None, "syllabic": None, "box": _box(r), "bar_rest": True}
+                if not sung:  # nobody sings on this staff: both voices rest
+                    voices["up"], voices["low"] = [bar], [dict(bar)]
+                else:  # one voice rests while the other sings: the rest is on that voice's side of the notes
+                    voices["up" if r.cy < np.mean([h.cy for h in sung]) else "low"] = [bar]
         return voices["up"], voices["low"]
 
     def _stem_for(self, h: Head, up: bool) -> Stem | None:
@@ -1497,6 +1580,7 @@ class ShapeNotePage:
             self.read_key()
             self.find_rests()
             self.find_eighth_rests()
+            self.find_block_rests()
             self.assign_pitches()
             self.apply_triplets()
             self.check_shapes()
