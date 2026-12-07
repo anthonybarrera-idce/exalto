@@ -2,7 +2,7 @@
 import { beats, isRest, near, VOICES, type Bar, type Voice } from "@/lib/notes"
 import type { Note, Page } from "@/lib/studio"
 
-/** One sound: when it starts, how long, and the written notes it comes from (several when tied). */
+/** One sound: when it starts, how long, and the written notes it comes from (several when tied). A rest is a cue too (pitch "REST"): silent, but shown while it is counted. */
 export type Cue = { at: number; dur: number; pitch: string; voice: Voice; notes: { pi: number; note: Note }[] }
 
 /** A measure's notes in order for one voice, across its pieces (a measure cut by a line break). */
@@ -21,7 +21,7 @@ export function barCues(pages: Page[], bar: Bar, muted: readonly Voice[] = []): 
     let tied: Cue | null = null
     for (const x of notes) {
       const n = x.note
-      if (isRest(n.pitch)) tied = null
+      if (isRest(n.pitch)) (tied = null), cues.push({ at, dur: n.dur, pitch: n.pitch, voice, notes: [x] })
       else if (tied && tied.pitch === n.pitch) (tied.dur += n.dur), tied.notes.push(x)
       else cues.push((tied = { at, dur: n.dur, pitch: n.pitch, voice, notes: [x] }))
       if (n.tie !== "start" && n.tie !== "continue") tied = null

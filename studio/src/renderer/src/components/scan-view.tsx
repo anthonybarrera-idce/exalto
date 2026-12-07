@@ -29,7 +29,10 @@ type Props = {
   /** Changes when the selection changes, to re-run "follow" */
   focusKey?: string
   /** A click (not a drag) on the page, in page pixels: select the note or measure there */
-  onPick?: (x: number, y: number) => void
+  /** extend: ⇧ or ⌘/Ctrl was held, to add the note there to the selection */
+  onPick?: (x: number, y: number, extend: boolean) => void
+  /** Other selected notes (ringed, without a label) */
+  also?: Box[]
   /** Notes added by hand: their squares (in violet) */
   added?: { box: Box; label: string }[]
   /** Add mode: a click marks a notehead at that point, a drag draws its square */
@@ -56,7 +59,7 @@ const norm = (b: Box): Box => [Math.round(Math.min(b[0], b[2])), Math.round(Math
  * The page image with the detected noteheads drawn on top, zoomable and pannable:
  * pinch or ⌘/Ctrl + scroll to zoom at the pointer, scroll or drag to pan, buttons to zoom/fit.
  */
-export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], sounding = [], measure, note, label, pulse = 0, follow, focusKey, onPick, added = [], adding = false, onAdd, editable = false, onEdit }: Props) {
+export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], sounding = [], measure, note, label, pulse = 0, follow, focusKey, onPick, also = [], added = [], adding = false, onAdd, editable = false, onEdit }: Props) {
   const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const [cw, setCw] = useState(0)
@@ -242,7 +245,7 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], s
             if (d.moved ? drawn : e.detail < 2) onAdd?.(drawn ? box : null, px, py)
           } else if (d.kind !== "pan" && d.moved) {
             if (box) onEdit?.(box, d.kind === "resize")
-          } else if (!d.moved && onPick && e.detail < 2) onPick(px, py) // a click (no drag) picks what's under the pointer
+          } else if (!d.moved && onPick && e.detail < 2) onPick(px, py, e.shiftKey || e.metaKey || e.ctrlKey) // a click (no drag) picks what's under the pointer
         }}
         onPointerCancel={() => {
           drag.current = null
@@ -286,6 +289,9 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], s
                 <rect x={a.box[0] - 3} y={a.box[1] - 3} width={a.box[2] - a.box[0] + 6} height={a.box[3] - a.box[1] + 6} fill={ADDED} fillOpacity={0.12} stroke={ADDED} strokeWidth={sw(2)} rx={3} />
                 <text x={a.box[2] + sw(5)} y={(a.box[1] + a.box[3]) / 2 + sw(4)} fill={ADDED} fontSize={sw(11)} fontWeight={700} stroke="#fff" strokeWidth={sw(3)} paintOrder="stroke">+ {a.label}</text>
               </g>
+            ))}
+            {also.map((b, i) => (
+              <rect key={`m${i}`} x={b[0] - sw(4)} y={b[1] - sw(4)} width={b[2] - b[0] + sw(8)} height={b[3] - b[1] + sw(8)} fill="#0ea5e9" fillOpacity={0.15} stroke="#0ea5e9" strokeWidth={sw(2.5)} rx={sw(4)} />
             ))}
             {sounding.map((b, i) => (
               <rect key={`s${i}`} x={b[0] - sw(5)} y={b[1] - sw(5)} width={b[2] - b[0] + sw(10)} height={b[3] - b[1] + sw(10)} fill={SOUNDING} fillOpacity={0.45} stroke="#d97706" strokeWidth={sw(2.5)} rx={sw(5)} />

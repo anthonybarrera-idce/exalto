@@ -52,23 +52,36 @@ type Props = {
   toolsSlot?: HTMLElement | null
   /** Notes sounding right now during playback (lit in amber) */
   sounding?: ReadonlySet<Note>
+  /** More notes of the measure selected with `sel` (⇧ or ⌘ click): changes go to all of them */
+  more?: Sel[]
+  onMore?: (more: Sel[]) => void
 }
 
 /** Number keys set the length: 1 whole, 2 half, 4 quarter, 8 eighth, 6 sixteenth. */
 const KEY_LENGTH: Record<string, number> = { "1": 4, "2": 2, "4": 1, "8": 0.5, "6": 0.25 }
-/** The copied note (kept while the app is open, so it can go to another measure or hymn). */
-let copied: { pitch: string; dur: number } | null = null
+/** The copied notes (kept while the app is open, so it can go to another measure or hymn). */
+let copied: { voice: Voice; pitch: string; dur: number }[] | null = null
 /** How far the pointer travels before a press on a note becomes a drag. */
 const DRAG_PX = 6
 /** A place in the measure's rows: the note at `i` of that voice (or the end, when i is the row's length). */
 type Spot = { piece: number; voice: Voice; i: number }
+const sameSel = (a: Sel, b: Sel) => a.piece === b.piece && a.voice === b.voice && a.i === b.i
+// Changes that switch something on or off go by the first selected note, so every selected note ends up the same.
+const isTied = (n: Note) => n.tie === "start" || n.tie === "continue"
+const dotAll = (ref?: Note) => (n: Note) => void (ref && isDotted(n.dur) === isDotted(ref.dur) && (n.dur = toggleDot(n.dur)))
+const tripletAll = (ref?: Note) => (n: Note) => void (ref && isTriplet(n.dur) === isTriplet(ref.dur) && (n.dur = toggleTriplet(n.dur)))
+const tieAll = (ref?: Note) => (n: Note) => void (ref && !isRest(n.pitch) && (n.tie = isTied(ref) ? null : "start"))
 const DEFAULT: Record<Voice, string> = { soprano: "C5", alto: "G4", tenor: "E4", bass: "C3" }
 
 /** Edit one measure: four voice rows of notes; select one to change pitch/length, add, rest, tie or delete it. */
-export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sound, sel, onSelect, onChange, onPlayed, toolsSlot, sounding }: Props) {
+export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sound, sel, onSelect, onChange, onPlayed, toolsSlot, sounding, more, onMore }: Props) {
   const { t, num, noteName, durName, voiceName } = useLocale()
   const measureOf = (piece: number) => pages[bar.pieces[piece].pi].measures[bar.pieces[piece].mi]
   const note = sel ? measureOf(sel.piece)?.[sel.voice][sel.i] : undefined
+  // Every selected note: the first one (its settings show in the panel), then the ones added to it.
+  const extra = sel ? (more ?? []).filter((m) => !sameSel(m, sel) && !!measureOf(m.piece)?.[m.voice][m.i]) : []
+  const picked = sel ? [sel, ...extra] : []
+  const solo = () => extra.length && onMore?.([])
   const play = (n?: Note) => {
     const f = n && !isRest(n.pitch) ? frequency(n.pitch) : null
     const tone = f ? startTone([f], Math.min(2, (n!.dur * 60) / bpm), sound) : null
@@ -82,7 +95,8 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
   // "Whole chord": a length change also goes to the notes the other voices start at the same moment.
   const [chord, setChord] = useState(false)
   // Change the selected note (and hear it). `wide` changes (lengths) follow the "whole chord" switch.
-  const edit = (fn: (n: Note) => void, audition = true, wide = false) => {
+  // `only`: just the first selected note (its syllable), not the others selected with it.
+  const edit = (fn: (n: Note) => void, audition = true, wide = false, only = false) => {
     if (!sel || !note) return
     onChange((ps) => {
       const p = bar.pieces[sel.piece]
@@ -90,9 +104,15 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
       const n = m[sel.voice][sel.i]
       if (!n) return
       // (found before the change: a new length moves what comes after it)
-      const mates = wide && chord ? chordMates(m, sel.voice, sel.i) : []
-      fn(n)
-      for (const x of mates) fn(m[x.voice][x.i])
+      const all = new Set<Note>([n])
+      if (wide && chord) for (const x of chordMates(m, sel.voice, sel.i)) all.add(m[x.voice][x.i])
+      if (!only)
+        for (const s of extra) {
+          const q = bar.pieces[s.piece]
+          const x = ps[q.pi].measures[q.mi][s.voice][s.i]
+          if (x) all.add(x)
+        }
+      all.forEach(fn)
     })
     // The draft updates on the next render; hear the result now from a copy.
     const after = { ...note }
@@ -108,6 +128,7 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
       const p = bar.pieces[piece]
       ps[p.pi].measures[p.mi][voice].splice(i, 0, fresh)
     })
+    solo()
     onSelect({ piece, voice, i })
     play(fresh)
   }
@@ -117,13 +138,18 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
   }
   const remove = () => {
     if (!sel) return
+    // (every selected note; from the end of each row, so the places still hold)
+    const gone = [...picked].sort((a, b) => b.i - a.i)
     onChange((ps) => {
-      const p = bar.pieces[sel.piece]
-      const [gone] = ps[p.pi].measures[p.mi][sel.voice].splice(sel.i, 1)
-      // Its red square goes too, unless another voice sings that notehead.
-      dropLooseHeads(ps[p.pi], gone?.box)
+      for (const s of gone) {
+        const p = bar.pieces[s.piece]
+        const [n] = ps[p.pi].measures[p.mi][s.voice].splice(s.i, 1)
+        // Its red square goes too, unless another voice sings that notehead.
+        dropLooseHeads(ps[p.pi], n?.box)
+      }
     })
-    const left = measureOf(sel.piece)[sel.voice].length - 1
+    solo()
+    const left = measureOf(sel.piece)[sel.voice].length - gone.filter((s) => s.piece === sel.piece && s.voice === sel.voice).length
     onSelect(left > 0 ? { ...sel, i: Math.min(sel.i, left - 1) } : null)
   }
   // Give the selected note to another voice of the measure (e.g. a note read as alto that the tenor sings).
@@ -136,24 +162,50 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
       const m = ps[p.pi].measures[p.mi]
       m[voice].splice(i, 0, ...m[sel.voice].splice(sel.i, 1))
     })
+    solo()
     onSelect({ piece: sel.piece, voice, i })
   }
-  // Copy the selected note; paste puts a copy right after the selected one (any voice, any measure).
+  // Copy the selected notes; paste puts copies right after the selected one (any voice, any measure).
   const [canPaste, setCanPaste] = useState(!!copied)
   const copy = () => {
     if (!note) return
-    copied = { pitch: note.pitch, dur: note.dur }
+    const order = (s: Sel) => s.piece * 1e4 + VOICES.indexOf(s.voice) * 1e3 + s.i
+    copied = [...picked].sort((a, b) => order(a) - order(b)).map((s) => {
+      const n = measureOf(s.piece)[s.voice][s.i]
+      return { voice: s.voice, pitch: n.pitch, dur: n.dur }
+    })
     setCanPaste(true)
   }
   const paste = () => {
-    if (!sel || !copied) return
-    const fresh: Note = { ...copied, tie: null, syllable: null, syllabic: null }
+    const clip = copied
+    if (!sel || !clip?.length) return
+    const fresh = (c: { pitch: string; dur: number }): Note => ({ pitch: c.pitch, dur: c.dur, tie: null, syllable: null, syllabic: null })
+    const m = measureOf(sel.piece)
+    const voices = VOICES.filter((v) => clip.some((c) => c.voice === v))
+    // Notes of one voice go after the selected note. Notes of several voices each go to their own voice,
+    // at the moment the selected note ends.
+    const end = beats(m[sel.voice].slice(0, sel.i + 1))
+    const puts = (voices.length === 1 ? [sel.voice] : voices).map((voice) => {
+      let i = sel.i + 1
+      if (voice !== sel.voice) {
+        let at = 0
+        i = m[voice].findIndex((n) => {
+          const starts = at
+          at += n.dur
+          return starts >= end - 1e-3
+        })
+        if (i < 0) i = m[voice].length
+      }
+      return { voice, i, notes: clip.filter((c) => voices.length === 1 || c.voice === voice).map(fresh) }
+    })
     onChange((ps) => {
       const p = bar.pieces[sel.piece]
-      ps[p.pi].measures[p.mi][sel.voice].splice(sel.i + 1, 0, fresh)
+      for (const put of puts) ps[p.pi].measures[p.mi][put.voice].splice(put.i, 0, ...put.notes)
     })
-    onSelect({ ...sel, i: sel.i + 1 })
-    play(fresh)
+    solo()
+    const own = puts.find((x) => x.voice === sel.voice)
+    onSelect({ ...sel, i: sel.i + (own?.notes.length ?? 0) })
+    play(own?.notes[own.notes.length - 1])
   }
 
   // Drag a note to another place in its voice, or into another voice's row.
@@ -187,6 +239,7 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
       const [n] = ps[a.pi].measures[a.mi][from.voice].splice(from.i, 1)
       if (n) ps[b.pi].measures[b.mi][to.voice].splice(i, 0, n)
     })
+    solo()
     onSelect({ piece: to.piece, voice: to.voice, i })
   }
   const endPress = (e: React.PointerEvent, done: boolean) => {
@@ -235,11 +288,11 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
         if (!e.repeat) keyHold.press(play(note))
       }
       else if (e.key === "Escape") onSelect(null)
-      else if (e.key === "." && !e.repeat) edit((n) => (n.dur = toggleDot(n.dur)), false, true)
-      else if (e.key === "3" && !e.repeat) edit((n) => (n.dur = toggleTriplet(n.dur)), false, true)
+      else if (e.key === "." && !e.repeat) edit(dotAll(note), false, true)
+      else if (e.key === "3" && !e.repeat) edit(tripletAll(note), false, true)
       else if (KEY_LENGTH[e.key] && !e.repeat) edit((n) => (n.dur = KEY_LENGTH[e.key]), false, true)
-      else if (e.key.toLowerCase() === "t" && !rest && !e.repeat) edit((n) => (n.tie = n.tie === "start" || n.tie === "continue" ? null : "start"), false)
-      else if (e.key.toLowerCase() === "r" && !e.repeat) edit((n) => (n.pitch = isRest(n.pitch) ? "C4" : "REST"), false)
+      else if (e.key.toLowerCase() === "t" && !rest && !e.repeat) edit(tieAll(note), false)
+      else if (e.key.toLowerCase() === "r" && !e.repeat) edit((n) => (n.pitch = rest ? (isRest(n.pitch) ? "C4" : n.pitch) : "REST"), false)
       else return
       e.preventDefault()
     }
@@ -275,6 +328,13 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
                           data-chip
                           onPointerDown={(e) => {
                             if (e.button !== 0) return
+                            if (sel && onMore && (e.shiftKey || e.metaKey || e.ctrlKey)) {
+                              // ⇧/⌘ click: add this note to the selection (or take it out again)
+                              const me = { piece, voice, i }
+                              if (!sameSel(me, sel)) onMore(extra.some((m) => sameSel(m, me)) ? extra.filter((m) => !sameSel(m, me)) : [...extra, me])
+                              return
+                            }
+                            solo()
                             e.currentTarget.setPointerCapture(e.pointerId)
                             press.current = { piece, voice, i, x: e.clientX, y: e.clientY }
                             onSelect({ piece, voice, i })
@@ -309,6 +369,7 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
                             here && last && to!.i === i + 1 && "shadow-[3px_0_0_0_var(--color-sky-500)]",
                             isRest(n.pitch) ? "bg-background/60 text-muted-foreground" : "bg-background shadow-xs",
                             on && "ring-2 ring-sky-500",
+                            extra.some((m) => m.piece === piece && m.voice === voice && m.i === i) && "bg-sky-500/15 ring-2 ring-sky-400",
                             sounding?.has(n) && "bg-amber-300 ring-2 ring-amber-500 dark:bg-amber-500/50",
                           )}
                         >
@@ -347,6 +408,7 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
             remove={remove}
             copy={copy}
             paste={canPaste ? paste : undefined}
+            count={picked.length}
             play={() => play(note)}
             chord={chord}
             setChord={setChord}
@@ -367,6 +429,7 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
           remove={remove}
           copy={copy}
           paste={canPaste ? paste : undefined}
+          count={picked.length}
           play={() => play(note)}
           chord={chord}
           setChord={setChord}
@@ -390,6 +453,7 @@ function NoteTools({
   remove,
   copy,
   paste,
+  count,
   play,
   chord,
   setChord,
@@ -400,7 +464,7 @@ function NoteTools({
   voice: Voice
   toVoice: (v: Voice) => void
   fifths: number
-  edit: (fn: (n: Note) => void, audition?: boolean, wide?: boolean) => void
+  edit: (fn: (n: Note) => void, audition?: boolean, wide?: boolean, only?: boolean) => void
   chord: boolean
   setChord: (on: boolean) => void
   insert: (w: "before" | "after") => void
@@ -408,6 +472,8 @@ function NoteTools({
   copy: () => void
   /** Paste the copied note after this one (not given when nothing has been copied) */
   paste?: () => void
+  /** How many notes are selected (changes go to all of them) */
+  count: number
   play: () => void
   /** Shown as a panel beside the page: the measure number for its heading, and how to close it */
   measure?: number
@@ -428,7 +494,7 @@ function NoteTools({
     edit((n) => {
       n.syllable = v || null
       n.syllabic = v ? n.syllabic ?? "single" : null
-    }, false)
+    }, false, false, true)
   }
   const commit = () => {
     const p = normalizePitch(text)
@@ -447,6 +513,7 @@ function NoteTools({
           <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label={t("note.close")} title={t("note.close")}><X /></Button>
         </div>
       )}
+      {count > 1 && <div className="rounded-md bg-sky-500/10 px-2 py-1 text-xs font-medium text-sky-700 dark:text-sky-300">{t("note.selectedCount", { n: count })}</div>}
       <div className="flex flex-wrap items-center gap-2">
         <span className={label}>{t("note.pitch")}</span>
         <Input
@@ -476,7 +543,7 @@ function NoteTools({
             </button>
           ))}
         </div>
-        <Button size="sm" variant={rest ? "secondary" : "outline"} onClick={() => edit((n) => (n.pitch = isRest(n.pitch) ? "C4" : "REST"), false)}>
+        <Button size="sm" variant={rest ? "secondary" : "outline"} onClick={() => edit((n) => (n.pitch = rest ? (isRest(n.pitch) ? "C4" : n.pitch) : "REST"), false)}>
           {rest ? t("note.makeNote") : t("note.makeRest")}
         </Button>
       </div>
@@ -496,7 +563,7 @@ function NoteTools({
           <button
             title={t("note.dotTitle")}
             aria-pressed={isDotted(note.dur)}
-            onClick={() => edit((n) => (n.dur = toggleDot(n.dur)), true, true)}
+            onClick={() => edit(dotAll(note), true, true)}
             className={cn("h-9 rounded-md border border-dashed px-2 text-sm", isDotted(note.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
           >
             {t("note.dot")}
@@ -504,7 +571,7 @@ function NoteTools({
           <button
             title={t("note.tripletTitle")}
             aria-pressed={isTriplet(note.dur)}
-            onClick={() => edit((n) => (n.dur = toggleTriplet(n.dur)), true, true)}
+            onClick={() => edit(tripletAll(note), true, true)}
             className={cn("h-9 rounded-md border border-dashed px-2 text-sm", isTriplet(note.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
           >
             {t("note.triplet")}
@@ -532,7 +599,7 @@ function NoteTools({
       <div className="flex flex-wrap items-center gap-2">
         <span className={label}>{t("note.note")}</span>
         <Button size="sm" variant="outline" onClick={play} disabled={rest}><Volume2 /> {t("note.play")}</Button>
-        <Button size="sm" variant={tied ? "secondary" : "outline"} disabled={rest} onClick={() => edit((n) => (n.tie = tied ? null : "start"), false)}>
+        <Button size="sm" variant={tied ? "secondary" : "outline"} disabled={rest} onClick={() => edit(tieAll(note), false)}>
           <Link2 /> {tied ? t("note.tied") : t("note.tie")}
         </Button>
         <Button size="sm" variant="outline" onClick={() => insert("before")}><Plus /> {t("note.before")}</Button>

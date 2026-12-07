@@ -147,6 +147,14 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
     setHeadSel(null)
   }
   const selKey = sel ? `${barIdx}.${sel.piece}.${sel.voice}.${sel.i}` : ""
+  // More notes of the measure selected with the first (⇧ or ⌘ click): changes go to all of them.
+  const [more, setMore] = useState<Sel[]>([])
+  useEffect(() => setMore([]), [selKey])
+  const moreBoxes = more.flatMap((m) => {
+    const pc = current?.pieces[m.piece]
+    const b = pc && pc.pi === page ? noteSpot(pages[pc.pi], pages[pc.pi]?.measures[pc.mi]?.[m.voice][m.i]) : null
+    return b ? [b] : []
+  })
   useEffect(() => setPlacing(false), [selKey, page])
   const focus = {
     measure: shownPiece ? pages[shownPiece.pi].measures[shownPiece.mi]?.box ?? null : null,
@@ -299,9 +307,10 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
         }, at)
       for (const c of cues) {
         const f = frequency(c.pitch)
-        if (f == null || at + c.at < -1e-3) continue
+        if (at + c.at < -1e-3) continue
         later(() => {
-          tones.push(startTone([f], c.dur * spb, sound))
+          // (a rest makes no sound, but lights up while it is counted)
+          if (f != null) tones.push(startTone([f], c.dur * spb, sound))
           setSounding((s) => [...s, ...c.notes])
         }, at + c.at)
         later(() => setSounding((s) => s.filter((x) => !c.notes.includes(x))), at + c.at + c.dur)
@@ -437,7 +446,8 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
 
   // A click on the page image: the note under the pointer (clicking it again moves to the next
   // voice sharing that notehead, e.g. a unison), else the measure there.
-  const pickOnPage = (x: number, y: number) => {
+  const pickOnPage = (x: number, y: number, extend = false) => {
+    const same = (a: Sel, b: Sel | null) => !!b && a.piece === b.piece && a.voice === b.voice && a.i === b.i
     const pad = 6
     const inside = (b?: number[] | null, d = 0) => !!b && x >= b[0] - d && x <= b[2] + d && y >= b[1] - d && y <= b[3] + d
     const hits: { bar: number; sel: Sel; area: number }[] = []
@@ -459,7 +469,14 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
     )
     if (hits.length) {
       hits.sort((a, b) => a.area - b.area)
-      const same = (a: Sel, b: Sel | null) => !!b && a.piece === b.piece && a.voice === b.voice && a.i === b.i
+      if (extend && sel) {
+        // ⇧/⌘ click: add every voice's note at this notehead to the selection (again takes them out).
+        const here = hits.filter((h) => h.bar === barIdx && !same(h.sel, sel)).map((h) => h.sel)
+        const has = (s: Sel) => more.some((m) => same(s, m))
+        if (here.length) setMore(here.every(has) ? more.filter((m) => !here.some((h) => same(h, m))) : [...more, ...here.filter((h) => !has(h))])
+        return
+      }
+      setMore([])
       const at = hits.findIndex((h) => h.bar === barIdx && same(h.sel, sel))
       const next = hits[at >= 0 ? (at + 1) % hits.length : 0]
       setSelBar(next.bar)
@@ -557,6 +574,7 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
               follow={follow}
               focusKey={`${page}:${barIdx}:${sel ? `${sel.piece}.${sel.voice}.${sel.i}` : "-"}:${focus.note && !selAdded ? Math.round(focus.note[1]) : "-"}:${selHead ? selHead.join(",") : ""}`}
               onPick={pickOnPage}
+              also={moreBoxes}
               added={added}
               adding={adding || (placing && selLoose)}
               onAdd={addOnPage}
@@ -653,6 +671,8 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
                 sound={sound}
                 sel={sel}
                 onSelect={setSel}
+                more={more}
+                onMore={setMore}
                 toolsSlot={toolsEl}
                 sounding={soundingNotes}
                 onChange={change}
