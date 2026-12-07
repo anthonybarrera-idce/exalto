@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Link2, Plus, Trash2, Volume2, X } from "lucide-react"
-import { useEffect, useState } from "react"
+import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, ClipboardPaste, Copy, Link2, Plus, Trash2, Volume2, X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -56,6 +56,12 @@ type Props = {
 
 /** Number keys set the length: 1 whole, 2 half, 4 quarter, 8 eighth, 6 sixteenth. */
 const KEY_LENGTH: Record<string, number> = { "1": 4, "2": 2, "4": 1, "8": 0.5, "6": 0.25 }
+/** The copied note (kept while the app is open, so it can go to another measure or hymn). */
+let copied: { pitch: string; dur: number } | null = null
+/** How far the pointer travels before a press on a note becomes a drag. */
+const DRAG_PX = 6
+/** A place in the measure's rows: the note at `i` of that voice (or the end, when i is the row's length). */
+type Spot = { piece: number; voice: Voice; i: number }
 const DEFAULT: Record<Voice, string> = { soprano: "C5", alto: "G4", tenor: "E4", bass: "C3" }
 
 /** Edit one measure: four voice rows of notes; select one to change pitch/length, add, rest, tie or delete it. */
@@ -132,6 +138,67 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
     })
     onSelect({ piece: sel.piece, voice, i })
   }
+  // Copy the selected note; paste puts a copy right after the selected one (any voice, any measure).
+  const [canPaste, setCanPaste] = useState(!!copied)
+  const copy = () => {
+    if (!note) return
+    copied = { pitch: note.pitch, dur: note.dur }
+    setCanPaste(true)
+  }
+  const paste = () => {
+    if (!sel || !copied) return
+    const fresh: Note = { ...copied, tie: null, syllable: null, syllabic: null }
+    onChange((ps) => {
+      const p = bar.pieces[sel.piece]
+      ps[p.pi].measures[p.mi][sel.voice].splice(sel.i + 1, 0, fresh)
+    })
+    onSelect({ ...sel, i: sel.i + 1 })
+    play(fresh)
+  }
+
+  // Drag a note to another place in its voice, or into another voice's row.
+  const press = useRef<(Spot & { x: number; y: number }) | null>(null)
+  const [drag, setDrag] = useState<{ from: Spot; to: Spot | null } | null>(null)
+  /** Where a note dropped at this point would go: before the first note whose middle is right of it. */
+  const spotAt = (x: number, y: number): Spot | null => {
+    const el = document.elementFromPoint(x, y)
+    const row = el?.closest<HTMLElement>("[data-row]")
+    if (!row) return null
+    const lanes = [...row.querySelectorAll<HTMLElement>("[data-lane]")]
+    const lane = el?.closest<HTMLElement>("[data-lane]") ?? lanes.find((l) => x <= l.getBoundingClientRect().right) ?? lanes[lanes.length - 1]
+    if (!lane) return null
+    const chips = [...lane.querySelectorAll<HTMLElement>("[data-chip]")]
+    let i = chips.findIndex((c) => {
+      const r = c.getBoundingClientRect()
+      return x < r.left + r.width / 2
+    })
+    if (i < 0) i = chips.length
+    return { piece: Number(lane.dataset.lane), voice: row.dataset.row as Voice, i }
+  }
+  /** Dropping there would leave the note where it is. */
+  const sameSpot = (from: Spot, to: Spot) => from.piece === to.piece && from.voice === to.voice && (to.i === from.i || to.i === from.i + 1)
+  const drop = (from: Spot, to: Spot) => {
+    if (sameSpot(from, to)) return
+    const same = from.piece === to.piece && from.voice === to.voice
+    const i = same && from.i < to.i ? to.i - 1 : to.i
+    onChange((ps) => {
+      const a = bar.pieces[from.piece]
+      const b = bar.pieces[to.piece]
+      const [n] = ps[a.pi].measures[a.mi][from.voice].splice(from.i, 1)
+      if (n) ps[b.pi].measures[b.mi][to.voice].splice(i, 0, n)
+    })
+    onSelect({ piece: to.piece, voice: to.voice, i })
+  }
+  const endPress = (e: React.PointerEvent, done: boolean) => {
+    chipHold.release()
+    const p = press.current
+    press.current = null
+    if (!drag) return
+    setDrag(null)
+    const to = done ? spotAt(e.clientX, e.clientY) : null
+    if (p && to) drop(p, to)
+  }
+
   const move = (d: 1 | -1) => {
     if (!sel) return
     const len = measureOf(sel.piece)[sel.voice].length
@@ -148,7 +215,16 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (!sel || t.closest("input, textarea, [role=combobox], [contenteditable]") || e.metaKey || e.ctrlKey) return
+      if (!sel || t.closest("input, textarea, [role=combobox], [contenteditable]")) return
+      if (e.metaKey || e.ctrlKey) {
+        // ⌘C / ⌘V: copy the selected note, paste after it (text selected on the page still copies as text)
+        const k = e.key.toLowerCase()
+        if (e.shiftKey || e.altKey || window.getSelection()?.toString()) return
+        if (k === "c" && note) copy()
+        else if (k === "v" && copied) paste()
+        else return
+        return e.preventDefault()
+      }
       const rest = note && isRest(note.pitch)
       if (e.key === "ArrowUp" && !rest) edit((n) => (n.pitch = e.shiftKey ? octavePitch(n.pitch, 1) : stepPitch(n.pitch, 1, fifths)))
       else if (e.key === "ArrowDown" && !rest) edit((n) => (n.pitch = e.shiftKey ? octavePitch(n.pitch, -1) : stepPitch(n.pitch, -1, fifths)))
@@ -183,26 +259,40 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
           const total = bar.pieces.reduce((a, _, k) => a + beats(measureOf(k)[voice]), 0)
           const ok = near(total, barLen) || (!!barOk && total > 0)
           return (
-            <div key={voice} className="flex items-stretch gap-2">
+            <div key={voice} data-row={voice} className="flex items-stretch gap-2">
               <div className="w-16 shrink-0 truncate pt-2 text-xs font-medium text-muted-foreground">{voiceName(voice)}</div>
               <div className="flex min-h-11 flex-1 items-stretch gap-1 rounded-md bg-muted/50 p-1">
                 {bar.pieces.map((_, piece) => (
-                  <div key={piece} className={cn("flex flex-1 items-stretch gap-1", piece > 0 && "border-l-2 border-dashed border-border pl-1")} style={{ flexGrow: beats(measureOf(piece)[voice]) || 0.5 }}>
+                  <div key={piece} data-lane={piece} className={cn("relative flex flex-1 items-stretch gap-1", drag?.to?.voice === voice && drag.to.piece === piece && "rounded bg-sky-500/10", piece > 0 && "border-l-2 border-dashed border-border pl-1")} style={{ flexGrow: beats(measureOf(piece)[voice]) || 0.5 }}>
                     {measureOf(piece)[voice].map((n, i) => {
                       const on = sel?.piece === piece && sel.voice === voice && sel.i === i
+                      const to = drag?.to
+                      const here = !!to && to.piece === piece && to.voice === voice && !sameSpot(drag!.from, to)
+                      const last = i === measureOf(piece)[voice].length - 1
                       return (
                         <button
                           key={i}
+                          data-chip
                           onPointerDown={(e) => {
                             if (e.button !== 0) return
                             e.currentTarget.setPointerCapture(e.pointerId)
+                            press.current = { piece, voice, i, x: e.clientX, y: e.clientY }
                             onSelect({ piece, voice, i })
                             chipHold.press(play(n))
                           }}
-                          onPointerUp={chipHold.release}
-                          onPointerCancel={chipHold.release}
-                          onLostPointerCapture={chipHold.release}
-                          onPointerLeave={chipHold.release}
+                          onPointerMove={(e) => {
+                            const p = press.current
+                            if (!p) return
+                            if (!drag && Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_PX) return
+                            if (!drag) chipHold.release()
+                            const next = spotAt(e.clientX, e.clientY)
+                            const was = drag?.to
+                            if (drag && was?.piece === next?.piece && was?.voice === next?.voice && was?.i === next?.i) return
+                            setDrag({ from: { piece: p.piece, voice: p.voice, i: p.i }, to: next })
+                          }}
+                          onPointerUp={(e) => endPress(e, true)}
+                          onPointerCancel={(e) => endPress(e, false)}
+                          onLostPointerCapture={(e) => endPress(e, false)}
                           onClick={(e) => {
                             // Keyboard activation (Enter/Space); pointer presses are handled above
                             if (e.detail !== 0) return
@@ -212,7 +302,11 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
                           style={{ flexGrow: n.dur, flexBasis: 0 }}
                           title={`${noteName(n.pitch)} · ${durName(n.dur)}${n.syllable ? ` · “${n.syllable}”` : ""}`}
                           className={cn(
-                            "flex min-w-10 flex-col items-start justify-center rounded px-1.5 py-1 text-left leading-tight",
+                            "flex min-w-10 cursor-grab touch-none flex-col items-start justify-center rounded px-1.5 py-1 text-left leading-tight",
+                            drag?.from.piece === piece && drag.from.voice === voice && drag.from.i === i && "cursor-grabbing opacity-40",
+                            // (where the dragged note would land: a bar on that side of this note)
+                            here && to!.i === i && "shadow-[-3px_0_0_0_var(--color-sky-500)]",
+                            here && last && to!.i === i + 1 && "shadow-[3px_0_0_0_var(--color-sky-500)]",
                             isRest(n.pitch) ? "bg-background/60 text-muted-foreground" : "bg-background shadow-xs",
                             on && "ring-2 ring-sky-500",
                             sounding?.has(n) && "bg-amber-300 ring-2 ring-amber-500 dark:bg-amber-500/50",
@@ -222,7 +316,7 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
                             {noteName(n.pitch)}
                             {n.tie === "start" || n.tie === "continue" ? <span className="text-sky-600"> ⁀</span> : null}
                           </span>
-                          <span className="text-[10px] text-muted-foreground">{durShort(n.dur)}{n.syllable ? ` · ${n.syllable}` : ""}</span>
+                          <span className="text-xs text-muted-foreground">{durShort(n.dur)}{n.syllable ? ` · ${n.syllable}` : ""}</span>
                         </button>
                       )
                     })}
@@ -251,6 +345,8 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
             edit={edit}
             insert={insert}
             remove={remove}
+            copy={copy}
+            paste={canPaste ? paste : undefined}
             play={() => play(note)}
             chord={chord}
             setChord={setChord}
@@ -269,6 +365,8 @@ export function NoteEditor({ pages, bar, number, barLen, barOk, fifths, bpm, sou
           edit={edit}
           insert={insert}
           remove={remove}
+          copy={copy}
+          paste={canPaste ? paste : undefined}
           play={() => play(note)}
           chord={chord}
           setChord={setChord}
@@ -290,6 +388,8 @@ function NoteTools({
   edit,
   insert,
   remove,
+  copy,
+  paste,
   play,
   chord,
   setChord,
@@ -305,6 +405,9 @@ function NoteTools({
   setChord: (on: boolean) => void
   insert: (w: "before" | "after") => void
   remove: () => void
+  copy: () => void
+  /** Paste the copied note after this one (not given when nothing has been copied) */
+  paste?: () => void
   play: () => void
   /** Shown as a panel beside the page: the measure number for its heading, and how to close it */
   measure?: number
@@ -385,7 +488,7 @@ function NoteTools({
               key={d.label}
               title={t("note.lengthTitle", { name: durName(d.dur), beats: num(d.dur, 3) })}
               onClick={() => edit((n) => (n.dur = d.dur), true, true)}
-              className={cn("h-8 min-w-9 rounded-md border px-2 text-xs", near(note.dur, d.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
+              className={cn("h-9 min-w-10 rounded-md border px-2 text-base", near(note.dur, d.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
             >
               {d.short}
             </button>
@@ -394,7 +497,7 @@ function NoteTools({
             title={t("note.dotTitle")}
             aria-pressed={isDotted(note.dur)}
             onClick={() => edit((n) => (n.dur = toggleDot(n.dur)), true, true)}
-            className={cn("h-8 rounded-md border border-dashed px-2 text-xs", isDotted(note.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
+            className={cn("h-9 rounded-md border border-dashed px-2 text-sm", isDotted(note.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
           >
             {t("note.dot")}
           </button>
@@ -402,7 +505,7 @@ function NoteTools({
             title={t("note.tripletTitle")}
             aria-pressed={isTriplet(note.dur)}
             onClick={() => edit((n) => (n.dur = toggleTriplet(n.dur)), true, true)}
-            className={cn("h-8 rounded-md border border-dashed px-2 text-xs", isTriplet(note.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
+            className={cn("h-9 rounded-md border border-dashed px-2 text-sm", isTriplet(note.dur) && "border-sky-500 bg-sky-500/10 font-semibold")}
           >
             {t("note.triplet")}
           </button>
@@ -434,6 +537,8 @@ function NoteTools({
         </Button>
         <Button size="sm" variant="outline" onClick={() => insert("before")}><Plus /> {t("note.before")}</Button>
         <Button size="sm" variant="outline" onClick={() => insert("after")}><Plus /> {t("note.after")}</Button>
+        <Button size="sm" variant="outline" onClick={copy} title={t("note.copyHint")}><Copy /> {t("note.copy")}</Button>
+        <Button size="sm" variant="outline" onClick={paste} disabled={!paste} title={t("note.pasteHint")}><ClipboardPaste /> {t("note.paste")}</Button>
         <div className="flex-1" />
         <Button size="sm" variant="ghost" className="text-destructive" onClick={remove}><Trash2 /> {t("note.delete")}</Button>
       </div>
