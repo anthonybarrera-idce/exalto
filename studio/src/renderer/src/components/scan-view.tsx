@@ -1,5 +1,5 @@
 import { Maximize, Minus, Plus } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Box, Head } from "@/lib/studio"
 import { useT } from "@/hooks/use-locale"
@@ -35,9 +35,15 @@ type Props = {
   also?: Box[]
   /** Notes added by hand: their squares (in violet) */
   added?: { box: Box; label: string }[]
+  /** Words proposed by "Sing the words", written under their noteheads until they are applied or discarded */
+  words?: { box: Box; label: string; changed: boolean }[]
   /** Add mode: a click marks a notehead at that point, a drag draws its square */
   adding?: boolean
   onAdd?: (box: Box | null, x: number, y: number) => void
+  /** Add mode: the square a click at a point would mark, shown under the pointer */
+  ghost?: (x: number, y: number) => Box
+  /** What is printed under a square, read live as it is placed, drawn, moved or resized: shown beside it (amber when not sure) */
+  probe?: (box: Box) => { text: string; sure: boolean } | null
   /** The selected note's square can be dragged to move it and resized by its corners */
   editable?: boolean
   /** resized: a corner was dragged (the square's centre is no longer where the notehead was marked) */
@@ -59,7 +65,7 @@ const norm = (b: Box): Box => [Math.round(Math.min(b[0], b[2])), Math.round(Math
  * The page image with the detected noteheads drawn on top, zoomable and pannable:
  * pinch or ⌘/Ctrl + scroll to zoom at the pointer, scroll or drag to pan, buttons to zoom/fit.
  */
-export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], sounding = [], measure, note, label, pulse = 0, follow, focusKey, onPick, also = [], added = [], adding = false, onAdd, editable = false, onEdit }: Props) {
+export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], sounding = [], measure, note, label, pulse = 0, follow, focusKey, onPick, also = [], added = [], words = [], adding = false, onAdd, ghost, probe, editable = false, onEdit }: Props) {
   const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const [cw, setCw] = useState(0)
@@ -69,6 +75,17 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], s
   // The square being drawn, moved or resized (shown live; the change is made on release)
   const [live, setLive] = useState<{ kind: "draw" | "move" | "resize"; box: Box } | null>(null)
   const [hover, setHover] = useState<"move" | "nwse" | "nesw" | null>(null)
+  // Add mode: where the pointer is on the page (for the square a click would mark)
+  const [point, setPoint] = useState<[number, number] | null>(null)
+  useEffect(() => {
+    if (!adding) setPoint(null)
+  }, [adding])
+  // The square being read: the one in hand, else the one a click would mark.
+  const ghostBox = adding && !live && !hover && point && ghost ? ghost(point[0], point[1]) : null
+  const probed = live?.box ?? ghostBox
+  const probedKey = probed?.join(",")
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reading = useMemo(() => (probed && probe ? probe(probed) : null), [probedKey, probe])
 
   const base = cw / W // page px → screen px at scale 1 (page as wide as the frame)
   const full = cw * (H / W)
@@ -210,6 +227,7 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], s
             const g = grip(px, py)
             const h = g < 0 ? null : g === 4 ? "move" : g % 2 === 0 ? "nwse" : "nesw"
             if (h !== hover) setHover(h)
+            if (adding && ghost) setPoint([px, py])
             return
           }
           if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true
@@ -251,7 +269,7 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], s
           drag.current = null
           setLive(null)
         }}
-        onPointerLeave={() => hover && setHover(null)}
+        onPointerLeave={() => (hover && setHover(null), point && setPoint(null))}
         onDoubleClick={(e) => {
           if (adding) return
           const r = e.currentTarget.getBoundingClientRect()
@@ -290,12 +308,18 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], s
                 <text x={a.box[2] + sw(5)} y={(a.box[1] + a.box[3]) / 2 + sw(4)} fill={ADDED} fontSize={sw(11)} fontWeight={700} stroke="#fff" strokeWidth={sw(3)} paintOrder="stroke">+ {a.label}</text>
               </g>
             ))}
+            {words.map((w, i) => (
+              <text key={`w${i}`} x={(w.box[0] + w.box[2]) / 2} y={w.box[3] + sw(15)} textAnchor="middle" fill={w.changed ? "#0369a1" : "#64748b"} fontSize={sw(12)} fontWeight={w.changed ? 700 : 500} stroke="#fff" strokeWidth={sw(3)} paintOrder="stroke">{w.label}</text>
+            ))}
             {also.map((b, i) => (
               <rect key={`m${i}`} x={b[0] - sw(4)} y={b[1] - sw(4)} width={b[2] - b[0] + sw(8)} height={b[3] - b[1] + sw(8)} fill="#0ea5e9" fillOpacity={0.15} stroke="#0ea5e9" strokeWidth={sw(2.5)} rx={sw(4)} />
             ))}
             {sounding.map((b, i) => (
               <rect key={`s${i}`} x={b[0] - sw(5)} y={b[1] - sw(5)} width={b[2] - b[0] + sw(10)} height={b[3] - b[1] + sw(10)} fill={SOUNDING} fillOpacity={0.45} stroke="#d97706" strokeWidth={sw(2.5)} rx={sw(5)} />
             ))}
+            {ghostBox && (
+              <rect x={ghostBox[0]} y={ghostBox[1]} width={ghostBox[2] - ghostBox[0]} height={ghostBox[3] - ghostBox[1]} fill={ADDED} fillOpacity={0.08} stroke={ADDED} strokeOpacity={0.7} strokeWidth={sw(1.5)} strokeDasharray={`${sw(3)} ${sw(3)}`} rx={sw(3)} pointerEvents="none" />
+            )}
             {live?.kind === "draw" && (
               <rect x={live.box[0]} y={live.box[1]} width={live.box[2] - live.box[0]} height={live.box[3] - live.box[1]} fill={ADDED} fillOpacity={0.12} stroke={ADDED} strokeWidth={sw(2)} strokeDasharray={`${sw(4)} ${sw(3)}`} rx={sw(3)} />
             )}
@@ -316,6 +340,15 @@ export function ScanView({ src, alt, size: [W, H], heads, showOk, edited = [], s
             )}
           </svg>
         </div>
+        {probed && reading && (
+          <div
+            className={cn("pointer-events-none absolute z-10 -translate-x-1/2 translate-y-2 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium text-white shadow", reading.sure ? "bg-violet-600" : "bg-amber-600")}
+            style={{ left: view.x + ((probed[0] + probed[2]) / 2) * k, top: view.y + probed[3] * k }}
+            aria-live="polite"
+          >
+            {reading.text}
+          </div>
+        )}
         {ring && label && (
           <div
             className="pointer-events-none absolute -translate-x-1/2 -translate-y-[calc(100%+10px)] whitespace-nowrap rounded-md bg-sky-600 px-2 py-0.5 text-xs font-medium text-white shadow"

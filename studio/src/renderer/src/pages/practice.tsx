@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
 import { useStudio } from "@/hooks/use-studio"
 import { asset, studio, type Measure } from "@/lib/studio"
+import { barLength, measureTs } from "@/lib/notes"
 import { ScoreView } from "@/components/score-view"
 import { startTone } from "@/lib/tone"
 import { createMixer, type Mixer } from "@/lib/mixer"
@@ -332,12 +333,16 @@ export function PracticePage() {
 }
 
 /** Beat where each measure starts (plus the end), rejoining a measure split across pages. */
-function measureStarts(ms: Measure[], bar: number): number[] {
+function measureStarts(ms: Measure[], hymnBar: number): number[] {
   const len = (m: Measure) => m.soprano.reduce((a, n) => a + n.dur, 0)
   const out = [0]
+  let bar = hymnBar
   for (let i = 0; i < ms.length; i++) {
+    // A measure with its own time signature changes the bar length from there on (and starts a measure).
+    const own = measureTs(ms[i])
+    if (own) bar = barLength(own)
     let l = len(ms[i])
-    if (i > 0 && l < bar && ms[i + 1] && Math.abs(l + len(ms[i + 1]) - bar) < 1e-6) l += len(ms[++i])
+    if (i > 0 && l < bar && ms[i + 1] && !measureTs(ms[i + 1]) && Math.abs(l + len(ms[i + 1]) - bar) < 1e-6) l += len(ms[++i])
     out.push(out[out.length - 1] + l)
   }
   return out

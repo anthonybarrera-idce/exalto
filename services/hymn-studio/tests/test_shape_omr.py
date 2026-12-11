@@ -175,13 +175,15 @@ def test_heads_centred_on_a_staff_line_are_not_lost():
     doubling the alto). And a head right after a sharp was dropped as a "fragment" of the white
     between the sign and the note, while the sharp itself was read as a quarter rest.
 
-    Yo Volaré, slide 1: soprano diamonds on the D5 line, and a C#5 after a sharp sign.
+    Yo Volaré, slide 1: soprano diamonds on the D5 line, and a C#5 after a sharp sign. The key is
+    B♭ major (two flats; the E is a fa shape, so E♭).
     """
     d = read_page(str(PAGES / "volare_heads_on_lines.png"))
+    assert d["key_fifths"] == -2
     first, second = d["measures"][0], d["measures"][1]
     assert notes(first, "soprano") == ["D5/1", "Bb4/1", "F4/1", "Bb4/1"]
     assert notes(first, "alto") == ["F4/1", "D4/1", "D4/1", "D4/1"]
-    assert notes(second, "soprano")[:4] == ["D5/0.75", "C#5/0.25", "D5/0.75", "E5/0.25"]
+    assert notes(second, "soprano")[:4] == ["D5/0.75", "C#5/0.25", "D5/0.75", "Eb5/0.25"]
     assert notes(second, "alto")[:4] == ["F4/0.75", "E4/0.25", "F4/0.75", "G4/0.25"]
     assert all(n["pitch"] != "REST" for v in ("soprano", "alto") for n in second[v])
     # each voice sings its own head on the first beat
@@ -213,7 +215,7 @@ def test_half_rests_sit_on_a_line():
     """Alcancé Salvación: half rests (a block sitting on a staff line) while another voice holds or sings."""
     measures = read_page(str(PAGES / "alcance_salvacion_half_rests.png"))["measures"]
     assert notes(measures[1], "soprano") == ["REST/2", "F4/1", "F4/1"]
-    assert notes(measures[1], "bass") == ["REST/2", "D3/1", "F3/1"]
+    assert notes(measures[1], "bass") == ["REST/2", "Db3/1", "F3/1"]  # D♭ major: five flats
     assert notes(measures[2], "tenor") == ["C4/2", "REST/2"]
 
 
@@ -235,3 +237,48 @@ def test_whole_rest_takes_the_length_of_the_measure():
     pages = [{"measures": [{"soprano": [{"pitch": "C4", "dur": 3.0}], "alto": [], "tenor": [rest], "bass": []}]}]
     set_time_signature(pages, "3/4")
     assert rest["dur"] == 3
+
+
+@pytest.mark.parametrize("name, fifths", [("bauticese_three_flats.png", -3), ("cuidara_five_flats.png", -5)])
+def test_key_signature_with_flats_packed_together(name, fifths):
+    """Flats packed tightly touch each other's stems, so only the first passed for a flat sign and
+    E♭ / D♭ major were read as F / B♭ major (every A, D, G a half step off). Each flat's upright
+    stroke is counted. Bautícese Cada Uno (3 flats), Él Cuidará De Mí (5 flats)."""
+    assert read_page(str(PAGES / name))["key_fifths"] == fifths
+
+
+@pytest.mark.parametrize("name, fifths", [("aun_por_mi_two_sharps.png", 2), ("cuan_grandioso_three_sharps.png", 3),
+                                          ("fia_en_jehova_one_flat.png", -1)])
+def test_key_signature_signs_the_strokes_miss(name, fifths):
+    """Sharps with thick crossbars aren't free-standing strokes (Aún Por Mí read as C major); a
+    signature's first sharp can sit a little left of where the clef seems to end (¡Cuán Grandioso!
+    read 2 sharps of 3); a lone flat that isn't recognised as a flat sign (Fía En Jehová read as C)."""
+    assert read_page(str(PAGES / name))["key_fifths"] == fifths
+
+
+def test_time_signature_six_is_not_a_note():
+    """The loop of the "6" in 6/4, with its stroke, passed for an eighth note in every voice
+    (Cariñoso Salvador, Ángeles Cantan, Tal Como Soy)."""
+    d = read_page(str(PAGES / "carinoso_six_four.png"))
+    assert d["time_signature"] == "6/4"
+    assert notes(d["measures"][0], "soprano")[:4] == ["A4/2", "A4/1", "A4/2", "F4/1"]
+
+
+def test_flat_sign_in_a_bar_is_not_a_quarter_rest():
+    """The flat before "zad" was read as a quarter rest too (Cantad, Oh Peregrinos chorus)."""
+    d = read_page(str(PAGES / "cantad_flat_in_bar.png"))
+    assert notes(d["measures"][2], "soprano") == ["C5/2", "B4/0.75", "C5/0.25", "D5/0.75", "C5/0.25"]
+
+
+def test_time_signature_nine_is_not_read_as_three():
+    """Tesseract reads the bold 9 of 9/4 as 3 once the staff lines are erased from it; the 9's
+    closed loop tells them apart (Haz Lo Que Quieras)."""
+    d = read_page(str(PAGES / "haz_nine_four.png"))
+    assert d["time_signature"] == "9/4"
+
+
+def test_dynamic_above_the_staff_is_not_a_whole_note():
+    """The "pp" over "paz!" was read as a whole B5 in the soprano; a note that high needs a
+    ledger line, a dynamic has none (Maestro, Ruge la Tempestad)."""
+    d = read_page(str(PAGES / "maestro_pp_dynamic.png"))
+    assert notes(d["measures"][4], "soprano") == ["E4/1.5", "E4/1.5"]

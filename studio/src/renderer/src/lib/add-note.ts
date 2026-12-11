@@ -68,6 +68,22 @@ function pitchAt(fit: Fit, y: number, fifths: number): string {
   return `${letter}${keyAcc(letter, fifths)}${Math.floor(s / 7)}`
 }
 
+/**
+ * Where a square reads on the staff it sits on (as `placeNote` reads it): the scale step at its centre,
+ * and the pitch there or `shift` steps away, in a key. Null when it isn't on a measure with a staff.
+ */
+export function readSquare(page: Page, box: Box): { step: number; at: (shift: number, fifths: number) => string } | null {
+  const y = cy(box)
+  const m = page.measures[measureAt(page, cx(box), y)]
+  if (!m?.box) return null
+  const fits = staffFits(page, m.box)
+  const d = fits.map((f, k) => (f ? Math.abs(y - f.yAt(MID_STEP[k])) : Infinity))
+  const fit = fits[d[0] !== d[1] ? (d[0] < d[1] ? 0 : 1) : y < cy(m.box) ? 0 : 1]
+  if (!fit) return null
+  const step = fit.stepAt(y)
+  return { step, at: (shift, fifths) => pitchAt({ ...fit, stepAt: () => step + shift }, y, fifths) }
+}
+
 /** A square the usual size of a notehead on this page, centred on a point. */
 export function headBox(page: Page, x: number, y: number): Box {
   const heads = page.heads ?? []
@@ -122,8 +138,10 @@ export type Placement = { mi: number; voice: Voice; at: number; remove: number; 
  * - Where the converter gave both voices the one notehead it found (a unison), the square moves
  *   the upper or lower voice's note to the missed head instead of adding a third note.
  * `want` puts the note in that voice instead of working the voice out.
+ * `hint`: what was read off the page under the square (lib/note-guess.ts): its pitch ("REST" for a
+ * rest) and length are used in place of the ones worked out here.
  */
-export function placeNote(page: Page, box: Box, fifths: number, want?: Voice): Placement | null {
+export function placeNote(page: Page, box: Box, fifths: number, want?: Voice, hint?: { pitch?: string; dur?: number }): Placement | null {
   const x = cx(box)
   const y = cy(box)
   const mi = measureAt(page, x, y)
@@ -139,8 +157,10 @@ export function placeNote(page: Page, box: Box, fifths: number, want?: Voice): P
   const fit = fits[staff]
   if (want) staff = STAFF_VOICES[0].includes(want) ? 0 : 1
   const [up, low] = STAFF_VOICES[staff]
-  const pitch = fit ? pitchAt(fit, y, fifths) : lastPitch(m, up) ?? (staff === 0 ? "C5" : "E3")
-  const s = step(pitch)!
+  const spot = fit ? pitchAt(fit, y, fifths) : lastPitch(m, up) ?? (staff === 0 ? "C5" : "E3")
+  const pitch = hint?.pitch ?? spot
+  // (a rest has no height of its own: it goes by where the square sits)
+  const s = step(pitch) ?? step(spot)!
   const fresh = (dur: number, from?: Note): Note => ({ pitch, dur, tie: from?.tie ?? null, syllable: from?.syllable ?? null, syllabic: from?.syllabic ?? null, box, added: true })
 
   const tol = Math.max(12, (box[2] - box[0]) * 0.75)
@@ -201,17 +221,18 @@ export function placeNote(page: Page, box: Box, fifths: number, want?: Voice): P
     const lead = like ? like.start - start : 0
     const blank = (dur: number): Note => ({ pitch: "REST", dur, tie: null, syllable: null, syllabic: null })
     if (like && lead > -EPS && lead < rest.dur - EPS) {
-      const dur = Math.min(like.dur, rest.dur - Math.max(0, lead))
+      const dur = Math.min(hint?.dur ?? like.dur, rest.dur - Math.max(0, lead))
       const tail = rest.dur - Math.max(0, lead) - dur
       const notes = [...(lead > EPS ? [blank(lead)] : []), fresh(dur), ...(tail > EPS ? [blank(tail)] : [])]
       return { mi, voice, at: at - 1, remove: 1, notes, i: at - 1 + (lead > EPS ? 1 : 0) }
     }
+    if (hint?.dur && hint.dur < rest.dur - EPS) return { mi, voice, at: at - 1, remove: 1, notes: [fresh(hint.dur), blank(rest.dur - hint.dur)], i: at - 1 }
     return { mi, voice, at: at - 1, remove: 1, notes: [fresh(rest.dur)], i: at - 1 }
   }
 
   // Otherwise it goes in between its neighbours, as long as the other voice's note or the room left.
   const room = Math.max(...(["soprano", "alto", "tenor", "bass"] as const).map((v) => beats(m[v]))) - beats(ns)
-  const dur = like?.dur ?? (room > 0.25 - EPS ? fitDur(room) : 1)
+  const dur = hint?.dur ?? like?.dur ?? (room > 0.25 - EPS ? fitDur(room) : 1)
   return { mi, voice, at, remove: 0, notes: [fresh(dur)], i: at }
 }
 

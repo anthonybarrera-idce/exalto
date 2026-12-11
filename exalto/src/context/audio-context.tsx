@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useReducer, useRef }
 
 import { useViewMode } from '@/context/view-mode-context';
 import { getAutoPlay } from '@/lib/playback-settings';
-import type { LyricColumn, LyricMark } from '@/lib/lyric-format';
+import type { LyricColumn, LyricRow, LyricMark } from '@/lib/lyric-format';
 import { countUsage } from '@/lib/usage';
 
 export interface LyricSection {
@@ -14,6 +14,8 @@ export interface LyricSection {
   marks?: LyricMark[];
   /** The lines split into side-by-side columns, e.g. men's and women's voices (lib/lyric-format.ts). */
   columns?: LyricColumn[];
+  /** Columns for part of the block: its lines split top to bottom into parts, each one or more columns (lib/lyric-format.ts). */
+  rows?: LyricRow[];
 }
 
 /** One page of a hymn's sheet music: the image and its pixel size (for layout before it loads). */

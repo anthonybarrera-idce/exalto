@@ -71,3 +71,83 @@ def test_repairs_split_syllables_on_the_notes():
     correct_page(page)
     assert [(n["syllable"], n["syllabic"]) for n in notes] == [
         ("sa", "begin"), ("ber,", "end"), ("go", "begin"), ("zar,", "end"), ("a", "begin"), ("la", "middle"), ("bar.", "end")]
+
+
+def test_keeps_verb_forms_plurals_and_diminutives_the_word_lists_lack():
+    # Conmigo sé / Cristo ama a los niñitos: right words were "corrected" into other words.
+    from hymn_processor.lyrics_fix import correct_word
+
+    for w in ("hago", "atrevo", "bendigas", "guardarás", "confrontado", "Viendo", "Deseas", "Rinden",
+              "Sabemos", "Venimos", "pasaron", "firmes", "Postrados", "naciones", "niñitos", "Amparada",
+              "Abreme", "Mostróme", "Oigo", "tendréis", "dijo", "llevado"):
+        assert correct_word(w) == w, w
+
+
+def test_still_fixes_misreads_that_look_like_words():
+    from hymn_processor.lyrics_fix import correct_word
+
+    assert correct_word("Estáss") == "Estás"
+    assert correct_word("siemprete") == "siempre te"  # not "siempre" + pronoun
+    assert correct_word("dela") == "de la"
+    assert correct_word("Brilando") == "Brillando"
+    assert correct_word("guia") == "guía"  # a missing accent
+    assert correct_word("confiO") != "confiO"  # a misread capital is still fixed
+
+
+def test_leaves_english_lyrics_alone():
+    line = "And put your armor on, the Lord of hosts is God"
+    assert correct_line(line) == (line, [])
+    page = {"lyric_lines": ["Stand up, stand up for Jesus,", "Ye soldiers of the cross"], "measures": []}
+    assert correct_page(page) == []
+    assert page["lyric_lines"] == ["Stand up, stand up for Jesus,", "Ye soldiers of the cross"]
+
+
+def test_rejoin_lowercases_a_capital_read_for_a_small_letter():
+    from hymn_processor.lyrics_fix import rejoin_fragments
+    assert rejoin_fragments("Y salv O por la fe.")[0] == "Y salvo por la fe."
+    assert rejoin_fragments("Porque Cristo me salv Ó;")[0] == "Porque Cristo me salvó;"
+
+
+def test_two_unknown_pieces_join_before_correcting():
+    from hymn_processor.lyrics_fix import correct_line, rejoin_fragments
+    assert correct_line(rejoin_fragments("Y alabanzas a Jes Úús;")[0])[0] == "Y alabanzas a Jesús;"
+
+
+def test_capital_i_inside_a_word_is_an_l():
+    from hymn_processor.lyrics_fix import correct_word
+    assert correct_word("aIlí") == "allí"
+    assert correct_word("Ilena") == "Llena"
+    assert correct_word("Israel") == "Israel"
+
+
+def test_a_stray_accent_is_dropped_not_swapped_for_another_word():
+    from hymn_processor.lyrics_fix import correct_word
+    assert correct_word("morír") == "morir"
+    assert correct_word("redíl") == "redil"
+    assert correct_word("cantó") == "cantó"
+    assert correct_word("irás") == "irás"
+
+
+def test_stray_capitals_are_not_joined_into_a_word():
+    # Letters read off the music above a line must not become "Infiel" or "NORA".
+    from hymn_processor.lyrics_fix import rejoin_fragments
+    assert rejoin_fragments("Ó N Fiel y muy fuerte,")[0] == "Ó N Fiel y muy fuerte,"
+    assert rejoin_fragments("N OR R A Es tu palabra;")[0] == "N OR R A Es tu palabra;"
+
+
+def test_splits_three_or_more_words_run_together():
+    from hymn_processor.lyrics_fix import correct_line
+    assert correct_line("llenosdepoder")[0] == "llenos de poder"
+    assert correct_line("Concelestialarmadura")[0] == "Con celestial armadura"
+    assert correct_line("ydespuésdel")[0] == "y después del"
+    assert correct_line("Laobscufidad")[0] == "Laobscufidad"  # an unknown piece: left for a person
+
+
+def test_common_word_is_not_joined_to_a_fragment():
+    from hymn_processor.lyrics_fix import rejoin_fragments
+    assert rejoin_fragments("El ue quiera trabajar,")[0] == "El ue quiera trabajar,"
+
+
+def test_keeps_forms_of_huir():
+    from hymn_processor.lyrics_fix import correct_line
+    assert correct_line("Huyo de la tempestad")[0] == "Huyo de la tempestad"

@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { useSheetEntering } from '@/components/ui/transitions';
-import { notePoint, ScoreView, scoreLayout, SCORE_HEIGHT, SPACING, VOICE_COLOR, ZOOM } from '@/components/practice/ScoreView';
+import { notePoint, ScoreView, scoreLayout, SPACING, VOICE_COLOR, ZOOM } from '@/components/practice/ScoreView';
 import { Palette } from '@/constants/theme';
 import { useLocale } from '@/context/locale-context';
 import * as haptics from '@/lib/haptics';
@@ -473,10 +473,10 @@ function Player({ data, title, keyName, embedded }: { data: PracticeData; title:
           ) : null}
         </View>
         <GestureDetector gesture={pan}>
-          <View ref={clip} style={styles.scoreClip}>
-            <Reanimated.View style={[{ width: layout.width, height: SCORE_HEIGHT }, scoreStyle]}>
+          <View ref={clip} style={[styles.scoreClip, { height: layout.height }]}>
+            <Reanimated.View style={[{ width: layout.width, height: layout.height }, scoreStyle]}>
               <ScoreView data={data} layout={layout} faded={faded} activeId={active?.note.id ?? null} onNoteIn={onNoteIn} onNoteOut={onNoteOut} shapes={shapes} sounding={sounding} />
-              <Reanimated.View pointerEvents="none" style={[styles.playhead, { left: -1, opacity: tapMode && !playing ? 0.3 : 1 }, playheadStyle]} />
+              <Reanimated.View pointerEvents="none" style={[styles.playhead, { left: -1, height: layout.height - 60, opacity: tapMode && !playing ? 0.3 : 1 }, playheadStyle]} />
             </Reanimated.View>
           </View>
         </GestureDetector>
@@ -667,8 +667,8 @@ const styles = StyleSheet.create({
   mutedSmall: { color: Palette.muted, fontSize: 12 },
   paper: { backgroundColor: '#F3EDE4', borderRadius: 12, overflow: 'hidden', paddingBottom: 8 },
   paperHint: { color: '#2A2016', opacity: 0.6, fontSize: 11, paddingHorizontal: 12 },
-  scoreClip: { height: SCORE_HEIGHT, overflow: 'hidden' },
-  playhead: { position: 'absolute', top: 30, width: 2, height: SCORE_HEIGHT - 60, backgroundColor: Palette.cyan, borderRadius: 1 },
+  scoreClip: { overflow: 'hidden' },
+  playhead: { position: 'absolute', top: 30, width: 2, backgroundColor: Palette.cyan, borderRadius: 1 },
   calloutLane: { height: 58, marginBottom: -8 },
   callout: { position: 'absolute', top: 6, height: 44, justifyContent: 'center', width: 160, backgroundColor: Palette.bg, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
   caret: { position: 'absolute', top: 44, width: 12, height: 12, backgroundColor: Palette.bg, transform: [{ rotate: '45deg' }] },

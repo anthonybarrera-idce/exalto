@@ -4,7 +4,8 @@
  * (undo, discard and save as usual); lyric-line edits are saved by the panel only when accepted.
  */
 import type { ChatEdit } from "../../../main/ai-chat"
-import { barLength, beats, formatPitch, groupBars, isRest, midi, near, normalizePitch, parsePitch, VOICES, type Bar, type Voice } from "@/lib/notes"
+import { barLength, barLengths, barMeters, beats, formatPitch, groupBars, isRest, midi, near, normalizePitch, parsePitch, VOICES, type Bar, type Voice } from "@/lib/notes"
+import { indentOf, unindent } from "@/lib/lyric-format"
 import type { LyricSection, Page } from "@/lib/studio"
 
 export type { ChatEdit }
@@ -37,6 +38,8 @@ const sylText = (s?: string | null, syllabic?: string | null) => (s ? (syllabic 
 export function describeHymn(h: HymnState): string {
   const barLen = barLength(h.ts)
   const bars = groupBars(h.pages, barLen)
+  const lens = barLengths(h.pages, bars, barLen)
+  const meters = barMeters(h.pages, bars, h.ts)
   const out: string[] = [
     `Title: ${h.title}`,
     `Key: ${keyLabel(h.fifths)} (fifths ${h.fifths}) · Time: ${h.ts} (${fmtNum(barLen)} quarter beats per measure) · Tempo: ${h.bpm} BPM (quarter note)`,
@@ -57,10 +60,11 @@ export function describeHymn(h: HymnState): string {
       const notes = barNotes(h.pages, b, v)
       const cells = notes.map(({ n }) => `${n.pitch}/${fmtNum(n.dur)}${v === "soprano" && n.syllable ? ` "${sylText(n.syllable, n.syllabic)}"` : ""}`)
       const total = beats(notes.map((x) => x.n))
-      const flag = notes.length && !near(total, barLen) ? ` [${fmtNum(total)} beats]` : ""
+      const flag = notes.length && !near(total, lens[bi]) ? ` [${fmtNum(total)} beats]` : ""
       return `${v[0].toUpperCase()}: ${cells.join(" ") || "-"}${flag}`
     })
-    out.push(`M${bi + 1} (page ${b.page + 1}): ${parts.join(" | ")}`)
+    const change = meters[bi] !== (bi > 0 ? meters[bi - 1] : h.ts) ? ` [time ${meters[bi]} from here]` : ""
+    out.push(`M${bi + 1} (page ${b.page + 1})${change}: ${parts.join(" | ")}`)
   })
   out.push("", "Lyrics:")
   if (!h.sections.length) out.push("(none)")
@@ -176,10 +180,11 @@ export function planEdit(e: ChatEdit, h: HymnState): Plan {
       const to = String(e.to ?? "").trim()
       if (!to) return { ok: false, error: "The new line is empty" }
       if (e.from != null && e.from.trim() !== sec.lines[li].trim()) return { ok: false, error: `Line ${li + 1} of section ${si + 1} no longer reads "${e.from}"` }
-      if (to === sec.lines[li]) return { ok: false, error: "That line already reads that way" }
+      if (to === unindent(sec.lines[li])) return { ok: false, error: "That line already reads that way" }
       const sections = structuredClone(h.sections)
-      sections[si].lines[li] = to
-      return { ok: true, kind: "lyrics", sections, changes: [{ label: `Section ${si + 1} line ${li + 1}`, before: sec.lines[li], after: to }] }
+      // The line keeps its indent (leading tabs, lib/lyric-format.ts); the AI only changes the words.
+      sections[si].lines[li] = "\t".repeat(indentOf(sec.lines[li])) + to
+      return { ok: true, kind: "lyrics", sections, changes: [{ label: `Section ${si + 1} line ${li + 1}`, before: unindent(sec.lines[li]), after: to }] }
     }
     case "transpose": {
       const toKey = Number(e.toKey)

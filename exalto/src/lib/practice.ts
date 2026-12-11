@@ -28,19 +28,25 @@ export type PracticeNote = {
   lyrics?: { verse: number; text: string; syllabic: 'single' | 'begin' | 'middle' | 'end' }[];
 };
 
+export type TimeSig = { beats: number; beatType: number };
+
 export type PracticeData = {
   schema: 'exalto.practice';
   version: number;
   title: string;
   key: { fifths: number; mode: string; name: string };
-  time: { beats: number; beatType: number };
+  /** The meter the hymn starts in (all of it, unless `timeChanges` says otherwise). */
+  time: TimeSig;
+  /** Where the meter changes (a 2/4 bar inside 4/4, 9/8 then 6/8): from measure `m` until the next change. Absent when it never does. */
+  timeChanges?: ({ m: number } & TimeSig)[];
   tempo: number;
   measureCount: number;
   totalBeats: number;
   pickupBeats: number;
   verses: number;
   staves: { id: 'treble' | 'bass'; clef: 'G' | 'F'; voices: Voice[]; keyAccidentals: { step: string; alter: number; y: number }[] }[];
-  measures: { n: number; start: number; beats: number; pickup: boolean; system: number; weight: number }[];
+  /** `beats` is the measure's real length (quarter beats); `time` is set where the meter changes at this measure. */
+  measures: { n: number; start: number; beats: number; pickup: boolean; system: number; weight: number; time?: TimeSig }[];
   systems: { measures: [number, number] }[];
   voices: Record<Voice, { staff: 0 | 1; stem: 'up' | 'down'; range: [number, number] | null; notes: PracticeNote[] }>;
 };
@@ -106,6 +112,22 @@ export function playEvents(data: PracticeData, holdRepeats = false): PlayEvent[]
 }
 
 export const midiToHz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+
+/**
+ * The meter in force at each measure (same order as `data.measures`), and whether it changes there.
+ * Older files have no changes: every measure gets `data.time`. A measure's own `time` and the
+ * `timeChanges` list say the same thing; either is enough.
+ */
+export function measureMeters(data: PracticeData): { time: TimeSig; changed: boolean }[] {
+  const listed = new Map((data.timeChanges ?? []).map((c) => [c.m, { beats: c.beats, beatType: c.beatType }]));
+  let cur: TimeSig = data.time;
+  return data.measures.map((m, i) => {
+    const own = m.time ?? listed.get(m.n);
+    const changed = i > 0 && !!own && (own.beats !== cur.beats || own.beatType !== cur.beatType);
+    if (own) cur = own;
+    return { time: cur, changed };
+  });
+}
 
 /** Measure number playing at a beat. */
 export function measureAt(data: PracticeData, beat: number) {

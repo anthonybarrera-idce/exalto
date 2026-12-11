@@ -138,6 +138,23 @@ def test_misread_time_signature_gives_way_to_the_measures():
     assert choose_time_signature([{**page, "time_signature": "6/8"}]) == ("6/8", None)
 
 
+def test_long_bars_split_at_line_ends_keep_the_printed_time_signature():
+    from hymn_processor.deck_batch import choose_time_signature
+
+    def bar(beats, y):
+        return {"pickup": False, "box": [0, y, 10, y + 600], "soprano": [{"pitch": "A4", "dur": beats}]}
+
+    # 3/2 (6 beats): each line ends on half a bar and the next line starts with the other half
+    line1 = [bar(3, 180), bar(6, 180), bar(3, 180)]
+    line2 = [bar(3, 800), bar(6, 800), bar(3, 800)]
+    page2 = {"measures": [bar(3, 180), bar(6, 180), bar(3, 180)]}
+    page = {"time_signature": "3/2", "time_found": True, "measures": line1 + line2}
+    assert choose_time_signature([page, page2]) == ("3/2", None)
+    # 3-beat bars on one line are real 3-beat bars, not halves: the measures still win
+    flat = {"time_signature": "3/2", "time_found": True, "measures": [bar(3, 180)] * 6}
+    assert choose_time_signature([flat])[0] != "3/2"
+
+
 def test_time_signature_stays_when_the_measures_are_unclear():
     from hymn_processor.deck_batch import choose_time_signature
 
@@ -252,3 +269,53 @@ def test_untitled_slides_split_into_verses_and_chorus_by_repeated_music():
     assert split_by_repeats([_music_page(t) for t in (A, B, C)]) is None
     # Music coming back mid-score (A B A C) isn't a new verse.
     assert split_by_repeats([_music_page(t) for t in (A, B, A, C)]) is None
+
+
+# ---- later verses' words follow the score's notes (fit_verse)
+
+def _m(notes, **kw):
+    """A measure: soprano notes as (pitch, dur, syllable)."""
+    return {"soprano": [{"pitch": p, "dur": d, "tie": None, "syllable": s, "syllabic": "single"} for p, d, s in notes],
+            "alto": [], "tenor": [], "bass": [], **kw}
+
+
+def _words(pages, bar):
+    from hymn_processor.deck_batch import join_split_measures
+    return [[n["syllable"] for n in m["soprano"]] for m in join_split_measures([m for p in pages for m in p["measures"]], bar)]
+
+
+def test_fit_verse_puts_words_back_where_a_verse_slide_missed_a_bar_line():
+    from hymn_processor.deck_batch import fit_verse
+
+    score = [{"measures": [_m([("C4", 1, "a"), ("D4", 1, "b"), ("E4", 1, "c")]),
+                           _m([("F4", 1, "d"), ("G4", 2, "e")]),
+                           _m([("E4", 3, "f")])]}]
+    # the verse's slide: measures 1 and 2 read as one
+    verse = [{"measures": [_m([("C4", 1, "uno"), ("D4", 1, "dos"), ("E4", 1, "tres"), ("F4", 1, "cua"), ("G4", 2, "tro")]),
+                           _m([("E4", 3, "cin")])],
+              "key_fifths": 0}]
+    assert fit_verse(score, verse, 3.0) is None
+    assert _words(verse, 3.0) == [["uno", "dos", "tres"], ["cua", "tro"], ["cin"]]
+    assert verse[0]["key_fifths"] == 0  # the page keeps its own settings
+
+
+def test_fit_verse_stops_where_the_verse_stops_and_keeps_extra_words():
+    from hymn_processor.deck_batch import fit_verse
+
+    score = [{"measures": [_m([("C4", 2, "a"), ("D4", 2, "b")])]},
+             {"measures": [_m([("G4", 4, "co")]), _m([("A4", 4, "ro")])]}]  # the chorus
+    # verse: an extra (misread) note with a word of its own, and no chorus
+    verse = [{"measures": [_m([("C4", 2, "va"), ("B4", 0.5, "mos"), ("D4", 2, "ya"), ("G4", 4, "ya")])]}]
+    fit_verse(score, verse, 4.0)
+    words = _words(verse, 4.0)
+    assert words == [["va mos", "ya"], ["ya"]]  # sung with the note before; the chorus's second measure isn't sung
+
+
+def test_fit_verse_leaves_a_verse_that_already_lines_up():
+    from hymn_processor.deck_batch import fit_verse
+
+    score = [{"measures": [_m([("C4", 4, "a")])]}]
+    verse = [{"measures": [_m([("D4", 4, "x")], box=[1, 2, 3, 4])]}]
+    before = json.dumps(verse)
+    assert fit_verse(score, verse, 4.0) is None
+    assert json.dumps(verse) == before

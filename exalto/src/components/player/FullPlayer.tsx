@@ -34,7 +34,8 @@ import { AccentColor, BrandGradient, Palette, Spacing } from '@/constants/theme'
 import { HymnArt } from '@/components/ui/hymn-art';
 import { PracticePanel } from '@/components/practice/PracticeModal';
 import { LyricsCarousel } from '@/components/player/LyricsCarousel';
-import { LyricColumns, lyricRuns } from '@/components/player/lyric-runs';
+import { withChorusAfterVerses } from '@/lib/lyric-repeat';
+import { LyricColumns, lyricIndent, lyricRuns } from '@/components/player/lyric-runs';
 import { ReadingSheet } from '@/components/player/ReadingSheet';
 import { SheetPages } from '@/components/player/SheetPages';
 import { SheetPresenter } from '@/components/player/SheetPresenter';
@@ -244,7 +245,7 @@ function HymnalView({ onClose }: FullPlayerProps) {
       ) : layout === 'carousel' && currentHymn.lyrics?.length ? (
         <LyricsCarousel
           key={currentHymn.id}
-          sections={currentHymn.lyrics}
+          sections={withChorusAfterVerses(currentHymn.lyrics)}
           fontSize={fontSize}
           lineHeight={fontSize * LINE_HEIGHT[spacing]}
           showLabels={showLabels}
@@ -316,7 +317,7 @@ function LyricBlock({
         {(part, i) => (
           <ThemedText
             key={i}
-            style={[styles.lyricLine, { fontSize, lineHeight }, dim && styles.lyricDim]}>
+            style={[styles.lyricLine, { fontSize, lineHeight }, lyricIndent(part, i, fontSize), dim && styles.lyricDim]}>
             {lyricRuns(part, i, 500)}
           </ThemedText>
         )}
@@ -370,9 +371,12 @@ export function FullPlayer({ onClose, dragGesture, artScrollY }: RootProps) {
 
   // Web has no swipe-down to close, so Listen and Practice get the Close button Read already has at the bottom.
   const webClose = Platform.OS === 'web' && mode !== 'hymnal';
-  // Read keeps the bar for its two icons: reading settings, and Present when the hymn has sheet-music pages.
+  // Read keeps the bar for its two icons: reading settings, and Present while the sheet music is showing.
   const reading = mode === 'hymnal' && !practicing;
   const sheetPages = currentHymn?.sheetPages;
+  // Present (full screen) only shows while Read is showing the sheet music's pages, not the lyrics text.
+  const { layout: readingLayout } = useReadingSettings();
+  const viewingSheet = readingLayout === 'sheet' && !!sheetPages?.length;
   const [readingOpen, setReadingOpen] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const showTopBar = modes.length > 1 || mode === 'audio' || webClose || reading;
@@ -409,7 +413,7 @@ export function FullPlayer({ onClose, dragGesture, artScrollY }: RootProps) {
               <PressScale onPress={() => shareHymn(currentHymn)} haptic="tap" hitSlop={8} accessibilityRole="button" accessibilityLabel={t('player.share')}>
                 <Share2 size={22} color={Palette.text} strokeWidth={1.6} />
               </PressScale>
-              {sheetPages?.length ? (
+              {viewingSheet ? (
                 <Pressable hitSlop={8} onPress={() => { haptics.tap(); setPresenting(true); }} accessibilityRole="button" accessibilityLabel={t('reading.present')}>
                   <Maximize2 size={22} color={Palette.text} strokeWidth={1.6} />
                 </Pressable>

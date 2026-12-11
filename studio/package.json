@@ -9,6 +9,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
     "icon": "electron scripts/make-icon.cjs",
     "converter": "node scripts/build-converter.cjs",
     "dist:mac": "electron-vite build && node scripts/build-converter.cjs && electron-builder --mac",
@@ -78,7 +79,10 @@
       "hardenedRuntime": true,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "notarize": false
+      "notarize": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Hymn Studio listens while you sing a hymn's words along with its notes, to put each syllable under the right note. The recording stays on this computer."
+      }
     },
     "dmg": {
       "title": "Exalto Hymn Studio"

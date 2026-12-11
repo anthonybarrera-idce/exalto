@@ -9,13 +9,16 @@ datas += collect_data_files("music21", excludes=["corpus/**", "**/*.pdf"])  # se
 datas += collect_data_files("pypdfium2_raw")
 binaries = collect_dynamic_libs("pypdfium2_raw") + collect_dynamic_libs("_soundfile_data")
 datas += collect_data_files("_soundfile_data")
+# Whisper on this computer ("Sing the words" for hymns without lyrics): the engine and its tokenizer; the model itself is downloaded by the app.
+datas += collect_data_files("faster_whisper")
+binaries += collect_dynamic_libs("ctranslate2") + collect_dynamic_libs("tokenizers") + collect_dynamic_libs("av") + collect_dynamic_libs("onnxruntime")
 
 a = Analysis(
     ["hymn_cli_entry.py"],
     pathex=[".."],
     binaries=binaries,
     datas=datas,
-    hiddenimports=collect_submodules("hymn_processor") + ["scipy.ndimage", "scipy.signal"],
+    hiddenimports=collect_submodules("hymn_processor") + ["scipy.ndimage", "scipy.signal"] + collect_submodules("faster_whisper") + collect_submodules("ctranslate2"),
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "fastapi", "uvicorn"],
     noarchive=False,
 )

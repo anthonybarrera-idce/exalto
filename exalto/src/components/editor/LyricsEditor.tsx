@@ -1,8 +1,8 @@
-import { ArrowDown, ArrowUp, Bold, ClipboardPaste, Columns2, Italic, MoreVertical, Plus, Trash2, Underline, X } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, BetweenHorizontalEnd, Bold, ClipboardPaste, Columns2, Copy, Italic, ListIndentDecrease, ListIndentIncrease, MoreVertical, Plus, Trash2, Underline, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
-import { LyricColumns, lyricRuns } from '@/components/player/lyric-runs';
+import { LyricColumns, lyricIndent, lyricRuns } from '@/components/player/lyric-runs';
 import { Switch } from '@/components/ui/switch';
 
 import { AccountColors, PageHeader, PillButton } from '@/components/account/ui';
@@ -12,36 +12,59 @@ import type { LyricSection } from '@/context/audio-context';
 import { useLocale } from '@/context/locale-context';
 import { numberVerses, splitLyrics } from '@/lib/editing';
 import { select, toggle } from '@/lib/haptics';
-import { BOLD, ITALIC, MAX_COLUMNS, UNDERLINE, VOICES, blockOf, cleanSection, columnsOf, editFlags, flagsAt, toggleFlags, withBlock, withColumns, type LyricVoice, type Marked } from '@/lib/lyric-format';
+import { BOLD, ITALIC, MAX_COLUMNS, UNDERLINE, VOICES, blockOf, cleanSection, editFlags, flagsAt, indentOf, removeColumn, removeRow, rowsOf, shiftLines, toggleFlags, withBlock, withRows, type ColumnPart, type LyricVoice, type Marked } from '@/lib/lyric-format';
 
 /**
- * A block is one column of lines, or several side by side (e.g. men's and women's words). Each column is its
- * lines as one text, with one style value per character (bold / italic / underline, lib/lyric-format.ts).
+ * A block is one column of lines, or several side by side (e.g. men's and women's words), or parts one under the
+ * other, each full width or in columns (`rows`). `cols` lists every column in reading order; `row` says which part
+ * it's in. Each column is its lines as one text, with one style value per character (bold / italic / underline,
+ * lib/lyric-format.ts).
  */
-type Col = { key: string; voice?: LyricVoice; text: string; flags: number[] };
+type Col = { key: string; row: number; voice?: LyricVoice; text: string; flags: number[] };
 type Block = { key: string; type: LyricSection['type']; cols: Col[] };
 let nextKey = 0;
-const newCol = (): Col => ({ key: String(nextKey++), text: '', flags: [] });
-const toBlocks = (lyrics: LyricSection[]): Block[] =>
-  lyrics.map((s) => ({ key: String(nextKey++), type: s.type, cols: columnsOf(s).map((c) => ({ key: String(nextKey++), voice: c.voice, ...blockOf(c) })) }));
-const toSection = (b: Block): LyricSection =>
-  withColumns(
-    { type: b.type, lines: [] },
-    b.cols.map((c) => ({ ...withBlock({ lines: [] } as Marked, c.text, c.flags), ...(c.voice ? { voice: c.voice } : {}) })),
-  );
-/** The block without column `ci`: its words move to the end of the column before it (the next one, for the first). */
-function dropColumn(cols: Col[], ci: number): Col[] {
-  const into = ci > 0 ? ci - 1 : 1;
-  const [a, b] = ci > 0 ? [cols[into], cols[ci]] : [cols[ci], cols[into]];
-  const both = a.text.trim() !== '' && b.text.trim() !== '';
-  const merged = both ? { text: `${a.text}\n${b.text}`, flags: [...a.flags, 0, ...b.flags] } : a.text.trim() ? a : b;
-  return cols.map((c, k) => (k === into ? { ...c, text: merged.text, flags: merged.flags } : c)).filter((_, k) => k !== ci);
+const newCol = (row = 0): Col => ({ key: String(nextKey++), row, text: '', flags: [] });
+const toCols = (s: Marked): Col[] =>
+  rowsOf(s).flatMap((r, row) => r.map((c) => ({ key: String(nextKey++), row, voice: c.voice, ...blockOf(c) })));
+const toBlocks = (lyrics: LyricSection[]): Block[] => lyrics.map((s) => ({ key: String(nextKey++), type: s.type, cols: toCols(s) }));
+const toSection = (b: Block): LyricSection => {
+  const rows: ColumnPart[][] = [];
+  for (const c of b.cols) (rows[c.row] ??= []).push({ ...withBlock({ lines: [] } as Marked, c.text, c.flags), ...(c.voice ? { voice: c.voice } : {}) });
+  return withRows({ type: b.type, lines: [] }, rows.filter(Boolean));
+};
+const lastRow = (b: Block) => b.cols[b.cols.length - 1]?.row ?? 0;
+/** The block with a new, empty full-width part right after part `row`; later parts move down one. */
+function insertRow(b: Block, row: number): { cols: Col[]; col: Col } {
+  const col = newCol(row + 1);
+  const at = b.cols.findIndex((c) => c.row > row);
+  const moved = b.cols.map((c) => (c.row > row ? { ...c, row: c.row + 1 } : c));
+  return { col, cols: at < 0 ? [...moved, col] : [...moved.slice(0, at), col, ...moved.slice(at)] };
+}
+const inRow = (b: Block, row: number) => b.cols.filter((c) => c.row === row).length;
+/**
+ * The block without column `ci`: its words move to the end of the column before it in its part (the next one, for
+ * the first). A full-width part goes away the same way, into the part above (below, for the first).
+ */
+function dropColumn(b: Block, ci: number): Col[] {
+  const col = b.cols[ci];
+  const index = b.cols.slice(0, ci).filter((c) => c.row === col.row).length;
+  const rows = [...new Set(b.cols.map((c) => c.row))];
+  const ri = rows.indexOf(col.row);
+  const s = toSection(b);
+  return toCols(inRow(b, col.row) > 1 ? removeColumn(s, index, ri) : removeRow(s, ri));
 }
 const toLyrics = (blocks: Block[]): LyricSection[] => numberVerses(blocks.map((b) => cleanSection(toSection(b))).filter((s) => s.lines.length));
+// Tabs (indents) in the text field show as about two spaces' width on the web, like the app's 1.5em; native has its own tab stops.
+const TAB_SIZE = Platform.OS === 'web' ? ({ tabSize: 3 } as object) : null;
 const FORMATS = [
   { bit: BOLD, Icon: Bold, label: 'lyrics.bold' },
   { bit: ITALIC, Icon: Italic, label: 'lyrics.italic' },
   { bit: UNDERLINE, Icon: Underline, label: 'lyrics.underline' },
+] as const;
+// Indent or outdent the lines the selection touches (an indent is leading tabs, lib/lyric-format.ts).
+const SHIFTS = [
+  { delta: 1, Icon: ListIndentIncrease, label: 'lyrics.indent' },
+  { delta: -1, Icon: ListIndentDecrease, label: 'lyrics.outdent' },
 ] as const;
 
 /** Figma "Lyrics editor": verse, chorus and bridge blocks, so community hymns display like the hymn book. */
@@ -73,6 +96,14 @@ export function LyricsEditor({
   const update = (key: string, patch: Partial<Block>) => setBlocks((b) => b.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const updateCol = (key: string, patch: Partial<Col>) =>
     setBlocks((b) => b.map((x) => (x.cols.some((c) => c.key === key) ? { ...x, cols: x.cols.map((c) => (c.key === key ? { ...c, ...patch } : c)) } : x)));
+  /** A copy of the block right after it. Headings count verses in order, so the copy gets the next number and later verses move up one. */
+  const duplicate = (key: string) =>
+    setBlocks((b) => {
+      const i = b.findIndex((x) => x.key === key);
+      if (i < 0) return b;
+      const copy = { ...b[i], key: String(nextKey++), cols: b[i].cols.map((c) => ({ ...c, key: String(nextKey++), flags: [...c.flags] })) };
+      return [...b.slice(0, i + 1), copy, ...b.slice(i + 1)];
+    });
   const move = (key: string, dir: -1 | 1) =>
     setBlocks((b) => {
       const i = b.findIndex((x) => x.key === key);
@@ -137,6 +168,8 @@ export function LyricsEditor({
           // The column whose text was last selected: B / I / U style its selection.
           const selCol = b.cols.find((c) => c.key === sel?.key);
           const section = toSection(b);
+          // The part last typed in: Add column and Add lines act on it (else on the block's last part).
+          const part = selCol?.row ?? lastRow(b);
           return (
             <View key={b.key} style={[styles.block, on && styles.blockOn]}>
               <View style={styles.blockHead}>
@@ -165,6 +198,24 @@ export function LyricsEditor({
                       </Pressable>
                     );
                   })}
+                {sel && selCol &&
+                  SHIFTS.map(({ delta, Icon, label }) => {
+                    const next = shiftLines(selCol.text, selCol.flags, sel.start, sel.end, delta);
+                    const can = next.text !== selCol.text;
+                    return (
+                      <Pressable
+                        key={delta}
+                        disabled={!can}
+                        onPress={() => (select(), updateCol(selCol.key, { text: next.text, flags: next.flags }), setSel({ key: selCol.key, start: next.start, end: next.end }))}
+                        hitSlop={4}
+                        style={[styles.format, !can && styles.formatOff]}
+                        accessibilityRole="button"
+                        accessibilityLabel={t(label)}
+                        accessibilityState={{ disabled: !can }}>
+                        <Icon size={15} color={Palette.text} />
+                      </Pressable>
+                    );
+                  })}
               </View>
               {menu === b.key && (
                 <View style={styles.menu}>
@@ -173,18 +224,53 @@ export function LyricsEditor({
                     .map((type) => (
                       <MenuItem key={type} label={t('lyrics.changeType', { type: typeLabel(type) })} onPress={() => (update(b.key, { type }), setMenu(null))} />
                     ))}
-                  {b.cols.length < MAX_COLUMNS && (
-                    <MenuItem Icon={Columns2} label={t('lyrics.addColumn')} onPress={() => (update(b.key, { cols: [...b.cols, newCol()] }), setMenu(null))} />
+                  {inRow(b, part) < MAX_COLUMNS && (
+                    <MenuItem
+                      Icon={Columns2}
+                      label={t('lyrics.addColumn')}
+                      onPress={() => {
+                        // The new column goes at the right of that part.
+                        const at = b.cols.findIndex((c) => c.row > part);
+                        const col = newCol(part);
+                        update(b.key, { cols: at < 0 ? [...b.cols, col] : [...b.cols.slice(0, at), col, ...b.cols.slice(at)] });
+                        setMenu(null);
+                      }}
+                    />
                   )}
+                  {/* Lines after a set of columns, full width again (columns for part of the block). */}
+                  <MenuItem
+                    Icon={BetweenHorizontalEnd}
+                    label={t('lyrics.addLinesBelow')}
+                    onPress={() => {
+                      const { cols, col } = insertRow(b, part);
+                      update(b.key, { cols });
+                      setFocused(col.key);
+                      setMenu(null);
+                    }}
+                  />
+                  <MenuItem Icon={Copy} label={t('lyrics.duplicate')} onPress={() => (duplicate(b.key), setMenu(null))} />
                   {i > 0 && <MenuItem Icon={ArrowUp} label={t('lyrics.moveUp')} onPress={() => (move(b.key, -1), setMenu(null))} />}
                   {i < blocks.length - 1 && <MenuItem Icon={ArrowDown} label={t('lyrics.moveDown')} onPress={() => (move(b.key, 1), setMenu(null))} />}
                   <MenuItem Icon={Trash2} danger label={t('lyrics.remove')} onPress={() => setBlocks((x) => x.filter((y) => y.key !== b.key))} />
                 </View>
               )}
               {/* Columns are edited one under the other (a phone is too narrow to type side by side); the preview shows them side by side. */}
-              {b.cols.map((c, ci) => (
-                <View key={c.key} style={b.cols.length > 1 ? styles.column : null}>
-                  {b.cols.length > 1 && (
+              {b.cols.map((c, ci) => {
+                const split = inRow(b, c.row) > 1;
+                const parts = new Set(b.cols.map((x) => x.row)).size;
+                return (
+                <View key={c.key} style={b.cols.length > 1 ? [styles.column, ci > 0 && b.cols[ci - 1].row !== c.row && styles.newRow] : null}>
+                  {!split && parts > 1 && (
+                    // A full-width part of a block that also has columns.
+                    <View style={styles.columnHead}>
+                      <ThemedText style={styles.muted}>{t('lyrics.fullWidth')}</ThemedText>
+                      <View style={styles.flex} />
+                      <Pressable onPress={() => update(b.key, { cols: dropColumn(b, ci) })} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('lyrics.removePart')}>
+                        <X size={16} color={Palette.muted} />
+                      </Pressable>
+                    </View>
+                  )}
+                  {split && (
                     <View style={styles.columnHead}>
                       {/* Whose column it is: stored as "men" / "women", so each app shows it in its own language. */}
                       {VOICES.map((v) => {
@@ -201,7 +287,7 @@ export function LyricsEditor({
                         );
                       })}
                       <View style={styles.flex} />
-                      <Pressable onPress={() => update(b.key, { cols: dropColumn(b.cols, ci) })} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('lyrics.removeColumn')}>
+                      <Pressable onPress={() => update(b.key, { cols: dropColumn(b, ci) })} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('lyrics.removeColumn')}>
                         <X size={16} color={Palette.muted} />
                       </Pressable>
                     </View>
@@ -217,17 +303,18 @@ export function LyricsEditor({
                     placeholder={t('lyrics.linesPlaceholder')}
                     placeholderTextColor={Palette.muted}
                     selectionColor={Palette.cyan}
-                    style={styles.input}
+                    style={[styles.input, TAB_SIZE]}
                   />
                 </View>
-              ))}
-              {(b.cols.length > 1 || b.cols.some((c) => c.flags.some(Boolean))) && (
+                );
+              })}
+              {(b.cols.length > 1 || b.cols.some((c) => c.flags.some(Boolean) || c.text.split('\n').some((l) => l.trim() && indentOf(l)))) && (
                 // The text fields show plain words, one column under the other; this is the block as the app shows it.
                 <View style={styles.preview} accessibilityLabel={t('lyrics.formatPreview')}>
                   <ThemedText style={styles.previewLabel}>{t('lyrics.formatPreview')}</ThemedText>
                   <LyricColumns section={section}>
                     {(part, li) => (
-                      <ThemedText key={li} style={styles.previewLine}>
+                      <ThemedText key={li} style={[styles.previewLine, lyricIndent(part, li, 15)]}>
                         {lyricRuns(part, li, 400)}
                       </ThemedText>
                     )}
@@ -279,6 +366,8 @@ const styles = StyleSheet.create({
   formatOn: { backgroundColor: Palette.surface2, borderWidth: 1, borderColor: Palette.cyan },
   formatOff: { opacity: 0.4 },
   column: { gap: 4, borderTopWidth: 1, borderTopColor: Palette.line, paddingTop: 8 },
+  // The first column of another part: a heavier rule, so parts read apart from columns.
+  newRow: { borderTopWidth: 2, borderTopColor: Palette.muted, marginTop: 4 },
   columnHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   voice: { height: 26, paddingHorizontal: 10, borderRadius: 999, backgroundColor: Palette.pill, justifyContent: 'center' },
   voiceOn: { backgroundColor: Palette.cyan },

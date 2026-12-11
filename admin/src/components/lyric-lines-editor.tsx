@@ -1,10 +1,12 @@
-import { Bold, Italic, Underline, X } from "lucide-react"
+import { Bold, Italic, ListIndentDecrease, ListIndentIncrease, Underline, X } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { BOLD, ITALIC, UNDERLINE, VOICES, columnsOf, lineRuns, removeColumn, withBlock, withColumns, type LyricVoice, type Marked } from "@/lib/lyric-format"
+import { Tip } from "@/components/icon-tip"
+import { BOLD, ITALIC, UNDERLINE, VOICES, lineRuns, normalizeIndent, removeColumn, removeRow, rowsOf, shiftLines, withBlock, withRows, type LyricVoice, type Marked } from "@/lib/lyric-format"
 
 /**
  * The lines of one lyrics block, one line per row, with bold / italic / underline for the selected text
- * (buttons, or ⌘/Ctrl+B, I, U). Reads and writes plain `lines` plus `marks` (lib/lyric-format.ts).
+ * (buttons, or ⌘/Ctrl+B, I, U), and an indent for the lines the selection touches (buttons, or Tab / Shift+Tab).
+ * Reads and writes plain `lines` plus `marks`; an indent is leading tabs in the line (lib/lyric-format.ts).
  * The same component is in the Hymn Studio (studio/src/renderer/src/components/lyric-lines-editor.tsx); keep them alike.
  */
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -88,6 +90,27 @@ function readDom(root: HTMLElement): { text: string; flags: number[] } {
   return { text, flags }
 }
 
+/** Where `offset` of the text is in the editable after `toHtml`: text nodes count their characters, <br> one. */
+function pointAt(root: Node, offset: number): [Node, number] {
+  let left = offset
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType === Node.TEXT_NODE) {
+      const len = n.nodeValue?.length ?? 0
+      if (left <= len) return [n, left]
+      left -= len
+    } else if ((n as Element).tagName === "BR") {
+      if (left === 0) return [n.parentNode!, Array.prototype.indexOf.call(n.parentNode!.childNodes, n)]
+      left -= 1
+    }
+  }
+  return [root, root.childNodes.length]
+}
+
+// Stand-ins for the selection's ends while the text is read (private-use characters, never in lyrics).
+const SEL_START = "\ue000"
+const SEL_END = "\ue001"
+
 const keyOf = (v: Marked) => JSON.stringify([v.lines, v.marks ?? []])
 const COMMANDS = [
   { cmd: "bold", bit: BOLD, Icon: Bold, key: "b" },
@@ -105,7 +128,7 @@ export function LyricLinesEditor({
 }: {
   value: Marked
   onChange: (next: { lines: string[]; marks?: Marked["marks"] }) => void
-  labels: { bold: string; italic: string; underline: string }
+  labels: { bold: string; italic: string; underline: string; indent: string; outdent: string }
   placeholder?: string
   disabled?: boolean
 }) {
@@ -138,6 +161,39 @@ export function LyricLinesEditor({
     shown.current = keyOf(next)
     onChange({ lines: next.lines, marks: next.marks })
   }
+  /**
+   * Indent (1) or outdent (-1) the lines the selection touches. False when there was nothing to do (no
+   * selection here, or every line already as far as it goes), so Tab / Shift+Tab can move focus instead.
+   */
+  const shift = (delta: 1 | -1) => {
+    const el = ref.current
+    const sel = document.getSelection()
+    if (!el || !sel?.rangeCount || !el.contains(sel.getRangeAt(0).startContainer)) return false
+    const range = sel.getRangeAt(0)
+    const tail = range.cloneRange()
+    tail.collapse(false)
+    tail.insertNode(document.createTextNode(SEL_END))
+    range.collapse(true)
+    range.insertNode(document.createTextNode(SEL_START))
+    const read = readDom(el)
+    const start = read.text.indexOf(SEL_START)
+    const end = read.text.indexOf(SEL_END) - 1
+    const keep = (_: unknown, k: number) => read.text[k] !== SEL_START && read.text[k] !== SEL_END
+    const text = read.text.replace(SEL_START, "").replace(SEL_END, "")
+    const flags = read.flags.filter(keep)
+    const next = shiftLines(text, flags, start, end, delta)
+    const block = withBlock({ lines: [] } as Marked, next.text, next.flags)
+    el.innerHTML = toHtml(block)
+    shown.current = keyOf(block)
+    const r = document.createRange()
+    r.setStart(...pointAt(el, next.start))
+    r.setEnd(...pointAt(el, next.end))
+    sel.removeAllRanges()
+    sel.addRange(r)
+    if (next.text === text) return false
+    onChange({ lines: block.lines, marks: block.marks })
+    return true
+  }
   // execCommand keeps the browser's own undo history and fires `input`, which reads the result back.
   const run = (cmd: string, arg?: string) => {
     ref.current?.focus()
@@ -150,13 +206,12 @@ export function LyricLinesEditor({
         {COMMANDS.map(({ cmd, bit, Icon, key }) => {
           const label = labels[cmd]
           return (
+            <Tip key={cmd} label={`${label} (${MAC ? "⌘" : "Ctrl+"}${key.toUpperCase()})`}>
             <button
-              key={cmd}
               type="button"
               disabled={disabled}
               aria-label={label}
               aria-pressed={!!(active & bit)}
-              title={`${label} (${MAC ? "⌘" : "Ctrl+"}${key.toUpperCase()})`}
               // Keep the text selection: a normal click would move focus to the button first.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => run(cmd)}
@@ -164,8 +219,30 @@ export function LyricLinesEditor({
             >
               <Icon />
             </button>
+            </Tip>
           )
         })}
+        <span aria-hidden className="mx-1 h-4 w-px bg-input" />
+        {([
+          { delta: 1, Icon: ListIndentIncrease, label: labels.indent, key: "Tab" },
+          { delta: -1, Icon: ListIndentDecrease, label: labels.outdent, key: "Shift+Tab" },
+        ] as const).map(({ delta, Icon, label, key }) => (
+          <Tip key={delta} label={`${label} (${key})`}>
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={label}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              ref.current?.focus()
+              shift(delta)
+            }}
+            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4"
+          >
+            <Icon />
+          </button>
+          </Tip>
+        ))}
       </div>
       <div className="relative">
         {placeholder && value.lines.every((l) => !l) && (
@@ -180,7 +257,7 @@ export function LyricLinesEditor({
           contentEditable={!disabled}
           suppressContentEditableWarning
           spellCheck
-          className={`min-h-[4.75rem] w-full px-2.5 py-2 text-base leading-relaxed break-words whitespace-pre-wrap outline-none md:text-sm ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
+          className={`min-h-[4.75rem] w-full px-2.5 py-2 text-base leading-relaxed break-words whitespace-pre-wrap outline-none [tab-size:4] md:text-sm ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
           onInput={emit}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return
@@ -188,13 +265,19 @@ export function LyricLinesEditor({
             if (c) (e.preventDefault(), run(c.cmd))
             // One line per row: a plain line break, never a new paragraph element.
             else if (e.key === "Enter") (e.preventDefault(), run("insertLineBreak"))
+            // Tab / Shift+Tab indent and outdent; when there's nothing left to do, they move focus as usual.
+            else if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+              const delta = e.shiftKey ? -1 : 1
+              if (shift(delta)) e.preventDefault()
+            }
           }}
           onPaste={(e) => {
             // Pasted text comes in as plain words (no fonts, colors or markup from the source).
             e.preventDefault()
             e.clipboardData.getData("text/plain").replace(/\r/g, "").split("\n").forEach((line, i) => {
               if (i) run("insertLineBreak")
-              if (line) run("insertText", line)
+              // An indent (tabs, or spaces from elsewhere) is kept, written as tabs.
+              if (line) run("insertText", line.trim() ? normalizeIndent(line) : line)
             })
           }}
           onDrop={(e) => e.preventDefault()}
@@ -204,9 +287,15 @@ export function LyricLinesEditor({
   )
 }
 
+const ICON_BUTTON =
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4"
+
 /**
  * A lyrics block's lines: one editor, or one per column when the block has columns (words set side by side,
- * e.g. men's and women's voices), each optionally titled Men or Women. Columns are added with `addColumn` (lib/lyric-format.ts).
+ * e.g. men's and women's voices), each optionally titled Men or Women. A block can also have columns for only
+ * part of it: its parts go top to bottom, each full width or in columns (`rows`). Columns are added with
+ * `addColumn`, full-width parts with `addRow` (lib/lyric-format.ts); `onFocusPart` says which part was last
+ * typed in, so those act on it.
  */
 export function LyricColumnsEditor({
   value,
@@ -214,48 +303,83 @@ export function LyricColumnsEditor({
   labels,
   placeholder,
   disabled,
+  onFocusPart,
 }: {
   value: Marked
   onChange: (next: Marked) => void
-  labels: { bold: string; italic: string; underline: string; columnTitle: string; noTitle: string; men: string; women: string; removeColumn: string }
+  /** Part `ri` (top to bottom) got the focus. */
+  onFocusPart?: (ri: number) => void
+  labels: {
+    bold: string
+    italic: string
+    underline: string
+    indent: string
+    outdent: string
+    columnTitle: string
+    noTitle: string
+    men: string
+    women: string
+    removeColumn: string
+    fullWidth: string
+    removePart: string
+  }
   placeholder?: string
   disabled?: boolean
 }) {
-  const parts = columnsOf(value)
-  const set = (ci: number, patch: { lines?: string[]; marks?: Marked["marks"]; voice?: LyricVoice }) =>
-    onChange(withColumns({ lines: [] } as Marked, parts.map((p, k) => (k === ci ? { ...p, ...patch } : p))))
-  if (parts.length < 2) return <LyricLinesEditor value={parts[0]} onChange={(next) => onChange(next)} labels={labels} placeholder={placeholder} disabled={disabled} />
+  const rows = rowsOf(value)
+  const set = (ri: number, ci: number, patch: { lines?: string[]; marks?: Marked["marks"]; voice?: LyricVoice }) =>
+    onChange(withRows({ lines: [] } as Marked, rows.map((r, k) => (k === ri ? r.map((p, j) => (j === ci ? { ...p, ...patch } : p)) : r))))
+  if (rows.length < 2 && rows[0].length < 2)
+    return (
+      <div onFocus={() => onFocusPart?.(0)}>
+        <LyricLinesEditor value={rows[0][0]} onChange={(next) => onChange(next)} labels={labels} placeholder={placeholder} disabled={disabled} />
+      </div>
+    )
   return (
-    <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${parts.length}, minmax(0, 1fr))` }}>
-      {parts.map((p, ci) => (
-        <div key={ci} className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex items-center gap-1">
-            <select
-              value={p.voice ?? ""}
-              onChange={(e) => set(ci, { voice: VOICES.find((v) => v === e.target.value) })}
-              aria-label={labels.columnTitle}
-              disabled={disabled}
-              className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-1.5 text-xs font-medium outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30"
-            >
-              <option value="">{labels.noTitle}</option>
-              {VOICES.map((v) => (
-                <option key={v} value={v}>{labels[v]}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label={labels.removeColumn}
-              title={labels.removeColumn}
-              onClick={() => onChange(removeColumn(value, ci))}
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4"
-            >
-              <X />
-            </button>
+    <div className="flex flex-col gap-3">
+      {rows.map((parts, ri) =>
+        parts.length < 2 ? (
+          // A full-width part of a block that also has columns.
+          <div key={ri} className="flex min-w-0 flex-col gap-1.5" onFocus={() => onFocusPart?.(ri)}>
+            <div className="flex h-7 items-center gap-1">
+              <span className="flex-1 text-xs font-medium text-muted-foreground">{labels.fullWidth}</span>
+              <Tip label={labels.removePart}>
+                <button type="button" disabled={disabled} aria-label={labels.removePart} onClick={() => onChange(removeRow(value, ri))} className={ICON_BUTTON}>
+                  <X />
+                </button>
+              </Tip>
+            </div>
+            <LyricLinesEditor value={parts[0]} onChange={({ lines, marks }) => set(ri, 0, { lines, marks })} labels={labels} placeholder={placeholder} disabled={disabled} />
           </div>
-          <LyricLinesEditor value={p} onChange={({ lines, marks }) => set(ci, { lines, marks })} labels={labels} placeholder={placeholder} disabled={disabled} />
-        </div>
-      ))}
+        ) : (
+          <div key={ri} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${parts.length}, minmax(0, 1fr))` }} onFocus={() => onFocusPart?.(ri)}>
+            {parts.map((p, ci) => (
+              <div key={ci} className="flex min-w-0 flex-col gap-1.5">
+                <div className="flex items-center gap-1">
+                  <select
+                    value={p.voice ?? ""}
+                    onChange={(e) => set(ri, ci, { voice: VOICES.find((v) => v === e.target.value) })}
+                    aria-label={labels.columnTitle}
+                    disabled={disabled}
+                    className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-1.5 text-xs font-medium outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30"
+                  >
+                    <option value="">{labels.noTitle}</option>
+                    {VOICES.map((v) => (
+                      <option key={v} value={v}>{labels[v]}</option>
+                    ))}
+                  </select>
+                  <Tip label={labels.removeColumn}>
+                    <button type="button" disabled={disabled} aria-label={labels.removeColumn} onClick={() => onChange(removeColumn(value, ci, ri))} className={ICON_BUTTON}>
+                      <X />
+                    </button>
+                  </Tip>
+                </div>
+                <LyricLinesEditor value={p} onChange={({ lines, marks }) => set(ri, ci, { lines, marks })} labels={labels} placeholder={placeholder} disabled={disabled} />
+              </div>
+            ))}
+          </div>
+        ),
+      )}
     </div>
   )
 }

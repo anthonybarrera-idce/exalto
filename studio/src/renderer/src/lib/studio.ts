@@ -40,7 +40,8 @@ export const studio: StudioApi = {
 export type Box = [number, number, number, number]
 /** box: the notehead's square on the page image. added: placed by hand on the page (the converter missed it). */
 export type Note = { pitch: string; dur: number; box?: Box; added?: boolean; tie?: "start" | "stop" | "continue" | null; syllable?: string | null; syllabic?: "single" | "begin" | "middle" | "end" | null }
-export type Measure = { soprano: Note[]; alto: Note[]; tenor: Note[]; bass: Note[]; pickup?: boolean; box?: Box }
+/** time_signature: the meter changes at this measure ("2/4") until the next change; before any, the hymn's (first page's) meter holds. */
+export type Measure = { soprano: Note[]; alto: Note[]; tenor: Note[]; bass: Note[]; pickup?: boolean; box?: Box; time_signature?: string }
 export type Head = { x0: number; y0: number; x1: number; y1: number; pitch: string; ok: boolean; staff: number }
 /** A notehead whose shape didn't match its pitch (centre point on the page image). */
 export type Flag = { x: number; y: number; pitch: string }
@@ -70,8 +71,8 @@ export type HymnSummary = Review & { slug: string; updatedAt: number; workflow: 
 export type Workflow = { id: string; name: string }
 /** What the sidebar, Import and Add notes show: every import, one workflow (its id), or the unsorted ones. */
 export type WorkflowView = "all" | "none" | string
-/** `marks`: bold / italic / underline ranges over the plain `lines`; `columns`: the lines split into side-by-side columns (lib/lyric-format.ts). */
-export type LyricSection = { type: "verse" | "chorus" | "bridge"; number?: number; lines: string[]; marks?: import("@/lib/lyric-format").LyricMark[]; columns?: import("@/lib/lyric-format").LyricColumn[] }
+/** `marks`: bold / italic / underline ranges over the plain `lines`; `columns`: the lines split into side-by-side columns; `rows`: columns for part of the block (lib/lyric-format.ts). */
+export type LyricSection = { type: "verse" | "chorus" | "bridge"; number?: number; lines: string[]; marks?: import("@/lib/lyric-format").LyricMark[]; columns?: import("@/lib/lyric-format").LyricColumn[]; rows?: import("@/lib/lyric-format").LyricRow[] }
 export type HymnDetail = {
   slug: string
   review: Review

@@ -126,10 +126,40 @@ def main():
     tones_parser.add_argument("--dir", required=True, help="The hymn's output folder")
     tones_parser.add_argument("--held", action="store_true", help="Render the voice tracks with repeated notes held instead")
 
+    sing_parser = subparsers.add_parser("transcribe", help="Write down the words of a sung take with Whisper, on this computer (raw float32 audio on stdin, JSON out)")
+    sing_parser.add_argument("--model-dir", required=True, help="Folder that holds the downloaded Whisper model")
+    sing_parser.add_argument("--model", default="small", choices=["base", "small", "medium"])
+    sing_parser.add_argument("--language", default="es", choices=["es", "en"])
+    sing_parser.add_argument("--rate", type=int, default=48000, help="Sample rate of the audio on stdin")
+    sing_parser.add_argument("--prompt", default=None, help="A hint for the model, e.g. the hymn's title")
+    sing_parser.add_argument("--download", action="store_true", help="Download the model and stop (the only step that uses the network)")
+    sing_parser.add_argument("--check", action="store_true", help="Say whether the model is downloaded and stop")
+
     args = parser.parse_args()
 
     if args.command == "process":
         run_pipeline(args.input, args.out, gemini_api_key=args.api_key)
+    elif args.command == "transcribe":
+        import json as _json
+
+        import numpy as _np
+
+        from . import sing_transcribe as _st
+
+        if args.check:
+            print(_json.dumps({"ready": _st.model_ready(args.model_dir, args.model), "bytes": _st.MODELS[args.model]}))
+        elif args.download:
+            _st.download(args.model_dir, args.model)
+            print(_json.dumps({"ready": True}))
+        else:
+            raw = sys.stdin.buffer.read()
+            pcm = _np.frombuffer(raw[: len(raw) // 4 * 4], dtype="<f4")
+            try:
+                # (ensure_ascii: the app reads this line whatever the console's encoding is)
+                print(_json.dumps(_st.transcribe(pcm, args.rate, args.model_dir, args.language, args.model, args.prompt)))
+            except FileNotFoundError as e:
+                print(str(e), file=sys.stderr)
+                raise SystemExit(3)
     elif args.command == "audio":
         import json as _json
         from pathlib import Path as _P

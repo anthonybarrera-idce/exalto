@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import Svg, { Ellipse, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { FontFamily, Palette } from '@/constants/theme';
-import { VOICES, type PracticeData, type PracticeNote, type Voice } from '@/lib/practice';
+import { measureMeters, VOICES, type PracticeData, type PracticeNote, type Voice } from '@/lib/practice';
 import { shapeOf, shapePath, stemAnchor } from '@/lib/shape-notes';
 
 /** Draws practice.json as one long grand staff that scrolls sideways (no MusicXML renderer). */
@@ -14,42 +14,134 @@ const STEP = GAP / 2;
 const SHAPE_W = 11; // seven-shape notehead size (drawing units)
 const SHAPE_H = 8.6;
 const TREBLE_TOP = 44;
-const BASS_TOP = 156;
+const TREBLE_BOTTOM = TREBLE_TOP + 4 * GAP;
 const PAD = 12; // space after each barline
 const HEAD_X = 70; // where measure 1 starts, after clefs and key signature
-const RAW_HEIGHT = BASS_TOP + 4 * GAP + 46;
+const STEM = 26; // stem length (longer when it reaches up or down to a beam partner)
+// The words sit between the staves. The gap above and below them grows with the hymn: the lowest
+// alto/soprano note (stem and ledger lines included) and the highest tenor/bass note are measured,
+// and the words and the bass staff move down until both clear them.
+const LYRIC_SIZE = 11;
+const LYRIC_ASCENT = 10; // room above the baseline (accented capitals)
+const LYRIC_DESCENT = 3.5; // room below it (g, j, p, q, y)
+const LYRIC_CLEAR = 5; // margin between a note and the words
+const LYRIC_MIN_GAP = 14; // gap between a staff and the words when no note reaches out of the staff
+const BELOW_BASS = 46; // room under the bass staff
 /** The whole drawing is scaled up by this much on screen (bigger, easier to tap). */
 export const ZOOM = 1.35;
-export const SCORE_HEIGHT = RAW_HEIGHT * ZOOM;
 const INK = '#2A2016';
 export const VOICE_COLOR: Record<Voice, string> = { soprano: Palette.cyan, alto: '#C9801C', tenor: '#3E9F6B', bass: '#7B63D6' };
 
-const ACC: Record<string, string> = { b: '♭', '#': '♯', n: '♮', bb: '𝄫', '##': '𝄪' };
-const staffBottom = (staff: 0 | 1) => (staff === 0 ? TREBLE_TOP : BASS_TOP) + 4 * GAP;
+const METER_W = 16; // room for a time signature where the meter changes inside the hymn
+type MeterMark = { x: number; beats: number; beatType: number };
 
-/** `rx`/`rawWidth`/`measureX`/`pxPerBeat` are drawing units; `xOf`/`width` are on-screen points (× ZOOM). */
-export type Layout = { measureX: number[]; rawWidth: number; pxPerBeat: number; rx: (beat: number) => number; width: number; xOf: (beat: number) => number };
+const ACC: Record<string, string> = { b: '♭', '#': '♯', n: '♮', bb: '𝄫', '##': '𝄪' };
+const staffBottom = (layout: Layout, staff: 0 | 1) => (staff === 0 ? TREBLE_TOP : layout.bassTop) + 4 * GAP;
+
+/**
+ * `rx`/`rawWidth`/`measureX`/`pxPerBeat`/`lyricY`/`bassTop`/`rawHeight` are drawing units;
+ * `xOf`/`width`/`height` are on-screen points (× ZOOM).
+ */
+export type Layout = {
+  measureX: number[];
+  /** A new time signature drawn after a barline (centre x), where the meter changes mid-hymn. */
+  meterChanges: MeterMark[];
+  rawWidth: number;
+  pxPerBeat: number;
+  rx: (beat: number) => number;
+  width: number;
+  xOf: (beat: number) => number;
+  /** Baseline of the words. */
+  lyricY: number;
+  /** Top line of the bass staff. */
+  bassTop: number;
+  rawHeight: number;
+  height: number;
+};
+
+/** Stem length of `notes[i]`, lengthened to meet its beam partner. */
+function stemLength(notes: PracticeNote[], i: number, up: boolean) {
+  const n = notes[i];
+  const partner = n.beam === 'begin' || n.beam === 'continue' ? notes[i + 1] : n.beam === 'end' ? notes[i - 1] : null;
+  if (!partner || partner.rest) return STEM;
+  const rise = ((partner.y ?? 0) - (n.y ?? 0)) * STEP; // how far the partner's head sits above this one
+  return STEM + Math.max(0, up ? rise : -rise);
+}
+
+/**
+ * How far a staff's notes reach out of it (drawing units): `below` its bottom line and `above` its
+ * top line, counting noteheads, accidentals, stems and beams. Ledger lines never reach past the head.
+ */
+function staffReach(data: PracticeData, staff: 0 | 1) {
+  let below = 0;
+  let above = 0;
+  for (const v of VOICES) {
+    const voice = data.voices[v];
+    if (voice.staff !== staff) continue;
+    const up = voice.stem === 'up';
+    voice.notes.forEach((n, i) => {
+      if (n.rest) return;
+      const head = -(n.y ?? 0) * STEP; // head centre, below (+) or above (−) the bottom line
+      const half = n.acc ? 9 : 5.5; // an accidental is taller than the notehead
+      let lo = head + half;
+      let hi = head - half;
+      if (n.type !== 'whole') {
+        const len = stemLength(voice.notes, i, up);
+        if (up) hi = Math.min(hi, head - len);
+        else lo = Math.max(lo, head + len);
+      }
+      below = Math.max(below, lo);
+      above = Math.max(above, -hi - 4 * GAP);
+    });
+  }
+  return { below, above };
+}
 
 export function scoreLayout(data: PracticeData, pxPerBeat = SPACING.default): Layout {
   const measureX: number[] = [];
+  const lead: number[] = []; // room before a measure's first note: the gap after the barline, plus a new time signature
+  const meterChanges: MeterMark[] = [];
+  const meters = measureMeters(data);
   let x = HEAD_X;
-  for (const m of data.measures) {
+  data.measures.forEach((m, i) => {
     measureX.push(x);
-    x += PAD + m.beats * pxPerBeat;
-  }
+    const changed = meters[i]?.changed;
+    if (changed) meterChanges.push({ x: x + PAD / 2 + METER_W / 2, ...meters[i].time });
+    lead.push(PAD + (changed ? METER_W : 0));
+    x += lead[i] + m.beats * pxPerBeat;
+  });
   const rx = (beat: number) => {
     let i = 0;
     while (i + 1 < data.measures.length && data.measures[i + 1].start <= beat) i++;
     const m = data.measures[i];
-    return measureX[i] + PAD + (beat - m.start) * pxPerBeat;
+    return measureX[i] + lead[i] + (beat - m.start) * pxPerBeat;
   };
-  return { measureX, rawWidth: x + 24, pxPerBeat, rx, width: (x + 24) * ZOOM, xOf: (beat: number) => rx(beat) * ZOOM };
+  const hasLyrics = data.voices.soprano.notes.some((n) => n.lyrics?.some((l) => l.verse === 1));
+  const gapFor = (reach: number) => Math.max(LYRIC_MIN_GAP, Math.ceil(reach) + LYRIC_CLEAR);
+  const lyricY = TREBLE_BOTTOM + gapFor(staffReach(data, 0).below) + LYRIC_ASCENT;
+  const bassReach = staffReach(data, 1).above;
+  // Without words the two staves only need to clear each other's notes.
+  const bassTop = hasLyrics ? lyricY + LYRIC_DESCENT + gapFor(bassReach) : lyricY - LYRIC_ASCENT + Math.ceil(bassReach);
+  const rawHeight = bassTop + 4 * GAP + BELOW_BASS;
+  return {
+    measureX,
+    meterChanges,
+    rawWidth: x + 24,
+    pxPerBeat,
+    rx,
+    width: (x + 24) * ZOOM,
+    xOf: (beat: number) => rx(beat) * ZOOM,
+    lyricY,
+    bassTop,
+    rawHeight,
+    height: rawHeight * ZOOM,
+  };
 }
 
 /** The point a notehead is drawn at (for callouts). */
 export function notePoint(data: PracticeData, layout: Layout, voice: Voice, n: PracticeNote) {
   const staff = data.voices[voice].staff;
-  return { x: (layout.rx(n.start) + 5) * ZOOM, y: (staffBottom(staff) - (n.y ?? 0) * STEP) * ZOOM };
+  return { x: (layout.rx(n.start) + 5) * ZOOM, y: (staffBottom(layout, staff) - (n.y ?? 0) * STEP) * ZOOM };
 }
 
 type Props = {
@@ -93,8 +185,8 @@ export const ScoreView = memo(function ScoreView({ data, layout, faded, activeId
     [data, layout, faded, onNoteIn, onNoteOut],
   );
   return (
-    <View style={{ width: layout.width, height: SCORE_HEIGHT }}>
-      <Svg width={layout.width} height={SCORE_HEIGHT} viewBox={`0 0 ${layout.rawWidth} ${RAW_HEIGHT}`}>
+    <View style={{ width: layout.width, height: layout.height }}>
+      <Svg width={layout.width} height={layout.height} viewBox={`0 0 ${layout.rawWidth} ${layout.rawHeight}`}>
         {staticParts}
         {VOICES.map((v) => (
           <G key={v} opacity={faded.has(v) ? 0.18 : 1}>
@@ -110,21 +202,32 @@ export const ScoreView = memo(function ScoreView({ data, layout, faded, activeId
 
 function Staff({ data, layout }: { data: PracticeData; layout: Layout }) {
   const right = layout.rawWidth - 24;
+  const bassTop = layout.bassTop;
   const els = [];
-  for (const top of [TREBLE_TOP, BASS_TOP]) for (let i = 0; i < 5; i++) els.push(<Line key={`l${top}${i}`} x1={8} x2={right} y1={top + i * GAP} y2={top + i * GAP} stroke={INK} strokeWidth={0.8} />);
-  els.push(<Rect key="brace" x={3} y={TREBLE_TOP} width={2.4} height={BASS_TOP + 4 * GAP - TREBLE_TOP} fill={INK} />);
-  for (const x of [8, ...layout.measureX.slice(1), right]) els.push(<Line key={`b${x}`} x1={x} x2={x} y1={TREBLE_TOP} y2={BASS_TOP + 4 * GAP} stroke={INK} strokeWidth={1} />);
+  for (const top of [TREBLE_TOP, bassTop]) for (let i = 0; i < 5; i++) els.push(<Line key={`l${top}${i}`} x1={8} x2={right} y1={top + i * GAP} y2={top + i * GAP} stroke={INK} strokeWidth={0.8} />);
+  els.push(<Rect key="brace" x={3} y={TREBLE_TOP} width={2.4} height={bassTop + 4 * GAP - TREBLE_TOP} fill={INK} />);
+  for (const x of [8, ...layout.measureX.slice(1), right]) els.push(<Line key={`b${x}`} x1={x} x2={x} y1={TREBLE_TOP} y2={bassTop + 4 * GAP} stroke={INK} strokeWidth={1} />);
   els.push(<SvgText key="g" x={11} y={TREBLE_TOP + 4 * GAP + 7} fontSize={44} fill={INK}>𝄞</SvgText>);
-  els.push(<SvgText key="f" x={12} y={BASS_TOP + 3 * GAP + 4} fontSize={30} fill={INK}>𝄢</SvgText>);
+  els.push(<SvgText key="f" x={12} y={bassTop + 3 * GAP + 4} fontSize={30} fill={INK}>𝄢</SvgText>);
   data.staves.forEach((s, si) =>
     s.keyAccidentals.forEach((a, i) =>
       els.push(
-        <SvgText key={`k${si}${i}`} x={40 + i * 8} y={staffBottom(si as 0 | 1) - a.y * STEP + 4} fontSize={16} fill={INK}>
+        <SvgText key={`k${si}${i}`} x={40 + i * 8} y={staffBottom(layout, si as 0 | 1) - a.y * STEP + 4} fontSize={16} fill={INK}>
           {a.alter < 0 ? '♭' : '♯'}
         </SvgText>,
       ),
     ),
   );
+  // A meter change: the new time signature, stacked, on both staves after the barline.
+  layout.meterChanges.forEach((c, i) => {
+    for (const top of [TREBLE_TOP, bassTop])
+      for (const [k, num] of [c.beats, c.beatType].entries())
+        els.push(
+          <SvgText key={`t${i}${top}${k}`} x={c.x} y={top + (k + 1) * 2 * GAP - 1.5} fontSize={18} fill={INK} textAnchor="middle" fontFamily={FontFamily.bold}>
+            {num}
+          </SvgText>,
+        );
+  });
   data.measures.forEach((m, i) =>
     els.push(
       <SvgText key={`n${m.n}`} x={layout.measureX[i] + 3} y={TREBLE_TOP - 14} fontSize={10} fill={INK} opacity={0.55} fontFamily={FontFamily.semibold}>
@@ -152,7 +255,7 @@ function VoiceNotes({
 }) {
   const { notes, stem, staff } = data.voices[voice];
   const up = stem === 'up';
-  const bottom = staffBottom(staff);
+  const bottom = staffBottom(layout, staff);
   const els = [];
   const pt = (n: PracticeNote) => ({ x: layout.rx(n.start) + 5, y: bottom - (n.y ?? 0) * STEP });
   const shapeKind = (n: PracticeNote) => (shapes && n.pitch ? shapeOf(n.pitch, data.key.fifths) : null);
@@ -184,19 +287,14 @@ function VoiceNotes({
     for (let d = 0; d < n.dots; d++) els.push(<Ellipse key={`${n.id}d${d}`} cx={x + 9 + d * 4} cy={(n.y ?? 0) % 2 === 0 ? y - STEP / 2 - 0.5 : y} rx={1.4} ry={1.4} fill={color} />);
     if (n.type === 'whole') continue;
     // stem, lengthened to meet a beam partner
-    let len = 26;
-    const partner = n.beam === 'begin' || n.beam === 'continue' ? notes[i + 1] : n.beam === 'end' ? notes[i - 1] : null;
-    if (partner && !partner.rest) {
-      const py = pt(partner).y;
-      len += up ? Math.max(0, y - py) : Math.max(0, py - y);
-    }
+    const len = stemLength(notes, i, up);
     const anchor = anchorOf(n);
     const sx = x + anchor.dx;
     const sy2 = up ? y - len : y + len;
     els.push(<Line key={`${n.id}s`} x1={sx} x2={sx} y1={y + anchor.dy} y2={sy2} stroke={color} strokeWidth={1.1} />);
     if ((n.beam === 'begin' || n.beam === 'continue') && notes[i + 1]) {
       const q = pt(notes[i + 1]);
-      const by = up ? Math.min(y, q.y) - 26 : Math.max(y, q.y) + 26;
+      const by = up ? Math.min(y, q.y) - STEM : Math.max(y, q.y) + STEM;
       const qx = q.x + anchorOf(notes[i + 1]).dx;
       els.push(<Rect key={`${n.id}bm`} x={sx} y={up ? by : by - 3.5} width={qx - sx + 1} height={3.5} fill={INK} />);
     } else if (!n.beam && (n.type === 'eighth' || n.type === '16th')) {
@@ -208,7 +306,7 @@ function VoiceNotes({
 }
 
 function Lyrics({ data, layout }: { data: PracticeData; layout: Layout }) {
-  const y = TREBLE_TOP + 4 * GAP + 44;
+  const y = layout.lyricY;
   return (
     <G>
       {data.voices.soprano.notes.map((n) => {
@@ -216,7 +314,7 @@ function Lyrics({ data, layout }: { data: PracticeData; layout: Layout }) {
         if (!l) return null;
         const text = l.syllabic === 'begin' || l.syllabic === 'middle' ? `${l.text}-` : l.text;
         return (
-          <SvgText key={n.id} x={layout.rx(n.start) + 5} y={y} fontSize={11} textAnchor="middle" fill={INK} fontFamily={FontFamily.regular}>
+          <SvgText key={n.id} x={layout.rx(n.start) + 5} y={y} fontSize={LYRIC_SIZE} textAnchor="middle" fill={INK} fontFamily={FontFamily.regular}>
             {text}
           </SvgText>
         );

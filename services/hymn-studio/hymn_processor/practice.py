@@ -11,13 +11,18 @@ Shape (version 1). All beats are quarter notes; seconds = beat * 60 / tempo.
   "schema": "exalto.practice", "version": 1,
   "title": str,
   "key": {"fifths": -3, "mode": "major", "name": "E♭ major"},
-  "time": {"beats": 4, "beatType": 4},
+  "time": {"beats": 4, "beatType": 4},   # the first measure's meter (the whole hymn's, for readers
+                                         # that don't know meter changes)
   "tempo": 130,                     # quarter notes per minute at 100% speed
   "measureCount": int, "totalBeats": float, "pickupBeats": float,
   "verses": int,                    # lyric lines under the notes (1 = verse 1 only)
   "staves": [{"id": "treble", "clef": "G", "voices": ["soprano", "alto"], "bottomLine": "E4",
               "keyAccidentals": [{"step": "B", "alter": -1, "y": 4}, ...]}, {"id": "bass", ...}],
   "measures": [{"n": 1, "start": 0, "beats": 2, "pickup": true, "system": 0, "weight": 2}, ...],
+                                    # a measure where the meter changes also has
+                                    # "time": {"beats": 2, "beatType": 4} (in force until the next one)
+  "timeChanges": [{"m": 7, "beats": 2, "beatType": 4}, ...],   # the same changes as a list;
+                                    # omitted when the meter never changes
   "systems": [{"measures": [1, 4]}, ...],   # the source score's line breaks (first, last)
   "voices": {
     "soprano": {"staff": 0, "stem": "up", "range": [63, 72], "notes": [Note, ...]}, ...
@@ -40,7 +45,7 @@ import re
 from fractions import Fraction
 from pathlib import Path
 
-from .deck_batch import VOICES, _bar_length, join_split_measures
+from .deck_batch import VOICES, _bar_length, join_split_measures, measure_meters
 
 SCHEMA = "exalto.practice"
 VERSION = 1
@@ -159,13 +164,21 @@ def build_practice(pages: list[dict], extra_verses: list[list[dict]] | None = No
     for m in measures:
         sys_ids.setdefault(m.get("_sys", 0), len(sys_ids))
 
-    compound = den == 8 and num % 3 == 0 and num > 3
-    group = 1.5 if compound else 4 / den if den > 4 else 1.0
+    def beam_group(num_: int, den_: int) -> float:
+        compound = den_ == 8 and num_ % 3 == 0 and num_ > 3
+        return 1.5 if compound else 4 / den_ if den_ > 4 else 1.0
+
+    meters = measure_meters(measures, ts)
+    if meters:  # the meter the hymn starts in (normally the hymn's own)
+        num, den = (int(x) for x in meters[0].split("/"))
 
     out_measures, voices = [], {v: [] for v in VOICES}
     start = 0.0
     for mi, meas in enumerate(measures):
         n = mi + 1
+        m_num, m_den = (int(x) for x in meters[mi].split("/"))
+        bar = _bar_length(meters[mi])
+        group = beam_group(m_num, m_den)
         length = _len(meas) or bar
         onsets: set[float] = set()
         # Lyric syllables per soprano onset (all verses), shared with the other voices.
@@ -281,6 +294,8 @@ def build_practice(pages: list[dict], extra_verses: list[list[dict]] | None = No
             "system": sys_ids.get(meas.get("_sys", 0), 0),
             "weight": max(1, len(onsets)),
         })
+        if mi > 0 and meters[mi] != meters[mi - 1]:
+            out_measures[-1]["time"] = {"beats": m_num, "beatType": m_den}
         start += length
 
     systems: list[dict] = []
@@ -303,6 +318,7 @@ def build_practice(pages: list[dict], extra_verses: list[list[dict]] | None = No
         }
 
     verses = max([1] + [l["verse"] for nt in voices["soprano"] for l in nt.get("lyrics", [])])
+    changes = [{"m": m["n"], **m["time"]} for m in out_measures if "time" in m]
     return {
         "schema": SCHEMA,
         "version": VERSION,
@@ -318,6 +334,7 @@ def build_practice(pages: list[dict], extra_verses: list[list[dict]] | None = No
         "measures": out_measures,
         "systems": systems,
         "voices": voice_out,
+        **({"timeChanges": changes} if changes else {}),
     }
 
 

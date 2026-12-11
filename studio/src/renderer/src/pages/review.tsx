@@ -5,6 +5,7 @@ import type { PageId } from "@/App"
 import { AiChatPanel } from "@/components/ai-chat-panel"
 import { NoteEditor, type Sel } from "@/components/note-editor"
 import { ScanView } from "@/components/scan-view"
+import { SingAlong, type SingWord } from "@/components/sing-along"
 import { Empty, PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,7 +18,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useSound } from "@/hooks/use-sound"
 import { useStudio } from "@/hooks/use-studio"
 import { addedNotes, headBox, moveNote, placeNote } from "@/lib/add-note"
-import { barLength, barStatus, frequency, groupBars, VOICES, type Voice } from "@/lib/notes"
+import { beside, joinMeasures, moveBarLine, splitMeasure, type BarEdit } from "@/lib/measures"
+import { loadPageReader, type Guess, type PageReader } from "@/lib/note-guess"
+import { barLength, barLengths, barMeters, barStatus, frequency, groupBars, measureTs, setBarMeter, VOICES, type Voice } from "@/lib/notes"
 import { startTone, type HeldTone } from "@/lib/tone"
 import { barCues, barNotes, onsetOf } from "@/lib/playback"
 import { editedNotes, noteSpot } from "@/lib/note-spot"
@@ -33,9 +36,10 @@ const TIMES = ["2/4", "3/4", "4/4", "6/8", "9/8", "12/8", "2/2", "3/2"]
 const KEYS = [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6]
 
 /** What Undo restores: the notes, plus key and tempo (the assistant's transpose and tempo edits change those too). */
-type Snap = { pages: Page[]; fifths: number; bpm: number; respell: boolean }
-type Draft = { pages: Page[]; fifths: number; ts: string; bpm: number; respell: boolean; history: Snap[]; dirty: boolean }
-const snap = (d: Draft): Snap => ({ pages: d.pages, fifths: d.fifths, bpm: d.bpm, respell: d.respell })
+// `extra`: the pages of verses 2+ ("Sing the words" puts a later verse's syllables there).
+type Snap = { pages: Page[]; extra: Page[][]; fifths: number; bpm: number; respell: boolean }
+type Draft = { pages: Page[]; extra: Page[][]; fifths: number; ts: string; bpm: number; respell: boolean; history: Snap[]; dirty: boolean }
+const snap = (d: Draft): Snap => ({ pages: d.pages, extra: d.extra, fifths: d.fifths, bpm: d.bpm, respell: d.respell })
 
 // Unsaved edits survive moving to another screen and back (until the hymn is saved or re-converted).
 const drafts = new Map<string, { stamp: string; draft: Draft }>()
@@ -51,6 +55,7 @@ function fresh(d: HymnDetail): Draft {
   }
   return {
     pages,
+    extra: structuredClone(d.transcription.extra_verses ?? []),
     fifths: d.review.key_fifths ?? 0,
     ts: d.review.time_signature || "4/4",
     bpm: d.review.bpm || 80,
@@ -103,11 +108,21 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
   const [placing, setPlacing] = useState(false)
   // A detected square with no note under it, picked on the page (it can be removed).
   const [headSel, setHeadSel] = useState<Box | null>(null)
+  // Putting a bar line right: the next click on the page says where it goes (a new one, or the selected measure's left or right one).
+  const [barTool, setBarTool] = useState<null | "split" | "before" | "after">(null)
+  useEffect(() => {
+    if (adding || placing) setBarTool(null)
+  }, [adding, placing])
 
   const { pages, fifths, ts, bpm } = draft
   const barLen = barLength(ts)
   const bars = useMemo(() => groupBars(pages, barLen), [pages, barLen])
   const status = useMemo(() => barStatus(pages, bars, barLen), [pages, bars, barLen])
+  // Each bar's own meter (a hymn may change it for a bar or two) and its length in beats.
+  const meters = useMemo(() => barMeters(pages, bars, ts), [pages, bars, ts])
+  const lens = useMemo(() => barLengths(pages, bars, barLen), [pages, bars, barLen])
+  const meterChanges = meters.some((m) => m !== ts)
+  const [meterOnlyThis, setMeterOnlyThis] = useState(true)
   const bad = status.filter((s) => !s).length
   const p = pages[Math.min(page, pages.length - 1)]
   const [W, H] = p.size ?? [2047, 1535]
@@ -174,6 +189,16 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
       mutate(next)
       return { ...d, pages: next, history: [...d.history.slice(-99), snap(d)], dirty: true }
     })
+  // Words sung onto the notes: verse 1 on the score's own notes, a later verse on its own pages. One step for Undo.
+  const changeWords = (mutate: (ps: Page[], extra: Page[][]) => void) =>
+    setDraft((d) => {
+      const next = structuredClone(d.pages)
+      const extra = structuredClone(d.extra)
+      mutate(next, extra)
+      return { ...d, pages: next, extra, history: [...d.history.slice(-99), snap(d)], dirty: true }
+    })
+  // The words "Sing the words" proposes, shown on the page until they are applied or discarded.
+  const [singWords, setSingWords] = useState<SingWord[] | null>(null)
   const undo = () =>
     setDraft((d) => (d.history.length ? { ...d, ...d.history[d.history.length - 1], history: d.history.slice(0, -1), dirty: true } : d))
   // An edit accepted from the assistant: same draft and Undo as a manual edit. A transpose already
@@ -248,7 +273,9 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
     try {
       const out = structuredClone(pages)
       out[0] = { ...out[0], key_fifths: fifths, time_signature: ts, tempo_bpm: bpm }
-      await studio.saveEdits(slug, out, keyChanged && draft.respell ? review.key_fifths : null)
+      // (the later verses' pages go along only when their words were changed here)
+      const versesChanged = JSON.stringify(draft.extra) !== JSON.stringify(detail.transcription.extra_verses ?? [])
+      await studio.saveEdits(slug, out, keyChanged && draft.respell ? review.key_fifths : null, versesChanged ? draft.extra : undefined)
       drafts.delete(slug)
       toast.success(t("review.saved"))
       await refresh()
@@ -315,7 +342,7 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
         }, at + c.at)
         later(() => setSounding((s) => s.filter((x) => !c.notes.includes(x))), at + c.at + c.dur)
       }
-      at += len || barLen
+      at += len || lens[i] || barLen
     }
     later(stopPlay, at + 0.5)
     setPlaying(true)
@@ -387,11 +414,47 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
     setSel(null)
   }
 
+  // What is printed under a square on this page, read from its image as the square moves (lib/note-guess.ts).
+  const pageSrc = slug ? asset(slug, `pages/page${page + 1}.png`) : null
+  const [reader, setReader] = useState<{ src: string; read: PageReader } | null>(null)
+  const pageNow = useRef({ pg: p, fifths })
+  pageNow.current = { pg: p, fifths }
+  useEffect(() => {
+    if (!pageSrc) return
+    let live = true
+    // (made once per page: the image doesn't change, and the page's notes are read through `pageNow`)
+    loadPageReader(pageSrc, pageNow.current.pg, pageNow.current.fifths).then(
+      (read) => live && setReader({ src: pageSrc, read }),
+      () => {}, // no image to read: the square works as before, without a guess
+    )
+    return () => void (live = false)
+  }, [pageSrc])
+  const guessAt = useCallback((box: Box): Guess | null => (reader && reader.src === pageSrc ? reader.read(box, pageNow.current.pg, pageNow.current.fifths) : null), [reader, pageSrc])
+  const probe = useCallback(
+    (box: Box) => {
+      const g = guessAt(box)
+      if (!g) return null
+      if (g.kind === "none") return { text: t("review.guess.none"), sure: false }
+      const what = g.kind === "rest" ? [t("review.guess.rest", { dur: durName(g.dur ?? 1) })] : [durName(g.dur ?? 1), ...(g.pitch ? [noteName(g.pitch)] : []), ...(g.shape ? [t(`review.guess.shape.${g.shape}`)] : [])]
+      return { text: `${g.sure ? "" : `${t("review.guess.unsure")} `}${what.join(" · ")}`, sure: g.sure }
+    },
+    [guessAt, t, durName, noteName],
+  )
+
   // Add mode: a square placed on the page becomes a note in the measure under it (pitch from its
   // height on the staff, voice, place and length from the notes around it), selected for editing.
   const addOnPage = (drawn: Box | null, x: number, y: number) => {
     const pg = pages[page]
-    const box = drawn ?? headBox(pg, x, y)
+    // What is printed there: a click lands the square on the notehead found, and the note takes its pitch and (when clear) its length.
+    const seen = placing ? null : guessAt(drawn ?? headBox(pg, x, y))
+    const box =
+      drawn ??
+      (seen?.kind === "note" && seen.head
+        ? headBox(pg, (seen.head[0] + seen.head[2]) / 2, (seen.head[1] + seen.head[3]) / 2)
+        : seen?.kind === "rest" && seen.head
+          ? (seen.head.map(Math.round) as Box) // (a rest's square is the rest itself, taller than a notehead)
+          : headBox(pg, x, y))
+    const hint = seen && seen.kind !== "none" && seen.pitch ? { pitch: seen.pitch, dur: seen.durSure && seen.dur ? seen.dur : undefined } : undefined
     // Marking the selected note: it keeps its pitch, length and place, and gets this square.
     if (placing && sel && selPiece && selLoose) {
       const { pi, mi } = selPiece
@@ -403,7 +466,7 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
       setPulse((n) => n + 1)
       return
     }
-    const put = placeNote(pg, box, fifths, addVoice === "auto" ? undefined : addVoice)
+    const put = placeNote(pg, box, fifths, addVoice === "auto" ? undefined : addVoice, hint)
     if (!put) return void toast.error(t(pg.measures.some((m) => m.box) ? "review.addOutside" : "review.noBoxes"))
     const mutate = (ps: Page[]) => void ps[page].measures[put.mi][put.voice].splice(put.at, put.remove, ...put.notes)
     // (measures are grouped by their length, which the new note may change: find its measure afterwards)
@@ -442,6 +505,43 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
     const moved = next[pi].measures[at.mi][sel.voice][at.i]
     const f = moved.pitch !== selNote.pitch ? frequency(moved.pitch) : null
     if (f) startTone([f], Math.min(2, (moved.dur * 60) / bpm), sound)
+  }
+
+  // ---- bar lines: the converter may miss one (two measures read as one) or see one that is not there
+  const barPiece = shownPiece
+  const barBox = barPiece ? pages[barPiece.pi]?.measures[barPiece.mi]?.box : undefined
+  const lineBefore = barPiece ? beside(pages[barPiece.pi], barPiece.mi, -1) : null
+  const lineAfter = barPiece ? beside(pages[barPiece.pi], barPiece.mi, 1) : null
+  /** Make a change to the measures (lib/measures.ts) and stay on the measure stored at `keep`. */
+  const editBars = (run: (ps: Page[], extra: Page[][]) => BarEdit | null, keep: { pi: number; mi: number }) => {
+    const next = structuredClone(pages)
+    const done = run(next, structuredClone(draft.extra))
+    if (!done) return void toast.error(t("review.barOutside"))
+    changeWords((ps, extra) => void run(ps, extra))
+    const bi = groupBars(next, barLen).findIndex((b) => b.pieces.some((pc) => pc.pi === keep.pi && pc.mi === keep.mi))
+    setSel(null)
+    setMore([])
+    if (bi >= 0) setSelBar(bi)
+    setBarTool(null)
+    if (done.uneven.length) toast.warning(t("review.barUneven", { verses: done.uneven.join(", ") }))
+  }
+  const barOnPage = (_drawn: Box | null, x: number) => {
+    if (!barPiece || !barTool) return
+    const { pi, mi } = barPiece
+    if (barTool === "split") editBars((ps, ex) => splitMeasure(ps, ex, pi, mi, x), { pi, mi })
+    else if (barTool === "before" && lineBefore !== null) editBars((ps, ex) => moveBarLine(ps, ex, pi, lineBefore, x), { pi, mi })
+    else if (barTool === "after" && lineAfter !== null) editBars((ps, ex) => moveBarLine(ps, ex, pi, mi, x), { pi, mi })
+  }
+  const joinBar = (dir: -1 | 1) => {
+    if (!barPiece) return
+    const first = dir < 0 ? lineBefore : barPiece.mi
+    if (first === null || (dir > 0 && lineAfter === null)) return
+    editBars((ps, ex) => joinMeasures(ps, ex, barPiece.pi, first), { pi: barPiece.pi, mi: first })
+  }
+  const pickBarTool = (tool: NonNullable<typeof barTool>) => {
+    setAdding(false)
+    setPlacing(false)
+    setBarTool(barTool === tool ? null : tool)
   }
 
   // A click on the page image: the note under the pointer (clicking it again moves to the next
@@ -580,13 +680,16 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
               onPick={pickOnPage}
               also={moreBoxes}
               added={added}
-              adding={adding || (placing && selLoose)}
-              onAdd={addOnPage}
+              words={singWords?.filter((w) => w.pi === page)}
+              adding={adding || (placing && selLoose) || (!!barTool && !!barBox)}
+              onAdd={barTool ? barOnPage : addOnPage}
+              ghost={barTool && barBox ? (x) => [x - 1, barBox[1], x + 1, barBox[3]] : (x, y) => headBox(p, x, y)}
+              probe={barTool ? undefined : probe}
               editable={selMovable}
               onEdit={moveOnPage}
             />
-            <div className={cn("text-xs", adding || placing ? "font-medium text-violet-700 dark:text-violet-400" : "text-muted-foreground")}>
-              {t(placing && selLoose ? "review.placeHint" : adding ? "review.addHint" : selMovable ? "review.addedHint" : "review.clickToSelect")}
+            <div className={cn("text-xs", adding || placing || barTool ? "font-medium text-violet-700 dark:text-violet-400" : "text-muted-foreground")}>
+              {t(barTool ? (barTool === "split" ? "review.barClickSplit" : "review.barClickMove") : placing && selLoose ? "review.placeHint" : adding ? "review.addHint" : selMovable ? "review.addedHint" : "review.clickToSelect")}
             </div>
             {selHead && (
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -624,6 +727,9 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
               <div className="text-sm font-semibold">{t("review.measure", { n: barIdx + 1 })}</div>
               {barIdx === 0 && status[0] && current && current.pieces.length === 1 && bars.length > 1 && <span className="text-xs text-muted-foreground">{t("review.pickup")}</span>}
               {current && current.pieces.length > 1 && <span className="text-xs text-muted-foreground">{t("review.continues")}</span>}
+              {current && meters[barIdx] !== (barIdx > 0 ? meters[barIdx - 1] : ts) && (
+                <Badge variant="secondary">{t("meter.changesTo", { ts: meters[barIdx] })}</Badge>
+              )}
               <div className="flex-1" />
               {problems.length > 0 && (
                 <Button size="sm" variant="outline" title={t("review.nextProblemHint")} onClick={() => nextProblem()}>
@@ -663,12 +769,53 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
               <Button size="sm" variant="ghost" disabled={!hasClip} onClick={pasteBar}><ClipboardPaste /> {t("review.pasteMeasure")}</Button>
               <Button size="sm" variant="ghost" disabled={savedBar} title={t("review.revertMeasureHint")} onClick={revertBar}><RotateCcw /> {t("review.revertMeasure")}</Button>
             </div>
+            {/* Bar lines the converter got wrong: cut this measure in two, move one of its lines, or join it with the one beside it. */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs text-muted-foreground" title={t("review.barLinesHint")}>{t("review.barLines")}</span>
+              <Button size="sm" variant={barTool === "split" ? "default" : "outline"} disabled={!barBox} title={t("review.barSplitHint")} onClick={() => pickBarTool("split")}>{t("review.barSplit")}</Button>
+              <Button size="sm" variant={barTool === "before" ? "default" : "outline"} disabled={lineBefore === null} title={t(lineBefore === null ? "review.barNoneBeside" : "review.barMoveHint")} onClick={() => pickBarTool("before")}>{t("review.barMoveBefore")}</Button>
+              <Button size="sm" variant={barTool === "after" ? "default" : "outline"} disabled={lineAfter === null} title={t(lineAfter === null ? "review.barNoneBeside" : "review.barMoveHint")} onClick={() => pickBarTool("after")}>{t("review.barMoveAfter")}</Button>
+              <Button size="sm" variant="outline" disabled={lineBefore === null} title={t(lineBefore === null ? "review.barNoneBeside" : "review.barJoinHint")} onClick={() => joinBar(-1)}>{t("review.barJoinBefore")}</Button>
+              <Button size="sm" variant="outline" disabled={lineAfter === null} title={t(lineAfter === null ? "review.barNoneBeside" : "review.barJoinHint")} onClick={() => joinBar(1)}>{t("review.barJoinAfter")}</Button>
+            </div>
+            {/* This bar's own time signature (a meter change inside the hymn), held until the next change. */}
+            {current && (() => {
+              const before = barIdx > 0 ? meters[barIdx - 1] : ts
+              const own = measureTs(pages[current.pieces[0].pi]?.measures[current.pieces[0].mi])
+              const setMeter = (v: string) =>
+                change((ps) => {
+                  const next = setBarMeter(ps, bars, barIdx, v === "same" ? null : v, ts, meterOnlyThis)
+                  ps.splice(0, ps.length, ...next)
+                })
+              return (
+                <div className="flex flex-wrap items-center gap-2" title={t("meter.hint")}>
+                  <span className="text-xs text-muted-foreground">{t("meter.label")}</span>
+                  <Select value={own ?? "same"} onValueChange={setMeter}>
+                    <SelectTrigger size="sm" className="w-44"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="same">{t("meter.same", { ts: before })}</SelectItem>
+                      {[...new Set([...(own && !TIMES.includes(own) ? [own] : []), ...TIMES])]
+                        .filter((x) => x !== before)
+                        .map((x) => (
+                          <SelectItem key={x} value={x}>{x}</SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  {barIdx < bars.length - 1 && (
+                    <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Checkbox checked={meterOnlyThis} onCheckedChange={(v) => setMeterOnlyThis(v === true)} />
+                      {t("meter.onlyThis", { ts: before })}
+                    </label>
+                  )}
+                </div>
+              )
+            })()}
             {current && (
               <NoteEditor
                 pages={pages}
                 bar={current}
                 number={barIdx}
-                barLen={barLen}
+                barLen={lens[barIdx] ?? barLen}
                 barOk={status[barIdx]}
                 fifths={fifths}
                 bpm={bpm}
@@ -685,6 +832,28 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
             )}
           </Card>
 
+          <SingAlong
+            pages={pages}
+            extra={draft.extra}
+            bars={bars}
+            barLen={barLen}
+            ts={ts}
+            bpm={bpm}
+            sections={sections}
+            language={hymn.language === "en" ? "en" : "es"}
+            title={review.title}
+            selBar={barIdx}
+            stopPlay={stopPlay}
+            onFollow={(i) => {
+              if (!bars[i]) return
+              setSelBar(i)
+              setSel(null)
+              setPage(bars[i].page)
+            }}
+            onPreview={setSingWords}
+            onApply={changeWords}
+            onUndo={undo}
+          />
         </div>
 
         <div className="flex flex-col gap-4">
@@ -761,7 +930,7 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
             <div className="flex items-center gap-2 text-sm font-semibold">
               {t("review.measures")} {bad > 0 && <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{t("review.off", { count: bad })}</Badge>}
             </div>
-            <div className="text-xs text-muted-foreground">{t("review.measuresHelp", { beats: num(barLen) })}</div>
+            <div className="text-xs text-muted-foreground">{meterChanges ? t("meter.measuresHelp", { beats: num(barLen), ts }) : t("review.measuresHelp", { beats: num(barLen) })}</div>
             {/* One group per page, so it's clear which measures are on which page (a measure split over two pages is under the page it starts on). */}
             <div className="flex flex-col gap-2.5">
               {[...new Set(bars.map((b) => b.page))].map((pg) => (
@@ -775,10 +944,13 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
                       b.page !== pg ? null : (
                         <button
                           key={i}
+                          data-ts={meters[i]}
                           onClick={() => pickBar(i)}
-                          title={t("review.measureTitle", { n: i + 1, page: b.page + 1 })}
+                          title={meters[i] !== ts ? t("meter.barTitle", { n: i + 1, page: b.page + 1, ts: meters[i] }) : t("review.measureTitle", { n: i + 1, page: b.page + 1 })}
                           className={cn(
-                            "flex size-7.5 items-center justify-center rounded-md text-xs font-medium",
+                            "relative flex size-7.5 items-center justify-center rounded-md text-xs font-medium",
+                            // A bar where the meter changes shows the new time signature on its corner.
+                            meters[i] !== (i > 0 ? meters[i - 1] : ts) && "after:absolute after:-top-1.5 after:-right-1.5 after:rounded after:bg-sky-600 after:px-0.5 after:text-[8px] after:leading-3 after:text-white after:content-[attr(data-ts)]",
                             status[i] ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
                             i === barIdx && "ring-2 ring-sky-500",
                           )}

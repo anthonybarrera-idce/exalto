@@ -795,6 +795,9 @@ class ShapeNotePage:
                 continue  # key or time signature (a rest before a line's first note isn't recognised)
             if any(h_.x0 - 2 < sl[1].stop and h_.x1 + 2 > sl[1].start and h_.y0 < sl[0].stop and h_.y1 > sl[0].start for h_ in self.heads):
                 continue
+            # A flat sign in the music is about a rest's size and sits in the staff too.
+            if any(f.staff == staff and f.x0 - 2 < sl[1].stop and f.x1 + 2 > sl[1].start for f in self.flats):
+                continue
             # A sharp or natural already read as one (two strokes with their bars) is not a rest.
             if any(s_ == staff and sl[1].start - 2 <= x <= sl[1].stop + 2 and sl[0].start <= y <= sl[0].stop
                    for _, s_, x, y in getattr(self, "sign_pairs", [])):
@@ -958,8 +961,16 @@ class ShapeNotePage:
                 for h in g:
                     h.tuplet = 2 / 3
 
+    def _digit_loop(self, h) -> bool:
+        """The loop of a time-signature "6" or "9" with its short stroke: taller than wide, unlike
+        any note head, and its "stem" is under ~2 spacings."""
+        sp = self.sp
+        return bool(h.filled and h.y1 - h.y0 + 1 > 1.15 * sp and h.x1 - h.x0 + 1 < 0.9 * sp
+                    and h.stems and all(st.y1 - st.y0 < 2.2 * sp for st in h.stems))
+
     def filter_heads(self) -> None:
         sp = self.sp
+        self.heads = [h for h in self.heads if h.rest or not self._digit_loop(h)]
         first_stem = {}
         for h in self.heads:
             # The first note marks where the clef/key/time signature ends. Clef and time-signature
@@ -996,8 +1007,28 @@ class ShapeNotePage:
             if h.rest or h.stems:
                 kept.append(h)
             elif not h.filled and s.top - 1.6 * sp <= h.cy <= s.bottom + 1.6 * sp and h.x0 > first_stem.get(h.staff, 1e9):
+                if (h.cy < s.top - 0.75 * sp or h.cy > s.bottom + 0.75 * sp) and not self._ledger_line(h, s):
+                    continue  # a dynamic ("p", "pp", "Cresc.") above or below the staff, not a whole note
                 kept.append(h)  # whole note
         self.heads = kept
+
+    def _ledger_line(self, h, s) -> bool:
+        """Whether a ledger line, a short line reaching past both sides of the head, is drawn
+        one spacing above the top line (or below the bottom line) where a note out there needs it."""
+        sp = self.sp
+        y = s.top - sp if h.cy < s.top else s.bottom + sp
+        a, b = int(h.x0), int(h.x1)
+        x0, x1 = int(h.x0 - 0.2 * sp), int(h.x1 + 0.2 * sp)
+        if x0 < 0 or x1 >= self.W:
+            return False
+        for yy in range(int(y - 0.25 * sp), int(y + 0.25 * sp) + 1):
+            if not 0 <= yy < self.H:
+                continue
+            row = self.img[yy]
+            # a straight line right through the head, sticking out on at least one side
+            if row[a : b + 1].mean() > 0.85 and (row[x0:a].all() or row[b + 1 : x1 + 1].all()):
+                return True
+        return False
 
     # ---- pitch
     def read_key(self) -> None:
@@ -1017,6 +1048,16 @@ class ShapeNotePage:
                 per_staff[f.staff] = per_staff.get(f.staff, 0) + 1
             else:
                 self.accidentals.append(f)
+        # Flats packed tightly in a signature touch each other's stems, so often only the first
+        # passes for a flat sign above. Each flat still has its own upright stroke: count them.
+        for staff in per_staff:
+            per_staff[staff] = max(per_staff[staff], self._key_flat_strokes(staff, first_x.get(staff, 1e9)))
+        if not per_staff and not getattr(self, "glyph_mode", False):
+            # No flat sign recognised: look at the signature's shapes themselves.
+            for staff in range(len(self.staves)):
+                n = self._key_flat_signs(staff, first_x.get(staff, 1e9))
+                if n:
+                    per_staff[staff] = n
         counts = list(per_staff.values())
         self.key_fifths = -max(set(counts), key=counts.count) if counts else 0
         text_key = self._key_from_text(first_x)
@@ -1029,13 +1070,96 @@ class ShapeNotePage:
         if not getattr(self, "glyph_mode", False):
             self.sharp_accidentals = []
         for kind, staff, x, cy in self.sign_pairs:
-            if x < first_x.get(staff, 1e9) and x > self.clef_end and kind == "sharp":
+            # (a signature's first sharp can tuck in a little left of where the clef seems to end)
+            if x < first_x.get(staff, 1e9) and x > self.clef_end - 0.8 * self.sp and kind == "sharp":
                 sharp_counts[staff] = sharp_counts.get(staff, 0) + 1
             elif x >= first_x.get(staff, 1e9):
                 self.sharp_accidentals.append((kind, staff, x, cy))
+        if not counts and text_key is None and not getattr(self, "glyph_mode", False):
+            # Sharps with thick crossbars aren't free-standing strokes, so they make no pairs above:
+            # count the signs themselves.
+            for staff in range(len(self.staves)):
+                n = self._key_sharp_signs(staff, first_x.get(staff, 1e9))
+                if n > sharp_counts.get(staff, 0):
+                    sharp_counts[staff] = n
         if sharp_counts and not counts:
             sc = list(sharp_counts.values())
             self.key_fifths = max(set(sc), key=sc.count)
+
+    def _key_flat_signs(self, staff: int, limit: float) -> int:
+        """How many separate flat signs stand between the clef and the first note: blots 1.9–3.2
+        spacings tall and under a spacing wide, with one upright stroke on their left running most
+        of their height and nothing but that stroke in their top third (a "C" or a digit is wide
+        there)."""
+        sp = self.sp
+        s = self.staves[staff]
+        ya, yb = max(0, int(s.top - 1.5 * sp)), min(self.H, int(s.bottom + 1.5 * sp))
+        xa, xb = int(self.clef_end), int(min(limit, self.W)) - 2
+        if xb - xa < sp:
+            return 0
+        lbl, _ = ndi.label(self.nostaff[ya:yb, xa:xb], structure=np.ones((3, 3)))
+        n = 0
+        for i, sl in enumerate(ndi.find_objects(lbl), start=1):
+            if sl is None:
+                continue
+            blob = lbl[sl] == i
+            h, w = blob.shape
+            if not (1.9 * sp <= h <= 3.2 * sp and 0.4 * sp <= w <= 1.0 * sp):
+                continue
+            cols = blob.sum(axis=0)
+            tall = np.flatnonzero(cols >= 0.8 * h)
+            top = blob[: h // 3]
+            if len(tall) and tall.max() < 0.35 * w and top.any(axis=0).sum() <= 0.3 * sp:
+                n += 1
+        return min(n, 7)
+
+    def _key_sharp_signs(self, staff: int, limit: float) -> int:
+        """How many sharps a staff's key signature has: blots between the clef and the first note,
+        about 2.2–3.8 spacings tall and under 1.4 wide, with two upright strokes running most of
+        their height (a flat has one, the time signature's digits none)."""
+        sp = self.sp
+        s = self.staves[staff]
+        ya, yb = max(0, int(s.top - 1.5 * sp)), min(self.H, int(s.bottom + 1.5 * sp))
+        xa, xb = max(0, int(self.clef_end - 0.8 * sp)), int(min(limit, self.W)) - 2
+        if xb - xa < sp:
+            return 0
+        lbl, _ = ndi.label(self.nostaff[ya:yb, xa:xb], structure=np.ones((3, 3)))
+        n = 0
+        for i, sl in enumerate(ndi.find_objects(lbl), start=1):
+            if sl is None:
+                continue
+            h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            if not (2.2 * sp <= h <= 3.8 * sp and 0.4 * sp <= w <= 1.4 * sp):
+                continue
+            tall = (lbl[sl] == i).sum(axis=0) >= 0.6 * h
+            runs = int(tall[0]) + int(np.sum(tall[1:] & ~tall[:-1]))
+            if runs == 2:
+                n += 1
+        return min(n, 7)
+
+    def _key_flat_strokes(self, staff: int, limit: float) -> int:
+        """How many flats a staff's key signature has, by their upright strokes: free strokes
+        2.2–3.8 spacings long crossing the staff, in a row right after the clef, each within 1.3
+        spacings of the one before and about as long as the first (the time signature's digits and
+        a rest stand further off or differ in size). Only called for staves where at least one flat
+        sign was recognised."""
+        sp = self.sp
+        s = self.staves[staff]
+        attached = {id(st) for h in self.heads for st in h.stems}
+        strokes = {st.x: st.y1 - st.y0 for st in self.stems
+                   if id(st) not in attached and self.clef_end - 0.5 * sp < st.x < limit
+                   and 2.2 * sp <= st.y1 - st.y0 <= 3.8 * sp
+                   and st.y1 > s.top + sp and st.y0 < s.bottom - sp}
+        chain: list[int] = []
+        for x in sorted(strokes):
+            if not chain:
+                if x - self.clef_end <= 2 * sp:
+                    chain.append(x)
+            elif 0.4 * sp <= x - chain[-1] <= 1.3 * sp and abs(strokes[x] - strokes[chain[0]]) <= 0.25 * strokes[chain[0]]:
+                chain.append(x)  # (every flat of a signature is drawn the same size)
+            elif x - chain[-1] > 1.3 * sp:
+                break
+        return min(len(chain), 7)
 
     def _accidental_strokes(self) -> list[tuple[Stem, Stem]]:
         """Pairs of short parallel strokes (sharps and naturals). Strokes on a filled head are its
@@ -1276,6 +1400,8 @@ class ShapeNotePage:
                 for scale in (1, 2, 3):
                     for psm in ("10", "8"):
                         a, b = _ocr_digits(top, scale, psm), _ocr_digits(bottom, scale, psm)
+                        if a == 3 and _has_upper_loop(top):  # Tesseract reads a bold 9 as 3
+                            a = 9
                         if a in self.TIME_TOPS and b in self.TIME_BOTTOMS:
                             votes[f"{a}/{b}"] = votes.get(f"{a}/{b}", 0) + 1
                             found += 1
@@ -1774,6 +1900,27 @@ def _attach_syllables(words: list[tuple[str, float]], notes: list[dict]) -> None
         notes[j]["syllabic"] = ("middle" if cont else "end") if prev_cont else ("begin" if cont else "single")
         prev_cont = cont
         i = j + 1
+
+
+def _has_upper_loop(glyph: np.ndarray) -> bool:
+    """Whether a digit's ink closes a loop in its upper half (a 9 does, a 3 doesn't)."""
+    if not glyph.any():
+        return False
+    rows, cols = np.flatnonzero(glyph.any(axis=1)), np.flatnonzero(glyph.any(axis=0))
+    g = glyph[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
+    # close the thin gaps the erased staff lines leave in the strokes
+    p = max(3, g.shape[1] // 4)
+    padded = np.pad(g, p)
+    padded = ndi.binary_closing(padded, structure=np.ones((1, p), bool))
+    padded = ndi.binary_closing(padded, structure=np.ones((max(3, g.shape[0] // 10), 1), bool))
+    g = padded[p:-p, p:-p] | g
+    holes, n = ndi.label(~np.pad(g, 1))
+    h = g.shape[0]
+    for k in range(2, n + 1):  # label 1 is the background around the digit (it touches the pad)
+        ys, xs = np.nonzero(holes == k)
+        if len(ys) >= 0.02 * g.size and ys.mean() - 1 < 0.5 * h:
+            return True
+    return False
 
 
 def _ocr_digits(glyph: np.ndarray, scale: int = 1, psm: str = "10") -> int | None:

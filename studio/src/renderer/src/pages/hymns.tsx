@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import type { PageId } from "@/App"
 import { BatchUploadDialog } from "@/components/batch-upload-dialog"
 import { PageHeader } from "@/components/page-header"
+import { HymnFiltersBar } from "@/components/hymn-filters"
 import { useSharedLabel } from "@/components/shared-bar"
 import { useWorkflowOptions } from "@/components/workflow-bar"
 import { Badge } from "@/components/ui/badge"
@@ -14,7 +15,9 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useAuth } from "@/hooks/use-auth"
 import { useLocale } from "@/hooks/use-locale"
+import { useShared } from "@/hooks/use-shared"
 import { useStudio } from "@/hooks/use-studio"
+import { activeFilters, loadFilters, matchesFilters, saveFilters, sortHymns, type HymnFilters } from "@/lib/hymn-filters"
 import { studio, toReview } from "@/lib/studio"
 import { uploadedOf, useUploaded } from "@/lib/uploaded"
 
@@ -43,16 +46,16 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
   // Search the hymns of the project being viewed, by title (accents and case don't matter).
   const [q, setQ] = useState("")
   const words = useMemo(() => fold(q).split(/\s+/).filter(Boolean), [q])
-  // ...and by whether the hymn has been uploaded to Exalto.
-  const [where, setWhere] = useState<"all" | "in" | "out">("all")
-  const filtering = words.length > 0 || where !== "all"
-  const visible = useMemo(
-    () =>
-      filtering
-        ? inView.filter((h) => words.every((w) => fold(h.title).includes(w)) && (where === "all" || !!uploadedOf(uploaded, h.slug) === (where === "in")))
-        : inView,
-    [inView, words, where, uploaded, filtering],
-  )
+  // ...and by the filter settings (review, type, Exalto, sharing, last changed) and sort, remembered on this computer.
+  const [filters, setFiltersState] = useState<HymnFilters>(loadFilters)
+  const setFilters = (next: HymnFilters) => (setFiltersState(next), saveFilters(next))
+  const shared = useShared()
+  const filtering = words.length > 0 || activeFilters(filters).length > 0
+  const visible = useMemo(() => {
+    const ctx = { uploadStatus: (slug: string) => uploadedOf(uploaded, slug), isShared: (slug: string) => !!shared.hymn(slug) }
+    const kept = filtering ? inView.filter((h) => words.every((w) => fold(h.title).includes(w)) && matchesFilters(h, filters, ctx)) : inView
+    return sortHymns(kept, filters.sort)
+  }, [inView, words, filters, uploaded, shared, filtering])
   const [checked, setChecked] = useState<Set<string>>(new Set())
   useEffect(() => {
     setChecked(new Set())
@@ -138,19 +141,12 @@ export function HymnsPage({ go }: { go: (p: PageId) => void }) {
         </div>
       )}
       {inView.length > 0 && (
-        <div className="mb-3 flex items-center gap-3">
-          <div className="relative w-80">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="relative mr-1 w-80">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input type="search" className="pl-9" placeholder={t("hymns.search")} value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <Select value={where} onValueChange={(v) => setWhere(v as typeof where)}>
-            <SelectTrigger className="w-44" aria-label={t("hymns.filterExalto")}><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("hymns.filterAll")}</SelectItem>
-              <SelectItem value="in">{t("hymns.inExalto")}</SelectItem>
-              <SelectItem value="out">{t("hymns.notInExalto")}</SelectItem>
-            </SelectContent>
-          </Select>
+          <HymnFiltersBar value={filters} onChange={setFilters} />
           {filtering && <span className="text-xs tabular-nums text-muted-foreground">{t("hymns.searchCount", { shown: visible.length, total: inView.length })}</span>}
         </div>
       )}

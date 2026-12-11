@@ -1,3 +1,4 @@
+import { normalizeIndent } from "@/lib/lyric-format"
 import type { LyricSection } from "@/lib/types"
 
 const ROMAN = /^(I|II|III|IV|V|VI|VII|VIII|IX|X)\.?$/
@@ -9,7 +10,7 @@ const ROMAN_VALUE: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, 
 /**
  * Splits the legacy IDC Himnos plain-text body into sections.
  * The old app marks verses with roman numerals on their own line ("I", "II")
- * and the chorus with "Coro".
+ * and the chorus with "Coro". A line's indent (leading tabs or spaces) is kept.
  */
 export function parseLegacyLyrics(body: string): LyricSection[] {
   const sections: LyricSection[] = []
@@ -39,7 +40,8 @@ export function parseLegacyLyrics(body: string): LyricSection[] {
         verseCount += 1
         current = { type: "verse", number: verseCount, lines: [] }
       }
-      current.lines.push(line)
+      // An indented line keeps its indent (as tabs; see lib/lyric-format.ts).
+      current.lines.push(normalizeIndent(raw.trimEnd()))
     }
   }
   push()

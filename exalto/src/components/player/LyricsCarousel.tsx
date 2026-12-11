@@ -5,7 +5,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { LyricColumns, lyricRuns } from '@/components/player/lyric-runs';
+import { LyricColumns, lyricIndent, lyricRuns } from '@/components/player/lyric-runs';
 import { ThemedText } from '@/components/themed-text';
 import type { LyricSection } from '@/context/audio-context';
 import { useLocale, useSectionLabel } from '@/context/locale-context';
@@ -195,7 +195,7 @@ function Slide({
           {(part, i) => (
             <ThemedText
               key={i}
-              style={[styles.line, prettyWrap, { fontSize, lineHeight }]}
+              style={[styles.line, prettyWrap, { fontSize, lineHeight }, lyricIndent(part, i, fontSize)]}
               // A wrapped line never leaves one word on its own: iOS pushes words down, Android balances the lines.
               lineBreakStrategyIOS="push-out"
               textBreakStrategy="balanced">

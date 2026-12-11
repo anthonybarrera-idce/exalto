@@ -16,12 +16,28 @@
  *   { type: "chorus", lines: ["Ven", "a mí", "Ven, ven", "a mí"], columns: [{ lines: 2, voice: "men" }, { lines: 2, voice: "women" }] }
  * An app version that doesn't know `columns` shows the columns one after the other. Marks keep counting lines
  * over the whole `lines` list.
+ *
+ * Columns for part of a block (lines sung together, then men's and women's words side by side, then together
+ * again): an optional `rows` list splits `lines` top to bottom into parts, each one or more columns as above. A
+ * part with one column is full width:
+ *   { type: "verse", lines: ["Venid", "Ven", "a mí", "Ven, ven", "a mí", "Amén"],
+ *     rows: [{ columns: [{ lines: 1 }] }, { columns: [{ lines: 2, voice: "men" }, { lines: 2, voice: "women" }] }, { columns: [{ lines: 1 }] }] }
+ * A block with a single part keeps using `columns` (no `rows`), so it reads as before everywhere. An app version
+ * that doesn't know `rows` shows the lines one under the other, as it does for unknown `columns`.
+ *
+ * Indents (an indented second line or refrain): a line starts with one tab per indent level, at most MAX_INDENT:
+ *   { type: "verse", number: 1, lines: ["Santo, santo, santo", "\tSeñor omnipotente"] }
+ * The tabs are ordinary characters of the line (marks count them too). Tools that work on words split on
+ * whitespace and never see them; displays draw `indentOf(line)` levels of space and the line without them
+ * (`indentedRuns`). An app version that doesn't know indents shows the tab as a little space before the line.
  */
 export type LyricMark = { line: number; start: number; end: number; b?: true; i?: true; u?: true }
 export const VOICES = ["men", "women"] as const
 export type LyricVoice = (typeof VOICES)[number]
 export type LyricColumn = { lines: number; voice?: LyricVoice }
-export type Marked = { lines: string[]; marks?: LyricMark[]; columns?: LyricColumn[] }
+/** One part of a block, top to bottom: its columns (one column: full width). */
+export type LyricRow = { columns: LyricColumn[] }
+export type Marked = { lines: string[]; marks?: LyricMark[]; columns?: LyricColumn[]; rows?: LyricRow[] }
 /** One column of a block, with marks counted from its own first line. */
 export type ColumnPart = { lines: string[]; marks?: LyricMark[]; voice?: LyricVoice }
 export const MAX_COLUMNS = 3
@@ -56,11 +72,85 @@ function runsOf(text: string, flags: number[]): LyricRun[] {
   return runs
 }
 
+export const MAX_INDENT = 4
+const LEAD = /^[ \t\u00a0]*/
+/** How many characters of the line are its indent (tabs, or spaces pasted from elsewhere). */
+export const leadOf = (line: string) => LEAD.exec(line)![0].length
+/** The line's indent level: one per leading tab, and one per four leading spaces (from 2), at most MAX_INDENT. */
+export function indentOf(line: string): number {
+  let tabs = 0
+  let spaces = 0
+  for (const c of line.slice(0, leadOf(line))) {
+    if (c === "\t") tabs++
+    else spaces++
+  }
+  return Math.min(MAX_INDENT, tabs + Math.floor((spaces + 2) / 4))
+}
+/** The line without its indent: its words. */
+export const unindent = (line: string) => line.slice(leadOf(line))
+/** The line with its indent written the stored way (one tab per level): "    Señor" → "\tSeñor". */
+export const normalizeIndent = (line: string) => "\t".repeat(indentOf(line)) + unindent(line)
+
 /** A line as runs of equally styled text, for rendering. A line without formatting is one plain run. */
 export function lineRuns(section: Marked, li: number): LyricRun[] {
   const line = section.lines[li] ?? ""
   if (!section.marks?.length) return [{ text: line, b: false, i: false, u: false }]
   return runsOf(line, lineFlags(line, li, section.marks))
+}
+
+/** A line's indent level and its runs without the indent, for displays that draw the indent as space. */
+export function indentedRuns(section: Marked, li: number): { indent: number; runs: LyricRun[] } {
+  const line = section.lines[li] ?? ""
+  let drop = leadOf(line)
+  const runs: LyricRun[] = []
+  for (const r of lineRuns(section, li)) {
+    if (drop >= r.text.length) {
+      drop -= r.text.length
+      continue
+    }
+    runs.push(drop ? { ...r, text: r.text.slice(drop) } : r)
+    drop = 0
+  }
+  return { indent: indentOf(line), runs }
+}
+
+/**
+ * Indent (delta 1) or outdent (-1) every line that start..end touches in a block's text (lines joined by "\n"),
+ * for Tab / Shift+Tab. The indent is rewritten as tabs; styles and the selection follow the text.
+ */
+export function shiftLines(text: string, flags: number[], start: number, end: number, delta: 1 | -1) {
+  // A selection that ends right at the start of a line doesn't take that line.
+  const last = end > start && text[end - 1] === "\n" ? end - 1 : end
+  const out: string[] = []
+  const outFlags: number[] = []
+  const edits: { from: number; lead: number; indent: number }[] = []
+  let at = 0
+  text.split("\n").forEach((line, li) => {
+    if (li) outFlags.push(0)
+    const from = at
+    at += line.length + 1
+    if (from > last || from + line.length < start) {
+      out.push(line)
+      outFlags.push(...flags.slice(from, from + line.length))
+      return
+    }
+    const lead = leadOf(line)
+    const indent = Math.max(0, Math.min(MAX_INDENT, indentOf(line) + delta))
+    edits.push({ from, lead, indent })
+    out.push("\t".repeat(indent) + line.slice(lead))
+    outFlags.push(...new Array<number>(indent).fill(0), ...flags.slice(from + lead, from + line.length))
+  })
+  // Where a position of the old text is in the new one: inside a rewritten indent it stays put (at most the new indent).
+  const move = (p: number) => {
+    let shift = 0
+    for (const x of edits) {
+      if (p <= x.from) break
+      if (p >= x.from + x.lead) shift += x.indent - x.lead
+      else return x.from + shift + Math.min(p - x.from, x.indent)
+    }
+    return p + shift
+  }
+  return { text: out.join("\n"), flags: outFlags, start: move(start), end: move(end) }
 }
 
 export const hasMarks = (section: Marked) => !!section.marks?.length
@@ -128,30 +218,108 @@ export function withColumns<T extends Marked>(section: T, parts: ColumnPart[]): 
     for (const m of p.marks ?? []) marks.push({ ...m, line: m.line + lines.length })
     lines.push(...p.lines)
   }
-  const { marks: _m, columns: _c, ...rest } = section
+  const { marks: _m, columns: _c, rows: _r, ...rest } = section
   const columns = parts.map((p) => ({ lines: p.lines.length, ...(p.voice ? { voice: p.voice } : {}) }))
   return { ...rest, lines, ...(marks.length ? { marks } : {}), ...(parts.length > 1 ? { columns } : {}) } as T
 }
 
-export const canAddColumn = (section: Marked) => columnsOf(section).length < MAX_COLUMNS
-/** The block with one more (empty) column at the right. */
-export const addColumn = <T extends Marked>(section: T): T => withColumns(section, [...columnsOf(section), { lines: [] }])
-/** The block without column `ci`: its lines move to the end of the column before it (the next one, for the first). */
-export function removeColumn<T extends Marked>(section: T, ci: number): T {
-  const parts = columnsOf(section)
-  if (parts.length < 2 || !parts[ci]) return section
+/**
+ * The block as its parts, top to bottom, each part its columns (one column: full width). A block without `rows`
+ * is one part (its `columns`). Counts that don't fit `lines` are clamped; the last column takes what's left.
+ */
+export function rowsOf(section: Marked): ColumnPart[][] {
+  const rows = Array.isArray(section.rows) && section.rows.length ? section.rows : null
+  if (!rows) return [columnsOf(section)]
+  const marks = Array.isArray(section.marks) ? section.marks : []
+  let at = 0
+  return rows.map((r, ri) => {
+    const cols = Array.isArray(r?.columns) && r.columns.length ? r.columns : [{ lines: 0 }]
+    return cols.map((c, ci) => {
+      const left = section.lines.length - at
+      const last = ri === rows.length - 1 && ci === cols.length - 1
+      const count = last ? left : Math.min(left, Math.max(0, Math.floor(Number(c?.lines) || 0)))
+      const from = at
+      at += count
+      const ms = marks.filter((m) => m && m.line >= from && m.line < from + count).map((m) => ({ ...m, line: m.line - from }))
+      return { lines: section.lines.slice(from, from + count), ...(ms.length ? { marks: ms } : {}), ...(VOICES.includes(c?.voice as LyricVoice) ? { voice: c.voice } : {}) }
+    })
+  })
+}
+
+/** The section made of these parts. One part is written as `columns` (or nothing), several as `rows`. */
+export function withRows<T extends Marked>(section: T, rows: ColumnPart[][]): T {
+  const kept = rows.filter((r) => r.length)
+  if (kept.length <= 1) return withColumns(section, kept[0] ?? [{ lines: [] }])
+  const lines: string[] = []
+  const marks: LyricMark[] = []
+  for (const row of kept) {
+    for (const p of row) {
+      for (const m of p.marks ?? []) marks.push({ ...m, line: m.line + lines.length })
+      lines.push(...p.lines)
+    }
+  }
+  const { marks: _m, columns: _c, rows: _r, ...rest } = section
+  const layout = kept.map((row) => ({ columns: row.map((p) => ({ lines: p.lines.length, ...(p.voice ? { voice: p.voice } : {}) })) }))
+  return { ...rest, lines, ...(marks.length ? { marks } : {}), rows: layout } as T
+}
+
+const lastRow = (section: Marked) => rowsOf(section).length - 1
+/** Whether the block has more than one part (some lines full width, some in columns). */
+export const hasRows = (section: Marked) => rowsOf(section).length > 1
+/** The block with a new, empty full-width part after part `after` (the last part, by default): lines after a set of columns. */
+export function addRow<T extends Marked>(section: T, after = lastRow(section)): T {
+  const rows = rowsOf(section)
+  const at = Math.max(0, Math.min(rows.length, after + 1))
+  return withRows(section, [...rows.slice(0, at), [{ lines: [] }], ...rows.slice(at)])
+}
+/**
+ * The block without part `ri`: its lines join the end of the part above (the start of the one below, for the first),
+ * in that part's last (first) column.
+ */
+export function removeRow<T extends Marked>(section: T, ri: number): T {
+  const rows = rowsOf(section)
+  if (rows.length < 2 || !rows[ri]) return section
+  const moved = withColumns({ lines: [] } as Marked, rows[ri].map((p) => ({ lines: p.lines, marks: p.marks })))
+  const real = moved.lines.some((l) => l.trim())
+  const next = rows.map((row) => row.slice())
+  if (real) {
+    const into = ri > 0 ? ri - 1 : 1
+    const ci = ri > 0 ? next[into].length - 1 : 0
+    const target = next[into][ci]
+    const joined = ri > 0 ? withColumns({ lines: [] } as Marked, [target, moved]) : withColumns({ lines: [] } as Marked, [moved, target])
+    next[into][ci] = { lines: joined.lines, ...(joined.marks ? { marks: joined.marks } : {}), ...(target.voice ? { voice: target.voice } : {}) }
+  }
+  return withRows(section, next.filter((_, k) => k !== ri))
+}
+
+/** Whether part `ri` (the last part, by default) can take another column. */
+export const canAddColumn = (section: Marked, ri = lastRow(section)) => (rowsOf(section)[ri]?.length ?? MAX_COLUMNS) < MAX_COLUMNS
+/** The block with one more (empty) column at the right of part `ri` (the last part, by default). */
+export function addColumn<T extends Marked>(section: T, ri = lastRow(section)): T {
+  const rows = rowsOf(section)
+  if (!rows[ri]) return section
+  return withRows(section, rows.map((r, k) => (k === ri ? [...r, { lines: [] }] : r)))
+}
+/**
+ * The block without column `ci` of part `ri`: its lines move to the end of the column before it (the next one, for
+ * the first). A part left with one column is full width.
+ */
+export function removeColumn<T extends Marked>(section: T, ci: number, ri = 0): T {
+  const rows = rowsOf(section)
+  const parts = rows[ri]
+  if (!parts || parts.length < 2 || !parts[ci]) return section
   const into = ci > 0 ? ci - 1 : 1
   const [a, b] = ci > 0 ? [parts[into], parts[ci]] : [parts[ci], parts[into]]
   const real = (p: ColumnPart) => (p.lines.some((l) => l.trim()) ? p : { ...p, lines: [], marks: undefined })
   const merged = withColumns({ lines: [] } as Marked, [real(a), real(b)])
   const kept = parts[into]
   const next = parts.map((p, k) => (k === into ? { lines: merged.lines, marks: merged.marks, voice: kept.voice } : p)).filter((_, k) => k !== ci)
-  return withColumns(section, next)
+  return withRows(section, rows.map((r, k) => (k === ri ? next : r)))
 }
 
-function setColumns<T extends Marked>(section: T, columns: LyricColumn[] | undefined): T {
-  const { columns: _old, ...rest } = section
-  return (columns ? { ...rest, columns } : rest) as T
+function setLayout<T extends Marked>(section: T, layout: { columns?: LyricColumn[]; rows?: LyricRow[] }): T {
+  const { columns: _c, rows: _r, ...rest } = section
+  return { ...rest, ...(layout.columns ? { columns: layout.columns } : {}), ...(layout.rows ? { rows: layout.rows } : {}) } as T
 }
 
 /** Turn a style on for start..end, or off if all of it already has it. Line breaks are never styled. */
@@ -219,14 +387,16 @@ function reflowFlags(oldText: string, flags: number[], newText: string): number[
  * Carry formatting over to sections whose words were changed by something that only knows plain text
  * (the plain-text tab, an AI fix, undoing a correction, Balance lines). `next`'s own marks are ignored.
  * Sections are matched by position; when blocks were added or removed, only unchanged blocks keep theirs.
- * A block keeps its columns while it has the same number of lines.
+ * A block keeps its columns (and parts) while it has the same number of lines.
  */
 export function rebaseMarks<T extends Marked>(prev: Marked[], next: T[]): T[] {
   const sameShape = prev.length === next.length
   return next.map((n, i) => {
     const p = prev[i]
-    const columns = p?.columns && p.columns.length > 1 && p.lines.length === n.lines.length ? p.columns : undefined
-    return setColumns(rebased(p, n, sameShape), columns)
+    const same = !!p && p.lines.length === n.lines.length
+    const rows = same && p.rows && p.rows.length > 1 ? p.rows : undefined
+    const columns = same && !rows && p.columns && p.columns.length > 1 ? p.columns : undefined
+    return setLayout(rebased(p, n, sameShape), { columns, rows })
   })
 }
 
@@ -240,12 +410,22 @@ function rebased<T extends Marked>(p: Marked | undefined, n: T, sameShape: boole
   return sameShape ? withBlock(n, text, editFlags(a.text, a.flags, text)) : withoutMarks(n)
 }
 
-/** What gets saved: lines trimmed, empty lines and empty columns dropped, with the formatting moved to match. */
+/**
+ * What gets saved: lines trimmed (an indent is kept, as tabs), empty lines, columns and parts dropped, with the
+ * formatting moved to match. Full-width parts next to each other (without a title) become one.
+ */
 export function cleanSection<T extends Marked>(section: T): T {
-  const parts = columnsOf(section)
-    .map((p) => ({ ...cleanPart(p), ...(p.voice ? { voice: p.voice } : {}) }))
-    .filter((p) => p.lines.length)
-  return withColumns(section, parts)
+  const rows: ColumnPart[][] = []
+  for (const row of rowsOf(section)) {
+    const parts = row.map((p) => ({ ...cleanPart(p), ...(p.voice ? { voice: p.voice } : {}) })).filter((p) => p.lines.length)
+    if (!parts.length) continue
+    const prev = rows[rows.length - 1]
+    if (prev?.length === 1 && parts.length === 1 && !prev[0].voice && !parts[0].voice) {
+      const joined = withColumns({ lines: [] } as Marked, [prev[0], parts[0]])
+      rows[rows.length - 1] = [{ lines: joined.lines, ...(joined.marks ? { marks: joined.marks } : {}) }]
+    } else rows.push(parts)
+  }
+  return withRows(section, rows)
 }
 
 function cleanPart(section: ColumnPart): ColumnPart {
@@ -255,9 +435,10 @@ function cleanPart(section: ColumnPart): ColumnPart {
     const t = line.trim()
     if (!t) return
     const lead = line.length - line.trimStart().length
+    const indent = "\t".repeat(indentOf(line))
     if (texts.length) flags.push(0)
-    flags.push(...lineFlags(line, li, section.marks).slice(lead, lead + t.length))
-    texts.push(t)
+    flags.push(...new Array<number>(indent.length).fill(0), ...lineFlags(line, li, section.marks).slice(lead, lead + t.length))
+    texts.push(indent + t)
   })
   return texts.length ? withBlock({ lines: [] } as ColumnPart, texts.join("\n"), flags) : { lines: [] }
 }

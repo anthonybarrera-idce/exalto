@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Loader2, Save, ScanText, X } from "lucide-react"
+import { ArrowLeft, ArrowRight, Check, Loader2, Save, ScanText, Undo2, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { ScoreView } from "@/components/score-view"
@@ -6,7 +6,8 @@ import { withSopranoLyrics, type SungSyllable } from "@/lib/musicxml"
 import { barLength, groupBars, isRest, pretty, type Bar } from "@/lib/notes"
 import { startTone } from "@/lib/tone"
 import { useSound } from "@/hooks/use-sound"
-import { useT } from "@/hooks/use-locale"
+import { useLocale } from "@/hooks/use-locale"
+import { noteKey, spellFromLyrics, type Spelling } from "@/lib/lyric-spelling"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
@@ -113,7 +114,10 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
   const [reading, setReading] = useState(false)
   const [hear, setHear] = useState(true)
   const [sound] = useSound()
-  const t = useT()
+  const { t, plural } = useLocale()
+  // What the last "Read words again" corrected from the lyrics, and the syllables as they were before it (for Undo).
+  const [spell, setSpell] = useState<(Pick<Spelling, "fixes" | "flags" | "fixed" | "flagged" | "unmatched"> & { checked: boolean; before: { pages: Page[]; extra: Page[][] } }) | null>(null)
+  useEffect(() => setSpell(null), [detail.slug])
   const [baseXml, setBaseXml] = useState<string | null>(null)
   useEffect(() => {
     setPages(clone(detail.transcription.pages))
@@ -125,6 +129,53 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
   }, [detail.slug, detail.transcription])
 
   const list = useMemo(() => slots(pages, verse ? extra[verse - 1] ?? null : null, barLen), [pages, extra, verse, barLen])
+  // Each soprano note's key in `spell` (line of notes : page : measure : note), to mark the corrected ones.
+  const keyOf = useMemo(() => {
+    const keys = new Map<Note, string>()
+    ;[pages, ...extra].forEach((line, li) => line.forEach((p, pi) => p.measures.forEach((m, mi) => m.soprano.forEach((n, ni) => keys.set(n, noteKey(li, pi, mi, ni))))))
+    return keys
+  }, [pages, extra])
+  const markOf = (n: Note | null) => {
+    const key = spell && n ? keyOf.get(n) : undefined
+    return !key || !spell ? null : spell.fixed.has(key) ? "fixed" : spell.flagged.has(key) ? "flagged" : null
+  }
+  const noteAt = (p: Page[], x: Page[][], key: string): Note | undefined => {
+    const [line, pi, mi, ni] = key.split(":").map(Number)
+    return (line ? x[line - 1] : p)?.[pi]?.measures[mi]?.soprano[ni]
+  }
+  // Show a result's word: its verse, with its first note selected.
+  const jumpTo = (key: string, p = pages, x = extra) => {
+    const line = Number(key.split(":")[0])
+    const note = noteAt(p, x, key)
+    setVerse(line)
+    setSel(Math.max(0, slots(p, line ? x[line - 1] ?? null : null, barLen).findIndex((s) => s.note === note)))
+  }
+  // Use the lyrics' word for the words "Read words again" left as read (those that fit the notes). Saved with Save, like any edit.
+  const applyLyrics = (which: number[]) => {
+    if (!spell) return
+    const picked = which.map((k) => spell.flags[k]).filter((f) => f?.fix)
+    if (!picked.length) return
+    const next = clone(pages)
+    const nextExtra = clone(extra)
+    const fixed = new Set(spell.fixed)
+    const flagged = new Set(spell.flagged)
+    for (const f of picked) {
+      for (const part of f.fix!) {
+        const n = noteAt(next, nextExtra, part.key)
+        if (!n) continue
+        const all = (n.syllable ?? "").split(" ")
+        all[part.piece] = part.text
+        n.syllable = all.join(" ")
+      }
+      f.keys.forEach((key) => (flagged.delete(key), fixed.add(key)))
+    }
+    setPages(next)
+    setExtra(nextExtra)
+    setDirty(true)
+    setSpell({ ...spell, fixed, flagged, flags: spell.flags.filter((f) => !picked.includes(f)), fixes: [...spell.fixes, ...picked.map((f) => ({ line: f.line, was: f.sung, now: f.lyrics ?? "" }))] })
+    jumpTo(picked[0].keys[0], next, nextExtra)
+  }
+  const lineName = (line: number) => (line ? t("syl.verseN", { n: line + 1 }) : t("syl.verseFirst"))
   // Live preview: put the edited syllables into the score as you type (debounced redraw).
   const [liveXml, setLiveXml] = useState<string | null>(null)
   useEffect(() => {
@@ -238,21 +289,56 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
     setSaving(true)
     setReading(true)
     const note = toast.loading(t("syl.rereading"), { description: t("syl.rereadingSub") })
+    const before = { pages: clone(detail.transcription.pages), extra: clone(detail.transcription.extra_verses ?? []) }
     try {
       await studio.rereadWords(detail.slug)
-      const fresh = await studio.getHymn(detail.slug)
+      const fresh: HymnDetail | null = await studio.getHymn(detail.slug)
+      let summary: string | undefined
       if (fresh) {
-        setPages(clone(fresh.transcription.pages))
-        setExtra(clone(fresh.transcription.extra_verses ?? []))
+        let nextPages = clone(fresh.transcription.pages)
+        let nextExtra = clone(fresh.transcription.extra_verses ?? [])
+        // The slide's reading drops accents and misreads letters: take the spelling from the lyrics where a word is the same word.
+        const lyrics = fresh.hymn.lyrics ?? []
+        const checked = lyrics.some((s) => s.lines.some((l) => l.trim()))
+        const fix = spellFromLyrics(nextPages, nextExtra, lyrics, fresh.hymn.language === "en" ? "en" : "es")
+        if (fix.fixes.length) {
+          toast.loading(t("syl.spell.checking"), { id: note, description: undefined })
+          await studio.saveSyllables(detail.slug, fix.pages, fix.extra)
+          nextPages = fix.pages
+          nextExtra = fix.extra
+        }
+        setPages(nextPages)
+        setExtra(nextExtra)
+        setSpell({ ...fix, checked, before })
+        if (checked) summary = [fix.fixes.length ? plural("syl.spell.fixed", fix.fixes.length) : t("syl.spell.none"), ...(fix.flags.length ? [plural("syl.spell.flagged", fix.flags.length)] : [])].join(" · ")
       }
       setDirty(false)
-      toast.success(t("syl.rereadDone"), { id: note, description: undefined })
+      toast.success(t("syl.rereadDone"), { id: note, description: summary })
       onSaved()
     } catch (e) {
       toast.error(t("syl.rereadFailed"), { id: note, description: String(e).slice(0, 300) })
     } finally {
       setSaving(false)
       setReading(false)
+    }
+  }
+
+  // Put the syllables back as they were before "Read words again" (its reading and the corrections both).
+  const undoReread = async () => {
+    if (!spell) return
+    setSaving(true)
+    try {
+      await studio.saveSyllables(detail.slug, spell.before.pages, spell.before.extra)
+      setPages(clone(spell.before.pages))
+      setExtra(clone(spell.before.extra))
+      setSpell(null)
+      setDirty(false)
+      toast.success(t("syl.spell.undone"))
+      onSaved()
+    } catch (e) {
+      toast.error(t("common.couldNotSave"), { description: String(e).slice(0, 300) })
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -274,6 +360,46 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
           {saving && !reading ? <Loader2 className="animate-spin" /> : <Save />}{t("syl.save")}
         </Button>
       </div>
+
+      {spell && (
+        <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm" role="status">
+          <div className="flex items-start gap-3">
+            <div className="flex-1">
+              <div className="font-medium">{!spell.checked ? t("syl.spell.noLyrics") : spell.fixes.length ? plural("syl.spell.fixed", spell.fixes.length) : t("syl.spell.none")}</div>
+              {spell.flags.length > 0 && <div className="text-muted-foreground">{plural("syl.spell.flagged", spell.flags.length)}</div>}
+              {spell.unmatched.map((line) => (
+                <div key={line} className="text-muted-foreground">{t("syl.spell.unmatched", { verse: lineName(line) })}</div>
+              ))}
+            </div>
+            {spell.flags.filter((f) => f.fix).length > 1 && (
+              <Button variant="outline" size="sm" disabled={saving} title={t("syl.spell.useAllHint")} onClick={() => applyLyrics(spell.flags.map((_, k) => k))}><Check />{t("syl.spell.useAll")}</Button>
+            )}
+            <Button variant="outline" size="sm" disabled={saving} title={t("syl.spell.undoHint")} onClick={undoReread}><Undo2 />{t("syl.spell.undo")}</Button>
+            <Button variant="ghost" size="icon" aria-label={t("shell.close")} title={t("shell.close")} onClick={() => setSpell(null)}><X /></Button>
+          </div>
+          {(spell.fixes.length > 0 || spell.flags.length > 0) && (
+            <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+              {spell.fixes.map((f, k) => (
+                <span key={`f${k}`} title={lineName(f.line)} className="rounded-md bg-green-500/15 px-2 py-0.5 text-xs ring-1 ring-green-500/40">
+                  <span className="text-muted-foreground line-through">{f.was}</span> → <span className="font-medium">{f.now}</span>
+                </span>
+              ))}
+              {spell.flags.map((f, k) => (
+                <span key={`w${k}`} className="flex items-center overflow-hidden rounded-md bg-amber-500/20 text-xs ring-1 ring-amber-500/50">
+                  <button onClick={() => jumpTo(f.keys[0])} title={`${lineName(f.line)} · ${t("syl.spell.show")}`} className="px-2 py-0.5 hover:bg-amber-500/20">
+                    <span className="font-medium">{f.sung}</span> ≠ {f.lyrics ?? t("syl.spell.notInLyrics")}
+                  </button>
+                  {f.fix && (
+                    <button onClick={() => applyLyrics([k])} title={t("syl.spell.useHint")} className="flex items-center gap-1 border-l border-amber-500/50 px-2 py-0.5 font-medium hover:bg-amber-500/30">
+                      <Check className="size-3" />{t("syl.spell.use", { word: f.lyrics ?? "" })}
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {extra.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t("syl.verse")}>
@@ -329,6 +455,8 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
         {list.map((s, i) => {
           const text = s.note?.syllable ?? ""
           const newBar = i > 0 && list[i - 1].bar !== s.bar
+          const mark = markOf(s.note)
+          const markTitle = mark ? t(mark === "fixed" ? "syl.spell.legendFixed" : "syl.spell.legendFlagged") : undefined
           return (
             <div key={i} className={cn("flex flex-col items-start", newBar && "ml-1.5 border-l-2 border-border pl-2")}>
               <span className="px-1.5 text-[10px] leading-4 text-muted-foreground">{pretty(s.pitch)}</span>
@@ -347,13 +475,18 @@ export function SyllableEditor({ detail, onSaved }: { detail: HymnDetail; onSave
                       e.preventDefault()
                       spread(pasted)
                     }}
+                    title={markTitle}
                     style={{ width: `${Math.max(3, text.length + 2)}ch` }}
-                    className="h-8 rounded border border-sky-500 bg-background px-1.5 text-sm ring-2 ring-sky-500/30 outline-none"
+                    className={cn("h-8 rounded border border-sky-500 bg-background px-1.5 text-sm ring-2 ring-sky-500/30 outline-none", mark === "fixed" && "bg-green-500/15", mark === "flagged" && "bg-amber-500/20")}
                   />
                   {joinsOn(s.note) && <span className="px-0.5 text-sm text-sky-600">-</span>}
                 </div>
               ) : (
-                <button onClick={() => setSel(i)} className="h-8 rounded px-1.5 text-sm hover:bg-background">
+                <button
+                  onClick={() => setSel(i)}
+                  title={markTitle}
+                  className={cn("h-8 rounded px-1.5 text-sm hover:bg-background", mark === "fixed" && "bg-green-500/15 ring-1 ring-green-500/40", mark === "flagged" && "bg-amber-500/20 ring-1 ring-amber-500/50")}
+                >
                   {text ? <>{text}{joinsOn(s.note) && <span className="text-sky-600">-</span>}</> : <span className="text-muted-foreground">·</span>}
                 </button>
               )}

@@ -34,7 +34,19 @@ const api = {
   saveSyllables: (slug: string, pages: unknown[], extraVerses?: unknown[][]) => ipcRenderer.invoke("hymns:saveSyllables", slug, pages, extraVerses),
   /** Read the words under the notes again from the saved slides; the notes stay as they are. */
   rereadWords: (slug: string): Promise<boolean> => ipcRenderer.invoke("hymns:rereadWords", slug),
-  saveEdits: (slug: string, pages: unknown[], respellFrom: number | null) => ipcRenderer.invoke("hymns:saveEdits", slug, pages, respellFrom),
+  saveEdits: (slug: string, pages: unknown[], respellFrom: number | null, extraVerses?: unknown[][]) =>
+    ipcRenderer.invoke("hymns:saveEdits", slug, pages, respellFrom, extraVerses),
+  /** Ask the system for the microphone ("Sing the words"); "denied" means only System Settings can turn it on. */
+  micAccess: (): Promise<"granted" | "denied"> => ipcRenderer.invoke("mic:access"),
+  micOpenSettings: (): Promise<void> => ipcRenderer.invoke("mic:openSettings"),
+  /** Whisper on this computer (writes down a sung take's words when a hymn has no lyrics): is its model downloaded? */
+  whisperStatus: (): Promise<{ ready: boolean; bytes: number; converter: boolean; downloading: boolean }> => ipcRenderer.invoke("whisper:status"),
+  /** Download the model once (the only step that uses the network). Progress 0..1 comes on onWhisperProgress. */
+  whisperDownload: (): Promise<boolean> => ipcRenderer.invoke("whisper:download"),
+  onWhisperProgress: on("whisper:progress"),
+  /** The words of a take (mono samples). Runs in the converter on this computer; the take is not saved or sent. */
+  whisperTranscribe: (pcm: Float32Array, rate: number, language: "es" | "en", prompt?: string): Promise<{ text: string; lines: string[]; words: { text: string; start: number; end: number }[] }> =>
+    ipcRenderer.invoke("whisper:transcribe", pcm, rate, language, prompt),
   /** Asks to confirm, then moves the import to the Trash; false if the user cancelled. */
   deleteHymn: (slug: string): Promise<boolean> => ipcRenderer.invoke("hymns:delete", slug),
   /** Asks to confirm, then reads the hymn again from its saved slides with Claude or Gemini (a background job like a conversion); false if cancelled. */

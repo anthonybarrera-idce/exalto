@@ -1,10 +1,10 @@
-import { cleanSection } from "@/lib/lyric-format"
+import { cleanSection, normalizeIndent } from "@/lib/lyric-format"
 import type { LyricSection } from "@/lib/studio"
 
 /**
  * Lyrics as ordered blocks (verse / chorus / bridge), with the same plain-text form as the admin's hymn editor
  * (admin/src/lib/lyrics.ts parseLegacyLyrics and admin/src/pages/hymn-editor.tsx toPlainText):
- * "I", "II"… on their own line start verses, "Coro" the chorus, "Puente" a bridge.
+ * "I", "II"… on their own line start verses, "Coro" the chorus, "Puente" a bridge. A line's indent is kept.
  */
 const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 const ROMAN_LINE = /^(I|II|III|IV|V|VI|VII|VIII|IX|X)\.?$/
@@ -34,7 +34,8 @@ export function parseLyricText(body: string): LyricSection[] {
       current = { type: "bridge", lines: [] }
     } else {
       if (!current) current = { type: "verse", number: ++verseCount, lines: [] }
-      current.lines.push(line)
+      // An indented line keeps its indent (as tabs; see lib/lyric-format.ts).
+      current.lines.push(normalizeIndent(raw.trimEnd()))
     }
   }
   push()
@@ -57,7 +58,7 @@ export function renumber(sections: LyricSection[]): LyricSection[] {
   })
 }
 
-/** What gets saved: trimmed lines, no empty lines, columns or blocks; bold / italic / underline follow the text. */
+/** What gets saved: trimmed lines (indents kept, as tabs), no empty lines, columns or blocks; bold / italic / underline follow the text. */
 export function cleanLyrics(sections: LyricSection[]): LyricSection[] {
   return renumber(sections.map(cleanSection).filter((s) => s.lines.length))
 }

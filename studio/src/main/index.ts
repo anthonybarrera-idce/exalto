@@ -171,6 +171,10 @@ function createWindow() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
     webPreferences: { preload: join(__dirname, "../preload/index.js"), sandbox: true, contextIsolation: true },
   })
+  // The microphone is used by "Sing the words" on the Review screen; the camera never is.
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, done, details) =>
+    done(permission !== "media" || !(details as { mediaTypes?: string[] }).mediaTypes?.includes("video")),
+  )
   if (isDev) win.loadURL(process.env.ELECTRON_RENDERER_URL!)
   else win.loadFile(join(__dirname, "../renderer/index.html"))
 }
@@ -220,6 +224,83 @@ ipcMain.handle("files:pickDecks", async () => {
     filters: [{ name: TEXT[lang].pickFilter, extensions: ["pptx", "pdf", "txt"] }],
   })
   return r.canceled ? [] : r.filePaths
+})
+
+// ---- microphone ("Sing the words" on the Review screen). macOS asks the person once; after a "no" only
+// System Settings can change it, so the screen offers to open them.
+ipcMain.handle("mic:access", async (): Promise<"granted" | "denied"> => {
+  if (process.platform !== "darwin" && process.platform !== "win32") return "granted"
+  const status = systemPreferences.getMediaAccessStatus("microphone")
+  if (status === "granted") return "granted"
+  if (status === "not-determined" && process.platform === "darwin") return (await systemPreferences.askForMediaAccess("microphone")) ? "granted" : "denied"
+  // (Windows reports "not-determined" until the first use, which then asks by itself)
+  return status === "denied" || status === "restricted" ? "denied" : "granted"
+})
+ipcMain.handle("mic:openSettings", () =>
+  shell.openExternal(process.platform === "darwin" ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone" : "ms-settings:privacy-microphone"),
+)
+
+// ---- Whisper on this computer: writes down the words of a sung take when a hymn has no lyrics yet
+// ("Sing the words"). The converter runs the model; the take goes to it over a pipe (no file) and
+// nowhere else. The model files are downloaded once, when the composer asks, into the app's data folder.
+const WHISPER_MODEL = "small"
+const WHISPER_BYTES = 484_000_000
+const whisperDir = () => join(app.getPath("userData"), "whisper")
+const whisperReady = () => existsSync(join(whisperDir(), `faster-whisper-${WHISPER_MODEL}`, ".complete"))
+async function folderBytes(dir: string): Promise<number> {
+  let total = 0
+  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const p = join(dir, e.name)
+    total += e.isDirectory() ? await folderBytes(p) : await stat(p).then((s) => s.size, () => 0)
+  }
+  return total
+}
+let whisperJob: Promise<boolean> | null = null
+ipcMain.handle("whisper:status", () => ({ ready: whisperReady(), bytes: WHISPER_BYTES, converter: converterReady(), downloading: !!whisperJob }))
+ipcMain.handle("whisper:download", () => {
+  if (whisperReady()) return true
+  whisperJob ??= (async () => {
+    await mkdir(whisperDir(), { recursive: true })
+    const watch = setInterval(async () => win?.webContents.send("whisper:progress", Math.min(0.99, (await folderBytes(whisperDir())) / WHISPER_BYTES)), 700)
+    try {
+      await new Promise<void>((ok, fail) => {
+        const p = runCli(["transcribe", "--model-dir", whisperDir(), "--model", WHISPER_MODEL, "--download"])
+        let log = ""
+        p.stderr?.on("data", (d) => (log += d))
+        p.on("error", fail)
+        p.on("close", (code) => (code === 0 ? ok() : fail(new Error(log.slice(-400)))))
+      })
+      return true
+    } finally {
+      clearInterval(watch)
+      whisperJob = null
+    }
+  })()
+  return whisperJob
+})
+ipcMain.handle("whisper:transcribe", async (_e, pcm: Float32Array, rate: number, language: string, prompt?: string) => {
+  if (!(pcm instanceof Float32Array) || !(rate > 0)) throw new Error("No audio")
+  const args = ["transcribe", "--model-dir", whisperDir(), "--model", WHISPER_MODEL, "--language", language === "en" ? "en" : "es", "--rate", String(Math.round(rate))]
+  if (typeof prompt === "string" && prompt.trim()) args.push("--prompt", prompt.trim().slice(0, 200))
+  return new Promise<{ text: string; lines: string[]; words: { text: string; start: number; end: number }[] }>((ok, fail) => {
+    const p = runCli(args)
+    let out = ""
+    let log = ""
+    p.stdout?.on("data", (d) => (out += d))
+    p.stderr?.on("data", (d) => (log += d))
+    p.on("error", fail)
+    p.on("close", (code) => {
+      const line = out.trim().split("\n").reverse().find((l) => l.startsWith("{"))
+      if (code !== 0 || !line) return fail(new Error(log.slice(-400) || "Whisper gave no answer"))
+      try {
+        ok(JSON.parse(line))
+      } catch (e) {
+        fail(e as Error)
+      }
+    })
+    p.stdin?.on("error", () => {})
+    p.stdin?.end(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength))
+  })
 })
 
 // ---- API keys for the Claude and Gemini readers. Encrypted with the OS (macOS Keychain, Windows
@@ -471,11 +552,13 @@ ipcMain.handle("hymns:rereadWords", async (_e, slug: string) => {
 
 // Reviewer edits to notes, key, time and tempo (settings on the first page): rebuild the score,
 // recheck measures and re-render audio. respellFrom = the old key, to re-read notes under a corrected one.
-ipcMain.handle("hymns:saveEdits", async (_e, slug: string, pages: unknown[], respellFrom: number | null) => {
+// extraVerses: the pages of verses 2+, when words were put on them from the score screen ("Sing the words").
+ipcMain.handle("hymns:saveEdits", async (_e, slug: string, pages: unknown[], respellFrom: number | null, extraVerses?: unknown[][]) => {
   const dir = inOutDir(slug)
   const file = join(dir, "transcription.json")
   const t = JSON.parse(await readFile(file, "utf8"))
   t.pages = pages
+  if (Array.isArray(extraVerses)) t.extra_verses = extraVerses
   await writeFile(file, JSON.stringify(t, null, 2))
   const args = ["edit", "--dir", dir]
   if (typeof respellFrom === "number") args.push("--respell-from", String(respellFrom))

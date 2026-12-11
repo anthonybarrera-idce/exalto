@@ -14,6 +14,7 @@ import {
 
 import { deleteHymnalThumbnailFile } from '@/lib/hymnal-thumbnail';
 import type { LyricSection } from '@/context/audio-context';
+import { normalizeIndent } from '@/lib/lyric-format';
 import { auth } from '@/lib/auth/instance';
 import { db } from '@/lib/firebase';
 import { hymnNumberText } from '@/lib/hymn-number';
@@ -139,6 +140,9 @@ export async function saveHymn(h: EditableHymn, opts: { asComposer: boolean }) {
         lines: s.lines,
         ...(s.marks?.length ? { marks: s.marks } : {}),
         ...(s.columns && s.columns.length > 1 ? { columns: s.columns.map((c) => ({ lines: c.lines, ...(c.voice ? { voice: c.voice } : {}) })) } : {}),
+        ...(s.rows && s.rows.length > 1
+          ? { rows: s.rows.map((r) => ({ columns: r.columns.map((c) => ({ lines: c.lines, ...(c.voice ? { voice: c.voice } : {}) })) })) }
+          : {}),
       })),
       repeatChorus: h.repeatChorus,
       status: h.status,
@@ -219,16 +223,17 @@ export async function deleteHymnal(h: EditableHymnal) {
 /**
  * Splits pasted lyrics into blocks: blank lines separate blocks; a block that starts with a "Coro"/"Chorus" or
  * "Puente"/"Bridge" heading becomes that type (the heading line is dropped). Everything else is a verse.
+ * An indented line keeps its indent, as tabs (lib/lyric-format.ts).
  */
 export function splitLyrics(text: string): LyricSection[] {
   const blocks = text
     .replace(/\r/g, '')
     .split(/\n\s*\n/)
-    .map((b) => b.split('\n').map((l) => l.trim()).filter(Boolean))
+    .map((b) => b.split('\n').filter((l) => l.trim()).map((l) => normalizeIndent(l.trimEnd())))
     .filter((b) => b.length);
   return numberVerses(
     blocks.map((lines) => {
-      const head = lines[0].toLowerCase().replace(/[:.\d\s]+$/g, '');
+      const head = lines[0].trim().toLowerCase().replace(/[:.\d\s]+$/g, '');
       const type = /^(coro|chorus|estribillo)$/.test(head) ? 'chorus' : /^(puente|bridge)$/.test(head) ? 'bridge' : null;
       const isVerseHead = /^(estrofa|verso|verse)$/.test(head);
       return { type: type ?? 'verse', lines: type || isVerseHead ? lines.slice(1) : lines } as LyricSection;

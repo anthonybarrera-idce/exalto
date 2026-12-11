@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Columns2, Loader2, Plus, Trash2, X } from "lucide-react"
+import { ArrowDown, ArrowUp, BetweenHorizontalEnd, Columns2, Copy, Loader2, Plus, Trash2, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
@@ -18,8 +18,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { canEditContent, useAuth } from "@/lib/auth"
 import { useHymnals } from "@/lib/hymnals"
 import { saveHymn, useHymn, type HymnInput } from "@/lib/hymns"
+import { Tip } from "@/components/icon-tip"
 import { LyricColumnsEditor } from "@/components/lyric-lines-editor"
-import { addColumn, canAddColumn, cleanSection, columnsOf, rebaseMarks, withColumns } from "@/lib/lyric-format"
+import { indentOnTab } from "@/lib/indent-on-tab"
+import { addColumn, addRow, canAddColumn, cleanSection, rebaseMarks, rowsOf, withRows } from "@/lib/lyric-format"
 import { parseLegacyLyrics, sectionLabel } from "@/lib/lyrics"
 import type { LyricSection } from "@/lib/types"
 
@@ -79,6 +81,17 @@ export function HymnEditorPage() {
 
   const set = <K extends keyof HymnInput>(key: K, value: HymnInput[K]) => setForm((f) => ({ ...f, [key]: value }))
   const setSections = (fn: (s: LyricSection[]) => LyricSection[]) => setForm((f) => ({ ...f, lyrics: renumber(fn(f.lyrics)) }))
+  // The part of a block last typed in: Add column and Add full-width lines act on it (else on the block's last part).
+  const [focusedPart, setFocusedPart] = useState<{ block: number; row: number } | null>(null)
+  /** A copy of block `i` right after it; verses are renumbered, so the copy gets the next number and later verses move up one. */
+  const duplicate = (i: number) => {
+    setFocusedPart(null)
+    setSections((all) => [...all.slice(0, i + 1), structuredClone(all[i]), ...all.slice(i + 1)])
+  }
+  const partOf = (s: LyricSection, i: number) => {
+    const last = rowsOf(s).length - 1
+    return focusedPart?.block === i ? Math.min(focusedPart.row, last) : last
+  }
 
   function switchMode(next: "blocks" | "text") {
     if (next === "text") setPlain(toPlainText(form.lyrics))
@@ -166,24 +179,44 @@ export function HymnEditorPage() {
                     <div className="flex items-center gap-2">
                       <Badge variant={s.type === "chorus" ? "default" : "secondary"}>{sectionLabel(s)}</Badge>
                       <div className="ml-auto flex">
-                        <Button type="button" variant="ghost" size="icon" className="size-7" disabled={!canEdit || !canAddColumn(s)} aria-label="Add column" title="Add column" onClick={() => setSections((all) => all.map((x, j) => (j === i ? addColumn(x) : x)))}>
-                          <Columns2 />
-                        </Button>
-                        <Button type="button" variant="ghost" size="icon" className="size-7" disabled={i === 0} aria-label="Move up" onClick={() => setSections((all) => { const n = [...all]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n })}>
-                          <ArrowUp />
-                        </Button>
-                        <Button type="button" variant="ghost" size="icon" className="size-7" disabled={i === form.lyrics.length - 1} aria-label="Move down" onClick={() => setSections((all) => { const n = [...all]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; return n })}>
-                          <ArrowDown />
-                        </Button>
-                        <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="Remove block" onClick={() => setSections((all) => all.filter((_, j) => j !== i))}>
-                          <Trash2 />
-                        </Button>
+                        <Tip label="Add column">
+                          <Button type="button" variant="ghost" size="icon" className="size-7" disabled={!canEdit || !canAddColumn(s, partOf(s, i))} aria-label="Add column" onClick={() => setSections((all) => all.map((x, j) => (j === i ? addColumn(x, partOf(s, i)) : x)))}>
+                            <Columns2 />
+                          </Button>
+                        </Tip>
+                        {/* Lines after a set of columns, full width again (columns for part of the block). */}
+                        <Tip label="Add lines below">
+                          <Button type="button" variant="ghost" size="icon" className="size-7" disabled={!canEdit} aria-label="Add full-width lines below" onClick={() => { const after = partOf(s, i); setSections((all) => all.map((x, j) => (j === i ? addRow(x, after) : x))); setFocusedPart({ block: i, row: after + 1 }) }}>
+                            <BetweenHorizontalEnd />
+                          </Button>
+                        </Tip>
+                        <Tip label="Duplicate">
+                          <Button type="button" variant="ghost" size="icon" className="size-7" disabled={!canEdit} aria-label="Duplicate block" onClick={() => duplicate(i)}>
+                            <Copy />
+                          </Button>
+                        </Tip>
+                        <Tip label="Move up">
+                          <Button type="button" variant="ghost" size="icon" className="size-7" disabled={i === 0} aria-label="Move up" onClick={() => { setFocusedPart(null); setSections((all) => { const n = [...all]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n }) }}>
+                            <ArrowUp />
+                          </Button>
+                        </Tip>
+                        <Tip label="Move down">
+                          <Button type="button" variant="ghost" size="icon" className="size-7" disabled={i === form.lyrics.length - 1} aria-label="Move down" onClick={() => { setFocusedPart(null); setSections((all) => { const n = [...all]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; return n }) }}>
+                            <ArrowDown />
+                          </Button>
+                        </Tip>
+                        <Tip label="Remove block">
+                          <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="Remove block" onClick={() => { setFocusedPart(null); setSections((all) => all.filter((_, j) => j !== i)) }}>
+                            <Trash2 />
+                          </Button>
+                        </Tip>
                       </div>
                     </div>
                     <LyricColumnsEditor
                       value={s}
-                      onChange={(next) => setSections((all) => all.map((x, j) => (j === i ? withColumns(x, columnsOf(next)) : x)))}
-                      labels={{ bold: "Bold", italic: "Italic", underline: "Underline", columnTitle: "Column title", noTitle: "No title", men: "Men", women: "Women", removeColumn: "Remove column" }}
+                      onChange={(next) => setSections((all) => all.map((x, j) => (j === i ? withRows(x, rowsOf(next)) : x)))}
+                      onFocusPart={(row) => setFocusedPart({ block: i, row })}
+                      labels={{ bold: "Bold", italic: "Italic", underline: "Underline", indent: "Indent", outdent: "Outdent", columnTitle: "Column title", noTitle: "No title", men: "Men", women: "Women", removeColumn: "Remove column", fullWidth: "Full width", removePart: "Remove part" }}
                       placeholder="One line per row"
                       disabled={!canEdit}
                     />
@@ -196,7 +229,7 @@ export function HymnEditorPage() {
                 </div>
               </TabsContent>
               <TabsContent value="text" className="mt-4 flex flex-col gap-2">
-                <Textarea value={plain} onChange={(e) => setPlain(e.target.value)} rows={18} className="font-mono text-sm" />
+                <Textarea value={plain} onChange={(e) => setPlain(e.target.value)} onKeyDown={indentOnTab} rows={18} className="font-mono text-sm [tab-size:4]" />
                 <p className="text-xs text-muted-foreground">Mark verses with I, II, III on their own line and the chorus with "Coro". Switching back to Blocks splits it automatically. Bold, italic, underline and columns are set in Blocks; text you change here may lose them.</p>
               </TabsContent>
             </Tabs>

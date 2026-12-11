@@ -39,10 +39,161 @@ def _vocab() -> tuple[dict[str, int], object]:
     return hymn, spell
 
 
-def is_known(word: str) -> bool:
+def _listed(w: str) -> bool:
     hymn, spell = _vocab()
-    w = word.lower()
     return w in hymn or w in spell
+
+
+def is_known(word: str) -> bool:
+    """In the word lists, or a regular form of a listed word: the lists have infinitives and
+    singulars but lack many conjugations, plurals and diminutives ("hago", "bendigas", "guardarás",
+    "firmes", "niñitos"), which were being "corrected" into other words."""
+    w = word.lower()
+    if _listed(w):
+        return True
+    if re.search(r"[a-záéíóúñü][A-ZÁÉÍÓÚÑ]", word):
+        return False  # "confiO", "eresRey": a misread capital or two words, not a form of a word
+    return w in IRREGULAR or _verb_form(w) or _inflected(w) or _with_pronouns(w)
+
+
+def _common(w: str) -> bool:
+    """Not one of the rare entries the general list is full of ("ciar", "otar", "pregar")."""
+    hymn, spell = _vocab()
+    return w in hymn or (w in spell and spell.word_usage_frequency(w) > 1e-7)
+
+
+_ACCENTS = str.maketrans("áéíóú", "aeiou")
+
+# Common irregular forms the conjugation rules below can't derive.
+IRREGULAR = set("""
+soy eres es somos sois son fui fuiste fue fuimos fuisteis fueron era eras éramos erais eran sea seas
+seamos seáis sean fuera fueras fuéramos fueran sed sé voy vas va vamos vais van vaya vayas vayamos
+vayan id ve iba ibas íbamos iban estoy estás está estamos estáis están estuve estuvo estuvimos
+estuvieron he has ha hemos habéis han hay haya hayas hayamos hayan hube hubo hubiera hizo hice
+hicimos hicieron haz tuve tuvo tuvimos tuvieron ten vine vino vinimos vinieron ven dije dijo dijimos
+dijeron di supe supo pude pudo puse puso quise quiso traje trajo trajeron anduvo veo ves vemos veis
+ven vi vio vimos vieron viendo visto vea veas veamos vean doy das da damos dan dio dieron dé des den
+dando hecho dicho puesto vuelto muerto abierto escrito cubierto roto oyendo oyó oyeron creyó creyeron
+leyó cayó huyó oigo oye oyen sabes sabe sepa sepas sepamos sepan quepa caigo traigo valgo
+iré irás irá iremos iréis irán iría irías iríamos irían
+huyo huyes huye huimos huyen huí huyó huyeron huya huyamos huyan huid huyendo
+""".split())
+
+_AR = ("o as a amos áis an é aste ó asteis aron aba abas ábamos abais aban e es emos éis en ara aras "
+       "áramos arais aran ase ases ásemos asen ad ando ado ada ados adas").split()
+_ER_IR = ("o es e emos imos éis ís en í iste ió imos isteis ieron ía ías íamos íais ían a as amos áis "
+          "an iera ieras iéramos ierais ieran iese ieses iésemos iesen ed id iendo ido ida idos idas "
+          "yendo yó yeron").split()
+_FUTURE = "é ás á emos éis án ía ías íamos íais ían".split()
+# Irregular stems -> the infinitive's stem ("hag-o" -> "hac-er", "bendig-as" -> "bendec-ir").
+_STEMS = (("dig", "dec"), ("hag", "hac"), ("hic", "hac"), ("teng", "ten"), ("veng", "ven"),
+          ("pong", "pon"), ("salg", "sal"), ("traig", "tra"), ("oig", "o"), ("caig", "ca"),
+          ("zc", "c"), ("qu", "c"), ("gu", "g"), ("gü", "gu"), ("j", "g"), ("c", "z"), ("y", "i"))
+_FUTURE_STEMS = {"tendr": "tener", "pondr": "poner", "saldr": "salir", "vendr": "venir", "podr": "poder",
+                 "sabr": "saber", "habr": "haber", "querr": "querer", "har": "hacer", "dir": "decir",
+                 "valdr": "valer", "cabr": "caber"}
+
+
+def _stems(stem: str):
+    """The stem itself and its regular spelling and stem-vowel changes undone
+    ("quier" -> "quer", "pued" -> "pod", "rind" -> "rend", "busqu" -> "busc")."""
+    out = {stem}
+    for a, b in _STEMS:
+        if stem.endswith(a):
+            out.add(stem[: len(stem) - len(a)] + b)
+    for s in list(out):
+        for a, b in (("ie", "e"), ("ue", "o"), ("i", "e"), ("u", "o")):
+            k = s.rfind(a)
+            if k > 0:
+                out.add(s[:k] + b + s[k + len(a):])
+    return out
+
+
+@lru_cache(maxsize=4096)
+def _verb_form(w: str) -> bool:
+    """A conjugated form of a listed verb (any regular tense, gerund or participle)."""
+    for end in _FUTURE:  # future and conditional are built on the whole infinitive
+        if w.endswith(end):
+            inf = w[: -len(end)]
+            if inf in _FUTURE_STEMS or (len(inf) > 3 and inf[-2:] in ("ar", "er", "ir", "ír") and _listed(inf)):
+                return True
+    # Short pieces of words ("cia", "prego") look like forms of rare verbs: for short words the
+    # verb must be a common one.
+    ok = _listed if len(w) >= 6 else _common
+    for ends, infs in ((_AR, ("ar",)), (_ER_IR, ("er", "ir", "ír"))):
+        for end in ends:
+            if w.endswith(end) and len(w) - len(end) >= 2:
+                for stem in _stems(w[: -len(end)]):
+                    if any(ok(stem + i) for i in infs):
+                        return True
+    return False
+
+
+@lru_cache(maxsize=1)
+def _plain_words() -> frozenset[str]:
+    hymn, spell = _vocab()
+    return frozenset(w.translate(_ACCENTS) for w in list(hymn) + list(spell.word_frequency.keys()))
+
+
+@lru_cache(maxsize=4096)
+def _inflected(w: str) -> bool:
+    """A plural, feminine, diminutive or -mente form of a listed word."""
+    if len(w) < 4:
+        return False
+    plain = w.translate(_ACCENTS)
+    if w.endswith("s") and w[-2] in "aeioué" and _listed(w[:-1]):
+        return True  # "firmes", "nieblas"
+    if w.endswith("es") and len(w) >= 5 and w[-3] not in VOWELS and plain[:-2] in _plain_words():
+        return True  # "naciones", "temores"
+    base = w[:-1] if w.endswith("s") else w
+    if base.endswith("a") and len(base) >= 4 and base[-2] not in VOWELS and _listed(base[:-1] + "o"):
+        return True  # "santas"
+    m = re.match(r"^(.{2,}?)c?it([oa])$", base)
+    if m and any(_listed(m.group(1) + e) for e in (m.group(2), "o", "a", "e", "")):
+        return True
+    return w.endswith("mente") and len(w) > 7 and _listed(w[:-5])
+
+
+_PRONOUN = re.compile(r"^(.{2,}?)((?:me|te|se|nos|os|le|lo|la|les|los|las){1,2})$")
+
+
+@lru_cache(maxsize=4096)
+def _with_pronouns(w: str) -> bool:
+    """A verb with pronouns attached ("ábreme", "mostróme", "dignóse", "llévalos")."""
+    m = _PRONOUN.match(w)
+    if not m:
+        return False
+    for base in {m.group(1), m.group(1).translate(_ACCENTS)}:
+        # The base must be a verb form: "siempre te", "Cristo me", "de la" are two words.
+        if base in IRREGULAR or _verb_form(base) or (base.endswith(("ar", "er", "ir")) and _listed(base)):
+            return True
+    return False
+
+
+@lru_cache(maxsize=1)
+def _accented() -> dict[str, str]:
+    """Words of the lists by their spelling without accents, for a word OCR read without one."""
+    hymn, spell = _vocab()
+    out: dict[str, str] = {}
+    for w in sorted(set(hymn) | set(spell.word_frequency.keys()), key=lambda w: (-hymn.get(w, 0), w)):
+        if w != w.translate(_ACCENTS):
+            out.setdefault(w.translate(_ACCENTS), w)
+    return out
+
+
+@lru_cache(maxsize=1)
+def _english() -> object:
+    from spellchecker import SpellChecker
+
+    return SpellChecker(language="en")
+
+
+def is_english(text: str) -> bool:
+    """Mostly English words (a bilingual slide or an English hymn): those aren't corrected."""
+    words = [w.lower() for w in WORD.findall(text) if len(w) > 1]
+    # Three letters or more: OCR pieces of Spanish words ("er", "ar") are English words too.
+    english = [w for w in words if len(w) > 2 and w in _english() and not is_known(w)]
+    return len(english) >= 2 and len(english) * 3 >= len(words)
 
 
 def _match_case(src: str, new: str) -> str:
@@ -66,7 +217,44 @@ def _split(word: str) -> str | None:
             score = hymn.get(a.lower(), 0) + hymn.get(b.lower(), 0)
             if best is None or score > best[0]:
                 best = (score, f"{a} {b}")
-    return best[1] if best and best[0] > 0 else None
+    if best and best[0] > 0:
+        return best[1]
+    return _segment(word)
+
+
+def _segment(word: str) -> str | None:
+    """Three or more words OCR ran together ("elmundoa" -> "el mundo a", "llenosdepoder" ->
+    "llenos de poder"). Every piece must be a word hymns use; fewest pieces wins, then the
+    split whose rarest piece is most common."""
+    if len(word) < 7:
+        return None
+    hymn = _vocab()[0]
+
+    def ok(piece: str) -> int:
+        low = piece.lower()
+        if len(low) == 1:
+            return hymn.get(low, 0) if low in "yaoe" else 0
+        if len(low) == 2 and (hymn.get(low, 0) < 20 or re.fullmatch(r"[ivx]+", low)):
+            return 0  # "iv", "al el": short pieces must be everyday words
+        return hymn.get(low, 0) if hymn.get(low, 0) >= 2 and is_known(piece) else 0
+
+    # best[i] = (pieces, -rarest count, words) for word[:i]
+    best: list = [None] * (len(word) + 1)
+    best[0] = (0, -(10**9), [])
+    for i in range(1, len(word) + 1):
+        for j in range(max(0, i - 16), i):
+            if best[j] is None:
+                continue
+            f = ok(word[j:i])
+            if not f:
+                continue
+            cand = (best[j][0] + 1, max(best[j][1], -f), best[j][2] + [word[j:i]])
+            if best[i] is None or cand[:2] < best[i][:2]:
+                best[i] = cand
+    got = best[-1]
+    if got is None or not 3 <= got[0] <= 6:
+        return None
+    return " ".join(got[2])
 
 
 # Prefixes that make a real word from a known one: "reanima", "renace", "desata". The word lists
@@ -76,15 +264,35 @@ PREFIXES = ("re", "des", "in", "con", "sobre", "ante")
 
 def correct_word(word: str) -> str:
     """Best correction for one word (may become two words), or the word unchanged."""
+    lower = word.lower()
+    if _listed(lower):
+        return word
+    # A missing accent ("guia", "afan", "lavame"): the listed word that only adds accents. A form
+    # the rules know ("dijo", "llevado") keeps its spelling unless a hymn word only adds an
+    # accent before its last letter ("guía", "lávame", not "dijó").
+    accented = _accented().get(lower) if lower == lower.translate(_ACCENTS) else None
+    if accented and (not is_known(word) or (_vocab()[0].get(accented, 0) >= 3 and accented[-1] not in "áéíóú")):
+        return _match_case(word, accented)
     if is_known(word):
         return word
-    lower = word.lower()
     # OCR reads some lowercase letters as their capitals, which look the same but bigger
     # ("traZó" for "trazó"). Other capitals mid-word mark two words run together ("eresRey").
     if re.search(r"(?<=[a-záéíóúñü])[COSVWXZÓ]", word):
         fixed = word[0] + re.sub(r"(?<=[a-záéíóúñü])[COSVWXZÓ]", lambda m: m.group(0).lower(), word[1:])
         if not re.search(r"[a-záéíóúñü][A-ZÁÉÍÓÚÑÜ]", fixed):
             return correct_word(fixed)
+    # An accent OCR added or the slide misprinted ("morír", "redíl"): the same word without it.
+    plain = lower.translate(_ACCENTS)
+    # Not a final accent ("irás", "amó", "están"): those are verb endings, not slips.
+    if plain != lower and not re.search(r"[áéíóú][sn]?$", lower) and _vocab()[0].get(plain, 0) > 0 and not _accented().get(plain):
+        return _match_case(word, plain)
+    # A capital I inside a word is usually an l ("aIlí" → "allí", "Ilena" → "llena").
+    if "I" in word[1:] or word.startswith("Il"):
+        fixed = re.sub(r"(?<=.)I", "l", word)
+        if fixed.startswith("Il"):
+            fixed = "L" + fixed[1:]
+        if is_known(fixed):
+            return fixed
     # Past tense ("trazó", "venció") isn't in most word lists: keep it when the verb is known.
     m = re.match(r"^(.+?)(i?)ó$", lower)
     if m and any(is_known(m.group(1) + end) for end in (("er", "ir") if m.group(2) else ("ar",))):
@@ -150,11 +358,22 @@ def fix_digits(text: str) -> str:
 def _should_join(a: str, b: str) -> bool:
     """Whether two neighbouring OCR pieces are one word that lost its hyphen ("sab er", "set é")."""
     joined = a + b
+    # A capital inside the word ("ÓN Fiel" → "Infiel", "N OR"): stray capitals OCR read off the
+    # music or another voice's line, not a word that lost its hyphen.
+    if any(c.isupper() for c in joined[1:]):
+        return False
     if is_known(joined) and not (is_known(a) and is_known(b)):
         return True
+    # A short unknown piece, or two unknown pieces ("Jes úús" → "Jesús", not "Es Es").
     fragment = (len(a) <= 2 and not is_known(a)) or (len(b) <= 2 and not is_known(b))
-    if fragment:
+    # A common word keeps its own (" El ue quiera" is "El que quiera", not "Ele").
+    if fragment and max(_vocab()[0].get(a.lower(), 0), _vocab()[0].get(b.lower(), 0)) >= 50:
+        return False
+    unknown_pair = not (is_known(a) or is_known(b)) and min(len(a), len(b)) >= 3
+    if fragment or unknown_pair:
         fixed = correct_word(joined)
+        if not fragment and _vocab()[0].get(fixed.lower(), 0) < 3:
+            return False
         return " " not in fixed and fixed.lower() != joined.lower() and is_known(fixed) and _distance(joined.lower(), fixed.lower()) <= 1
     return False
 
@@ -170,10 +389,15 @@ def rejoin_fragments(line: str) -> tuple[str, list[tuple[str, str]]]:
     while i < len(chunks) - 1:
         a = re.fullmatch(rf"([^{LETTER}]*)([{LETTER}]+)", chunks[i])  # no punctuation after a
         b = re.fullmatch(rf"([{LETTER}]+)([^{LETTER}]*)", chunks[i + 1])  # none before b
-        if a and b and _should_join(a.group(2), b.group(1)):
-            changes.append((f"{a.group(2)} {b.group(1)}", a.group(2) + b.group(1)))
-            chunks[i : i + 2] = [chunks[i] + chunks[i + 1]]
-            continue
+        if a and b:
+            head, tail = a.group(2), b.group(1)
+            # OCR reads a lowercase letter as its capital, which looks the same but bigger ("salv O").
+            if head[-1].islower() and tail[0].isupper() and not is_known(head):
+                tail = tail.lower()
+            if _should_join(head, tail):
+                changes.append((f"{head} {b.group(1)}", head + tail))
+                chunks[i : i + 2] = [chunks[i] + tail + b.group(2)]
+                continue
         i += 1
     return " ".join(chunks), changes
 
@@ -228,6 +452,8 @@ def repair_note_syllables(notes: list[dict], line_words: set[str]) -> None:
 
 def correct_line(line: str) -> tuple[str, list[tuple[str, str]]]:
     changes: list[tuple[str, str]] = []
+    if is_english(line):
+        return line, changes
     line = re.sub(r"([,;:!?])(?=[A-Za-zÁÉÍÓÚÑáéíóúñ¡¿])", r"\1 ", line)  # space after punctuation
     # An opening "¡" with no closing "!": the OCR read the "!" as a letter ("¡Yo volarél").
     if "¡" in line and "!" not in line:
@@ -343,6 +569,8 @@ def correct_page(page: dict) -> list[tuple[str, str]]:
     number of syllables (so notes and words stay lined up); the text lines are always fixed.
     """
     changes: list[tuple[str, str]] = []
+    if is_english(" ".join(page.get("lyric_lines") or [])):
+        return changes  # English words would be "corrected" into Spanish ones
     fixed_lines = []
     for line in page.get("lyric_lines") or []:
         # Join printed syllables first ("Se-ñor" -> "Señor") so whole words are checked.

@@ -245,21 +245,199 @@ def local_transcriber() -> Transcriber:
     return transcribe
 
 
+_TS_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
+
+
+def measure_ts(m: dict) -> str | None:
+    """A measure's own time signature ("2/4"), when the meter changes at it; None otherwise.
+
+    A meter change applies from that measure until the next one; the hymn's (first page's)
+    time_signature is the meter before any change. Same rule in Studio (lib/notes.ts) and the app.
+    """
+    ts = m.get("time_signature")
+    mt = _TS_RE.match(ts) if isinstance(ts, str) else None
+    return f"{int(mt.group(1))}/{int(mt.group(2))}" if mt and int(mt.group(1)) > 0 and int(mt.group(2)) > 0 else None
+
+
+def measure_meters(measures: list[dict], default: str) -> list[str]:
+    """The meter in force at each measure: the last change at or before it, else `default`."""
+    out, cur = [], default
+    for m in measures:
+        cur = measure_ts(m) or cur
+        out.append(cur)
+    return out
+
+
+def _bar_lengths(measures: list[dict], bar: float) -> list[float]:
+    """Each stored measure's bar length in beats: `bar` (the hymn's) until a measure changes the meter."""
+    out, cur = [], bar
+    for m in measures:
+        ts = measure_ts(m)
+        cur = _bar_length(ts) if ts else cur
+        out.append(cur)
+    return out
+
+
 def join_split_measures(measures: list[dict], bar: float) -> list[dict]:
-    """A measure cut by a page or system break shows up as two short measures: rejoin them."""
+    """A measure cut by a page or system break shows up as two short measures: rejoin them.
+
+    `bar` is the hymn's bar length; a measure with its own time_signature (and those after it)
+    use that meter's. A piece that starts a new meter always starts a new measure.
+    """
     def beats(m):
         return sum(float(n.get("dur") or 0) for n in m.get("soprano", []))
 
+    lens = _bar_lengths(measures, bar)
     out: list[dict] = []
-    for m in measures:
-        if out and 0 < beats(out[-1]) < bar and 0 < beats(m) < bar and abs(beats(out[-1]) + beats(m) - bar) < 1e-6 \
-                and not (len(out) == 1 and out[0].get("pickup")):
-            prev = out[-1]
-            for v in VOICES:
-                prev[v] = prev.get(v, []) + m.get(v, [])
-            continue
+    out_len: list[float] = []
+    for m, blen in zip(measures, lens):
+        if out and not measure_ts(m):
+            b = out_len[-1]
+            if 0 < beats(out[-1]) < b and 0 < beats(m) < b and abs(beats(out[-1]) + beats(m) - b) < 1e-6 \
+                    and not (len(out) == 1 and out[0].get("pickup")):
+                prev = out[-1]
+                for v in VOICES:
+                    prev[v] = prev.get(v, []) + m.get(v, [])
+                continue
         out.append({**m, **{v: list(m.get(v, [])) for v in VOICES}})
+        out_len.append(blen)
     return out
+
+
+def _bar_groups(measures: list[dict], bar: float) -> list[list[int]]:
+    """Which stored measures make up each real measure (same rule as join_split_measures)."""
+    def beats(m):
+        return sum(float(n.get("dur") or 0) for n in m.get("soprano", []))
+
+    lens = _bar_lengths(measures, bar)
+    out: list[list[int]] = []
+    for i, m in enumerate(measures):
+        if out and len(out[-1]) == 1 and not measure_ts(m):
+            prev, b = measures[out[-1][0]], lens[out[-1][0]]
+            if 0 < beats(prev) < b and 0 < beats(m) < b and abs(beats(prev) + beats(m) - b) < 1e-6 \
+                    and not (len(out) == 1 and prev.get("pickup")):
+                out[-1].append(i)
+                continue
+        out.append([i])
+    return out
+
+
+def _step(pitch: str) -> str:
+    """Letter and octave of a pitch, without its accidental ("Eb4" -> "E4"); "REST" stays."""
+    m = re.match(r"^([A-G])(?:##|bb|#|b|n)?(-?\d)$", str(pitch or ""))
+    return f"{m.group(1)}{m.group(2)}" if m else "REST"
+
+
+def fit_verse(pages: list[dict], verse: list[dict], bar: float) -> str | None:
+    """Put a later verse's words onto the score's own soprano notes, measure for measure.
+
+    The score and every reader (piano score, practice.json, Studio's syllable editor and "Sing the
+    words") find a verse's syllable for a note by its measure and its place in the measure. A
+    verse's slides are read on their own, so a bar line missed or seen there, or a note too many
+    or too few, shifted the rest of that verse's words. Here the verse's soprano line is matched to
+    the score's note by note (by pitch and length, so a misread bar line doesn't matter), and the
+    verse gets the score's measures (soprano only, up to the last measure the verse sings), each
+    note carrying the syllable sung on it. A verse that already lines up is left as it is.
+    Changes `verse` in place; returns a warning when it couldn't be matched well enough.
+    """
+    main_raw = [m for p in pages for m in p.get("measures", [])]
+    verse_raw = [m for p in verse for m in p.get("measures", [])]
+    if not main_raw or not verse_raw:
+        return None
+    mg, vg = _bar_groups(main_raw, bar), _bar_groups(verse_raw, bar)
+    sop = lambda raw, g: [n for i in g for n in raw[i].get("soprano", [])]
+    if len(vg) <= len(mg) and all(len(sop(verse_raw, b)) == len(sop(main_raw, a)) for a, b in zip(mg, vg)):
+        # (meter changes are the score's: the verse's measures follow them)
+        for a, b in zip(mg, vg):
+            ts = measure_ts(main_raw[a[0]])
+            for i in b:
+                verse_raw[i].pop("time_signature", None)
+            if ts:
+                verse_raw[b[0]]["time_signature"] = ts
+        return None  # already measure for measure
+
+    M = [(gi, n) for gi, g in enumerate(mg) for n in sop(main_raw, g)]
+    V = [n for g in vg for n in sop(verse_raw, g)]
+    # Align V entirely against a prefix of M (the verse may stop before the chorus).
+    GAP = -2.0
+
+    def score(a: dict, b: dict) -> float:
+        same = _step(a.get("pitch")) == _step(b.get("pitch"))
+        return (3.0 if same else -1.0) + (1.0 if abs(float(a.get("dur") or 0) - float(b.get("dur") or 0)) < 1e-6 else 0.0)
+
+    n, k = len(M), len(V)
+    S = [[0.0] * (k + 1) for _ in range(n + 1)]
+    T = [[0] * (k + 1) for _ in range(n + 1)]  # 1 diag, 2 skip a score note, 3 skip a verse note
+    for j in range(1, k + 1):
+        S[0][j], T[0][j] = S[0][j - 1] + GAP, 3
+    for i in range(1, n + 1):
+        S[i][0], T[i][0] = S[i - 1][0] + GAP, 2
+        for j in range(1, k + 1):
+            S[i][j], T[i][j] = max((S[i - 1][j - 1] + score(M[i - 1][1], V[j - 1]), 1),
+                                   (S[i - 1][j] + GAP, 2), (S[i][j - 1] + GAP, 3))
+    end = max(range(n + 1), key=lambda i: S[i][k])  # where the verse stops in the score
+    pairs: dict[int, dict] = {}
+    loose: list[tuple[int, dict]] = []  # verse notes with no score note (after score note index)
+    i, j, matched = end, k, 0
+    while i > 0 or j > 0:
+        t = T[i][j]
+        if t == 1:
+            pairs[i - 1] = V[j - 1]
+            matched += _step(M[i - 1][1].get("pitch")) == _step(V[j - 1].get("pitch"))
+            i, j = i - 1, j - 1
+        elif t == 2:
+            i -= 1
+        else:
+            loose.append((i - 1, V[j - 1]))
+            j -= 1
+    if matched < 0.6 * min(k, end or 1):
+        return "Verse words couldn't be matched to the score's notes; they may sit under the wrong notes."
+
+    syl = {i: (v.get("syllable"), v.get("syllabic")) for i, v in pairs.items()}
+    for after, v in loose:  # a word on a note the score doesn't have: give it to a free note next to it
+        if not (v.get("syllable") or "").strip():
+            continue
+        for c in (after, after + 1, after - 1, after + 2):
+            if 0 <= c < end and not (syl.get(c, (None,))[0] or "").strip():
+                syl[c] = (v.get("syllable"), v.get("syllabic"))
+                break
+        else:  # (no free note near: sung together with the one before, like "do_al")
+            c = min(max(after, 0), end - 1)
+            s0, sb0 = syl.get(c, (None, None))
+            syl[c] = (f"{s0} {v.get('syllable')}".strip() if s0 else v.get("syllable"), sb0 or v.get("syllabic"))
+    last_bar = M[end - 1][0] if end else -1
+
+    # The verse's pages get the score's measures, page by page, up to its last measure.
+    keep = {i for g in mg[: last_bar + 1] for i in g}
+    flat = 0
+    new_pages = []
+    for pi, p in enumerate(pages):
+        ms = []
+        for m in p.get("measures", []):
+            if flat in keep:
+                out = {k_: v_ for k_, v_ in m.items() if k_ not in VOICES}
+                out.update(alto=[], tenor=[], bass=[], soprano=[])
+                ms.append(out)
+            flat += 1
+        new_pages.append(ms)
+    # fill soprano notes in score order
+    idx = 0
+    flat_new = [m for ms in new_pages for m in ms]
+    raw_order = sorted(keep)
+    for m_new, ri in zip(flat_new, raw_order):
+        for note in main_raw[ri].get("soprano", []):
+            s, sb = syl.get(idx, (None, None))
+            m_new["soprano"].append({"pitch": note.get("pitch"), "dur": note.get("dur"), "tie": note.get("tie"),
+                                     "syllable": s, "syllabic": sb, **({"box": note["box"]} if note.get("box") else {})})
+            idx += 1
+    # Same number of pages as before (each keeps its own settings and read text); extra score pages fold into the last.
+    pages_out = [ms for ms in new_pages if ms] or [[]]
+    while len(pages_out) > len(verse):
+        tail = pages_out.pop()
+        pages_out[-1] += tail
+    for k_, p in enumerate(verse):
+        p["measures"] = pages_out[k_] if k_ < len(pages_out) else []
+    return None
 
 
 def cached(transcriber: Transcriber, cache_dir: Path, use_cache: bool = True) -> Transcriber:
@@ -321,6 +499,30 @@ def _measure_beats(m: dict) -> float:
     return sum(float(n.get("dur") or 0) for n in m.get("soprano", []))
 
 
+def _fits_with_line_splits(pages: list[dict], bar: float) -> int:
+    """How many measures fill a bar of `bar` beats, counting a bar the engraver split across a line
+    or page break (its two halves, one ending a line and one starting the next) as fitting.
+
+    Long-bar hymns (3/2) are often split at every line end, so half their measures hold half a bar
+    and would otherwise outvote the printed time signature.
+    """
+    seq = [(pi, m) for pi, p in enumerate(pages) for m in p.get("measures", [])]
+    beats = [_measure_beats(m) for _, m in seq]
+    fit, i = 0, 0
+    while i < len(seq):
+        if abs(beats[i] - bar) < 1e-6:
+            fit, i = fit + 1, i + 1
+            continue
+        if i + 1 < len(seq) and beats[i] > 0 and beats[i + 1] > 0 and abs(beats[i] + beats[i + 1] - bar) < 1e-6:
+            (pa, a), (pb, b) = seq[i], seq[i + 1]
+            ya, yb = (a.get("box") or [0, 0])[1], (b.get("box") or [0, 0])[1]
+            if pa != pb or abs(ya - yb) > 100:  # the second half starts a new line
+                fit, i = fit + 2, i + 2
+                continue
+        i += 1
+    return fit
+
+
 def choose_time_signature(pages: list[dict]) -> tuple[str, str | None]:
     """The hymn's time signature: the printed one when the measures agree with it, otherwise
     what most measures add up to. Returns (time signature, warning or None).
@@ -342,6 +544,8 @@ def choose_time_signature(pages: list[dict]) -> tuple[str, str | None]:
     clear = common is not None and counts[common] >= max(3, 0.5 * len(measures))
     if printed and (not clear or abs(_bar_length(printed) - common) < 1e-6):
         return printed, None
+    if printed and _fits_with_line_splits(pages, _bar_length(printed)) >= 0.5 * len(measures):
+        return printed, None
     if not clear:
         return printed or "4/4", None
     den = int(printed.split("/")[1]) if printed else 4
@@ -357,18 +561,20 @@ def choose_time_signature(pages: list[dict]) -> tuple[str, str | None]:
 
 def set_time_signature(pages: list[dict], ts: str) -> None:
     """Record the hymn's time signature on every page and re-mark the opening pickup by it."""
-    bar = _bar_length(ts)
+    raw = [m for pg in pages for m in pg.get("measures", [])]
+    lens = iter(_bar_lengths(raw, _bar_length(ts)))
     for i, pg in enumerate(pages):
         pg["time_signature"] = ts
         # A whole rest lasts its whole measure (the local reader marks them, see shape_omr.fill_bar_rests).
         for m in pg.get("measures", []):
+            bar = next(lens)
             for v in ("soprano", "alto", "tenor", "bass"):
                 for n in m.get(v, []):
                     if n.get("bar_rest") and n.get("pitch") == "REST":
                         n["dur"] = bar
         if i == 0 and pg.get("measures"):
             first = pg["measures"][0]
-            first["pickup"] = 0 < _measure_beats(first) < bar - 1e-6
+            first["pickup"] = 0 < _measure_beats(first) < _bar_lengths([first], _bar_length(ts))[0] - 1e-6
 
 
 def _make_note(item: dict) -> note.GeneralNote:
@@ -428,12 +634,16 @@ def build_piano_score(title: str, credits: list[str], pages: list[dict], extra_v
     measures = join_split_measures([m for p in pages for m in p.get("measures", [])], bar)
     extra = [join_split_measures([m for p in v for m in p.get("measures", [])], bar) for v in extra_verses]
 
+    meters = measure_meters(measures, ts)
     for i, meas in enumerate(measures, start=1):
         mr, ml = stream.Measure(number=i), stream.Measure(number=i)
         if i == 1:
             for m_, c in ((mr, clef.TrebleClef()), (ml, clef.BassClef())):
-                m_.append([c, key.KeySignature(fifths), meter.TimeSignature(ts)])
+                m_.append([c, key.KeySignature(fifths), meter.TimeSignature(meters[0])])
             mr.insert(0, tempo.MetronomeMark(number=bpm))
+        elif meters[i - 1] != meters[i - 2]:  # the meter changes here
+            for m_ in (mr, ml):
+                m_.insert(0, meter.TimeSignature(meters[i - 1]))
         for m_, (upper, lower) in ((mr, ("soprano", "alto")), (ml, ("tenor", "bass"))):
             for vid, part in ((1, upper), (2, lower)):
                 # Voices are numbered across the whole piano part (S 1, A 2, T 3, B 4): readers
@@ -713,6 +923,10 @@ def convert_hymn(
         set_time_signature(group, ts)
     bar = _bar_length(ts)
     res.warnings += measure_warnings(pages)
+    for n, vp in enumerate(extra_pages, start=2):
+        w = fit_verse(pages, vp, bar)
+        if w:
+            res.warnings.append(f"Verse {n}: {w}")
 
     printed = next((p.get("tempo_bpm") for p in pages if p.get("tempo_bpm")), None)
     if printed:
@@ -926,13 +1140,14 @@ def make_transcriber(engine: str, api_key: str | None = None) -> Transcriber:
 
 
 def measure_warnings(pages: list[dict]) -> list[str]:
-    """Every measure should fill the meter (a short opening pickup and the last measure that completes it are fine)."""
+    """Every measure should fill its meter (a short opening pickup and the last measure that completes it are fine)."""
     ts = str(pages[0].get("time_signature") or "4/4") if pages else "4/4"
-    bar = _bar_length(ts)
     out: list[str] = []
-    joined = join_split_measures([m for p in pages for m in p.get("measures", [])], bar)
-    first_len = sum(float(n.get("dur") or 0) for n in joined[0].get("soprano", [])) if joined else bar
+    joined = join_split_measures([m for p in pages for m in p.get("measures", [])], _bar_length(ts))
+    bars = [_bar_length(x) for x in measure_meters(joined, ts)]
+    first_len = sum(float(n.get("dur") or 0) for n in joined[0].get("soprano", [])) if joined else 0.0
     for mi, m in enumerate(joined, start=1):
+        bar = bars[mi - 1]
         if mi == 1 and (m.get("pickup") or first_len < bar):
             continue
         last_len = sum(float(n.get("dur") or 0) for n in m.get("soprano", []))
@@ -1068,6 +1283,9 @@ def apply_edits(hymn_dir: str | Path, respell_from: int | None = None, audio: bo
     first["tempo_bpm"] = bpm
     # Pages without a "review" list (very old conversions) keep review.json's flags as they were.
     flagged = resolve_flags(pages) if any("review" in p for p in pages) else review.get("flagged", [])
+    # Bar lines or notes changed in verse 1: keep the later verses' words on the same notes.
+    for vp in t.get("extra_verses", []):
+        fit_verse(pages, vp, _bar_length(ts))
     tfile.write_text(json.dumps(t, ensure_ascii=False, indent=2))
     files = rebuild_score(d)
 
@@ -1165,6 +1383,9 @@ def reread_words(hymn_dir: str | Path) -> dict:
         join_syllables_across_pages(group)
         for pg in group:
             correct_page(pg)
+    bar = _bar_length(str(pages[0].get("time_signature") or "4/4"))
+    for vp in extra:
+        fit_verse(pages, vp, bar)
     backup = d / ".before-words"
     backup.mkdir(exist_ok=True)
     shutil.copy2(tfile, backup / "transcription.json")

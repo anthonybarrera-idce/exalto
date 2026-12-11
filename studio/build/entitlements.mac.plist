@@ -7,5 +7,7 @@
   <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
   <!-- The bundled Python converter loads its own libraries -->
   <key>com.apple.security.cs.disable-library-validation</key><true/>
+  <!-- "Sing the words": the composer sings along and Studio places the syllables -->
+  <key>com.apple.security.device.audio-input</key><true/>
 </dict>
 </plist>
