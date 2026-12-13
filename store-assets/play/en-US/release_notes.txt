@@ -1,0 +1,8 @@
+<en-US>
+New in 3.1:
+- Sheet music pages with a full-screen presenter
+- Slides show the chorus after every verse
+- Lyrics with bold, italics, indents and side-by-side parts
+- Clearer practice view: notes no longer cover the words
+- The app updates itself, with a Restart prompt and "Check for updates" in Settings
+</en-US>
