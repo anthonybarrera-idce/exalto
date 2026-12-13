@@ -26,6 +26,8 @@ import { useEarlyAccess, useFeatures } from '@/lib/features';
 import { useAutoPlay } from '@/lib/playback-settings';
 import { commit, select, toggle, useHapticsEnabled } from '@/lib/haptics';
 import { guestChosen, rememberGuest } from '@/lib/welcome-gate';
+import { checkForAppUpdate, type UpdateCheckResult } from '@/hooks/use-app-updates';
+import * as Updates from 'expo-updates';
 
 /** One sheet for settings and everything account-related; pages swap inside it (no stacked modals). */
 export function AccountSheet() {
@@ -384,9 +386,39 @@ function SettingsPage() {
             <ThemedText style={styles.optionText}>Exalto</ThemedText>
             <ThemedText style={styles.hint}>{t('settings.version', { version })}</ThemedText>
           </View>
+          <UpdateCheckRow />
         </View>
       </ScrollView>
     </>
+  );
+}
+
+/** Settings → About: checks for an over-the-air update on demand and offers a restart once one is downloaded. */
+function UpdateCheckRow() {
+  const { t } = useLocale();
+  const [state, setState] = useState<UpdateCheckResult | 'checking' | null>(null);
+
+  const onPress = async () => {
+    if (state === 'downloaded') {
+      await Updates.reloadAsync();
+      return;
+    }
+    if (state === 'checking') return;
+    setState('checking');
+    setState(await checkForAppUpdate());
+  };
+
+  const message = state && state !== 'checking' ? t(`updates.${state}` as StringKey) : null;
+  const label = state === 'checking' ? t('updates.checking') : state === 'downloaded' ? t('updates.restart') : t('updates.check');
+
+  return (
+    <Pressable onPress={onPress} style={[styles.option, styles.divider]} accessibilityRole="button" disabled={state === 'checking'}>
+      <View style={styles.flexText}>
+        <ThemedText style={styles.optionText}>{label}</ThemedText>
+        {message ? <ThemedText style={styles.hint}>{message}</ThemedText> : null}
+      </View>
+      <ChevronRight size={16} color={Palette.muted} />
+    </Pressable>
   );
 }
 

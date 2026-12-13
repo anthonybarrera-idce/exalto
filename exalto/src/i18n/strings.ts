@@ -388,6 +388,17 @@ export const en = {
   'queue.close': 'Close queue',
   'player.add': 'Add',
   'hymns.more': 'More options for {title}',
+
+  'updates.ready': 'A new version of Exalto is ready.',
+  'updates.restart': 'Restart',
+  'updates.restartLabel': 'Restart Exalto to use the new version',
+  'updates.later': 'Later',
+  'updates.check': 'Check for updates',
+  'updates.checking': 'Checking…',
+  'updates.upToDate': 'You have the latest version.',
+  'updates.downloaded': 'Update downloaded. Restart to use it.',
+  'updates.error': 'Couldn’t check for updates. Try again later.',
+  'updates.unsupported': 'Updates come from the App Store or Google Play on this device.',
 } as const;
 
 export type StringKey = keyof typeof en;
@@ -781,4 +792,15 @@ export const es: Record<StringKey, string> = {
   'queue.close': 'Cerrar la cola',
   'player.add': 'Agregar',
   'hymns.more': 'Más opciones para {title}',
+
+  'updates.ready': 'Hay una nueva versión de Exalto lista.',
+  'updates.restart': 'Reiniciar',
+  'updates.restartLabel': 'Reiniciar Exalto para usar la nueva versión',
+  'updates.later': 'Más tarde',
+  'updates.check': 'Buscar actualizaciones',
+  'updates.checking': 'Buscando…',
+  'updates.upToDate': 'Tienes la versión más reciente.',
+  'updates.downloaded': 'Actualización descargada. Reinicia para usarla.',
+  'updates.error': 'No se pudo buscar actualizaciones. Inténtalo más tarde.',
+  'updates.unsupported': 'En este dispositivo, las actualizaciones llegan por la App Store o Google Play.',
 };

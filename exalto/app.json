@@ -3,7 +3,7 @@
     "name": "Exalto",
     "owner": "idcelgin",
     "slug": "IDCHimnos",
-    "version": "3.1.0",
+    "version": "3.1.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "exalto",
@@ -106,6 +106,14 @@
       "eas": {
         "projectId": "36ed0ece-3cf9-487e-9bb8-fa4ddebf466b"
       }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/36ed0ece-3cf9-487e-9bb8-fa4ddebf466b",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }

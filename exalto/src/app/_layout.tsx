@@ -23,6 +23,7 @@ import { PlayerModal } from "@/components/player/PlayerModal";
 import { PlaylistSheets } from "@/components/playlists/PlaylistSheets";
 import { QueueSheet } from "@/components/playlists/QueueSheet";
 import { SharedHymnOpener } from "@/components/shared-hymn-opener";
+import { UpdateBanner } from "@/components/update-banner";
 import { AudioProvider } from "@/context/audio-context";
 import { AuthProvider } from "@/context/auth-context";
 import { FavoritesProvider } from "@/context/favorites-context";
@@ -66,6 +67,7 @@ export default function TabLayout() {
               <SharedHymnOpener />
               <QueueSheet />
               <PlaylistSheets />
+              <UpdateBanner />
             </AudioProvider>
           </ViewModeProvider>
         </PlaylistsProvider>
