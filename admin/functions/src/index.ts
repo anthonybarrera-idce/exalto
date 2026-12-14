@@ -743,7 +743,8 @@ const pushSends = db.collection("pushSends")
 /** How far ahead an announcement can be scheduled. */
 const MAX_SCHEDULE_MS = 90 * 24 * 60 * 60 * 1000
 
-type PushContent = { title: string; body: string; titleEn: string | null; bodyEn: string | null; hymnId: string | null }
+/** `hymnId` or `hymnalId`: what opens when the notification is tapped (a hymn wins if both are set). */
+type PushContent = { title: string; body: string; titleEn: string | null; bodyEn: string | null; hymnId: string | null; hymnalId?: string | null }
 
 /** Deleting an account keeps announcements coming to its devices, no longer tied to it. */
 async function releasePushTokens(uid: string) {
@@ -758,14 +759,23 @@ async function publishedHymn(id: string) {
   return hymn.exists && hymn.get("status") === "published"
 }
 
+/** Built-in hymnals (admin/src/lib/hymnals.ts) the app shows even without a `hymnals` doc. */
+const BUILT_IN_HYMNALS = ["idc-himnario", "canticos-espirituales", "community"]
+
+/** A hymnal the app shows: its doc isn't hidden, or it's a built-in one with no doc yet. */
+async function visibleHymnal(id: string) {
+  const h = await db.collection("hymnals").doc(id).get()
+  return h.exists ? h.get("visible") !== false : BUILT_IN_HYMNALS.includes(id)
+}
+
 /** A registered device, as `deliver` hands it to the function that writes its message. */
 type PushDevice = { token: string; locale: "es" | "en"; uid: string | null }
-type PushMessage = { title: string; body: string; hymnId: string | null }
+type PushMessage = { title: string; body: string; hymnId: string | null; hymnalId?: string | null }
 
 /** The same announcement for everyone, in English on devices set to English when it was written in English. */
 const sameFor = (content: PushContent) => (d: PushDevice): PushMessage => {
   const en = d.locale === "en" && content.titleEn && content.bodyEn
-  return { title: en ? content.titleEn! : content.title, body: en ? content.bodyEn! : content.body, hymnId: content.hymnId }
+  return { title: en ? content.titleEn! : content.title, body: en ? content.bodyEn! : content.body, hymnId: content.hymnId, hymnalId: content.hymnalId ?? null }
 }
 
 /**
@@ -785,7 +795,8 @@ async function deliver(send: FirebaseFirestore.DocumentReference, messageFor: (d
       to: token,
       title: m.title,
       body: m.body,
-      data: m.hymnId ? { hymnId: m.hymnId } : {},
+      // App 3.2 and later open these; older ones ignore hymnalId.
+      data: m.hymnId ? { hymnId: m.hymnId } : m.hymnalId ? { hymnalId: m.hymnalId } : {},
       sound: "default",
       channelId: PUSH_CHANNEL,
       priority: "high",
@@ -839,8 +850,9 @@ async function deliver(send: FirebaseFirestore.DocumentReference, messageFor: (d
 /**
  * Admin → Notifications: sends an announcement to every registered device now, or schedules it (`sendAt`, epoch ms,
  * up to 90 days ahead; runPushQueue sends it within about 5 minutes of that time). With `onlyMe` it goes right away
- * to the caller's own signed-in devices, to try it first. Spanish text is required; devices set to English get the
- * English text when it's given. An optional published hymn opens when the notification is tapped.
+ * to the caller's own signed-in devices, to try it first; with `toTesters` it goes right away to everyone on the
+ * testers list (admin → System → Features → Testers, any feature), signed in on a device with announcements on. Spanish text is required; devices set to English get the
+ * English text when it's given. An optional published hymn, or else a visible hymnal, opens when it's tapped.
  * Owners and admins only.
  */
 export const sendPush = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540 }, async (req) => {
@@ -852,8 +864,10 @@ export const sendPush = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540 }, async (
     titleEn: cleanText(data.titleEn, 65) || null,
     bodyEn: cleanText(data.bodyEn, 240) || null,
     hymnId: null,
+    hymnalId: null,
   }
   const onlyMe = data.onlyMe === true
+  const toTesters = !onlyMe && data.toTesters === true
   if (!content.title || !content.body) throw new HttpsError("invalid-argument", "Write a title and a message.")
   if (Boolean(content.titleEn) !== Boolean(content.bodyEn)) throw new HttpsError("invalid-argument", "Write both the English title and message, or neither.")
 
@@ -861,11 +875,15 @@ export const sendPush = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540 }, async (
     if (typeof data.hymnId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(data.hymnId)) throw new HttpsError("invalid-argument", "Unknown hymn.")
     if (!(await publishedHymn(data.hymnId))) throw new HttpsError("failed-precondition", "That hymn isn't published, so the app can't open it.")
     content.hymnId = data.hymnId
+  } else if (data.hymnalId != null && data.hymnalId !== "") {
+    if (typeof data.hymnalId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(data.hymnalId)) throw new HttpsError("invalid-argument", "Unknown hymnal.")
+    if (!(await visibleHymnal(data.hymnalId))) throw new HttpsError("failed-precondition", "That hymnal is hidden or doesn't exist, so the app can't open it.")
+    content.hymnalId = data.hymnalId
   }
 
   let sendAt: number | null = null
   if (data.sendAt != null) {
-    if (onlyMe) throw new HttpsError("invalid-argument", "A test goes out right away; it can't be scheduled.")
+    if (onlyMe || toTesters) throw new HttpsError("invalid-argument", "A test goes out right away; it can't be scheduled.")
     if (typeof data.sendAt !== "number" || !Number.isFinite(data.sendAt)) throw new HttpsError("invalid-argument", "Pick a valid date and time.")
     if (data.sendAt < Date.now() + 60 * 1000) throw new HttpsError("invalid-argument", "Pick a time at least a minute from now, or send it now.")
     if (data.sendAt > Date.now() + MAX_SCHEDULE_MS) throw new HttpsError("invalid-argument", "Announcements can be scheduled up to 90 days ahead.")
@@ -876,10 +894,17 @@ export const sendPush = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540 }, async (
     throw new HttpsError("failed-precondition", "None of your devices has announcements on. Turn them on in the app's Settings while signed in with this account.")
   }
 
+  let testers: Set<string> | null = null
+  if (toTesters) {
+    testers = await allTesterUids()
+    if (!testers.size) throw new HttpsError("failed-precondition", "Nobody on the testers list has signed in to Exalto yet.")
+  }
+
   const send = pushSends.doc()
   const base = {
     ...content,
     onlyMe,
+    ...(toTesters ? { audience: "testers" } : {}),
     createdBy: caller.uid,
     createdByName: actorName(caller),
     createdAt: FieldValue.serverTimestamp(),
@@ -892,8 +917,10 @@ export const sendPush = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540 }, async (
   }
 
   await send.set({ ...base, status: "sending" })
-  const counts = await deliver(send, sameFor(content), onlyMe ? caller.uid : null)
-  await audit(caller.uid, actorName(caller), onlyMe ? "Sent test notification" : "Sent notification", `${content.title} (${counts.devices} devices)`)
+  const message = sameFor(content)
+  const counts = await deliver(send, testers ? (d) => (d.uid && testers.has(d.uid) ? message(d) : null) : message, onlyMe ? caller.uid : null)
+  const action = onlyMe ? "Sent test notification" : toTesters ? "Sent notification to testers" : "Sent notification"
+  await audit(caller.uid, actorName(caller), action, `${content.title} (${counts.devices} devices)`)
   return { id: send.id, scheduled: false, ...counts }
 })
 
@@ -936,7 +963,9 @@ export const runPushQueue = onSchedule(
       if (!content) continue
       const hymnId = content.hymnId && (await publishedHymn(content.hymnId)) ? content.hymnId : null
       if (content.hymnId && !hymnId) logger.warn("scheduled push: hymn no longer published, sending without it", content.hymnId)
-      const counts = await deliver(doc.ref, sameFor({ ...content, hymnId }), null)
+      const hymnalId = content.hymnalId && (await visibleHymnal(content.hymnalId)) ? content.hymnalId : null
+      if (content.hymnalId && !hymnalId) logger.warn("scheduled push: hymnal hidden or gone, sending without it", content.hymnalId)
+      const counts = await deliver(doc.ref, sameFor({ ...content, hymnId, hymnalId }), null)
       await audit(doc.get("createdBy") ?? "system", doc.get("createdByName") ?? "Scheduled", "Sent scheduled notification", `${content.title} (${counts.devices} devices)`)
     }
 
@@ -1054,6 +1083,12 @@ async function testerUids(testers: DocumentData[], feature: string) {
     for (const u of users) uids.add(u.uid)
   }
   return uids
+}
+
+/** Account ids of everyone on the testers list, whatever features their entry allows. */
+async function allTesterUids() {
+  const testers = (await db.collection("testers").get()).docs.map((d) => d.data())
+  return testerUids(testers.map((t) => ({ ...t, features: { any: true } })), "any")
 }
 
 async function sendNewHymns(entries: FirebaseFirestore.QueryDocumentSnapshot[]) {

@@ -14,7 +14,7 @@ notifications()?.setNotificationHandler({
 
 /**
  * Keeps this device's push token in step with the account and language (lib/push.ts), offers notifications once
- * a few launches in, and opens the hymn an announcement points to (`data.hymnId`) when it's tapped, through the
+ * a few launches in, and opens the hymn an announcement points to (`data.hymnId`), or the hymnal (`data.hymnalId`, on the Hymns tab), when it's tapped, through the
  * same `?hymn=` path a shared link uses (SharedHymnOpener).
  */
 export function PushManager() {
@@ -59,9 +59,13 @@ export function PushManager() {
     if (!N) return;
     const open = (response: import('expo-notifications').NotificationResponse | null) => {
       if (!response || response.actionIdentifier !== N.DEFAULT_ACTION_IDENTIFIER) return;
-      const hymnId = response.notification.request.content.data?.hymnId;
+      const data = response.notification.request.content.data;
+      const id = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v) ? v : null);
       N.clearLastNotificationResponse();
-      if (typeof hymnId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(hymnId)) router.navigate({ pathname: '/', params: { hymn: hymnId } });
+      const hymnId = id(data?.hymnId);
+      const hymnalId = id(data?.hymnalId);
+      if (hymnId) router.navigate({ pathname: '/', params: { hymn: hymnId } });
+      else if (hymnalId) router.navigate({ pathname: '/hymns', params: { hymnal: hymnalId } });
     };
     open(N.getLastNotificationResponse());
     const sub = N.addNotificationResponseReceivedListener(open);

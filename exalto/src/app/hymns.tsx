@@ -1,5 +1,6 @@
 import { BookOpen, Check, ChevronDown, MoreVertical, Pause, Pencil, Play, Plus, Search, X } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -35,6 +36,14 @@ function HymnsScreen() {
   }, [hymnals]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [picked, setHymnalId] = useState<string | null>(null);
+  // `?hymnal=<id>`: a tapped announcement about a hymnal (components/push-manager.tsx). One this person can't see
+  // leaves the tab on the first hymnal.
+  const { hymnal: linked } = useLocalSearchParams<{ hymnal?: string }>();
+  useEffect(() => {
+    if (!linked) return;
+    setHymnalId(linked);
+    router.setParams({ hymnal: undefined });
+  }, [linked]);
   const hymnalId = BOOKS.find((b) => b.id === picked)?.id ?? BOOKS[0]?.id ?? '';
   const current = BOOKS.find((b) => b.id === hymnalId);
   const [query, setQuery] = useState('');

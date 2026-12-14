@@ -17,6 +17,8 @@ export type PushSend = {
   titleEn: string | null
   bodyEn: string | null
   hymnId: string | null
+  /** Opens this hymnal when tapped (when there's no hymn). */
+  hymnalId?: string | null
   onlyMe: boolean
   /** Sent by Exalto itself: "newHymns" when hymns were published (runPushQueue). */
   auto?: "newHymns"
@@ -41,7 +43,10 @@ export type PushInput = {
   titleEn?: string
   bodyEn?: string
   hymnId?: string | null
+  hymnalId?: string | null
   onlyMe?: boolean
+  /** Right away to everyone on the testers list (not with `onlyMe` or `sendAt`). */
+  toTesters?: boolean
   /** Epoch ms; leave out to send now. */
   sendAt?: number
 }

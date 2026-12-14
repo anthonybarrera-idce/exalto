@@ -1,4 +1,4 @@
-import { CalendarClock, Check, ChevronsUpDown, Loader2, Send, Sparkles, X } from "lucide-react"
+import { CalendarClock, Check, ChevronsUpDown, FlaskConical, Loader2, Send, Sparkles, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
@@ -18,9 +18,12 @@ import { cn } from "@/lib/utils"
 import { useFeatures } from "@/lib/features"
 import { formatWhen } from "@/lib/format"
 import { hymnNumberText } from "@/lib/hymn-number"
+import { hymnalName, useHymnals } from "@/lib/hymnals"
 import { useHymns } from "@/lib/hymns"
 import { cancelPush, sendPush, usePushHistory, useScheduledPushes, type PushInput, type PushSend } from "@/lib/push"
-import { fillHymn, PUSH_TEMPLATES, unfilled } from "@/lib/push-templates"
+import { fillTemplate, PUSH_TEMPLATES, templatesAbout, unfilled, type PushSubject } from "@/lib/push-templates"
+
+type Target = "me" | "testers" | "all"
 
 const TITLE_MAX = 65
 const BODY_MAX = 240
@@ -48,6 +51,7 @@ export function NotificationsPage() {
   const { role } = useAuth()
   const canSend = canManageTeam(role)
   const { data: hymns } = useHymns()
+  const hymnals = useHymnals()
   const scheduled = useScheduledPushes()
   const sends = usePushHistory()
   const features = useFeatures()
@@ -58,10 +62,13 @@ export function NotificationsPage() {
   const [bodyEn, setBodyEn] = useState("")
   const [hymnId, setHymnId] = useState<string | null>(null)
   const [hymnOpen, setHymnOpen] = useState(false)
+  const [hymnalId, setHymnalId] = useState<string | null>(null)
+  const [subject, setSubject] = useState<PushSubject>("hymn")
   const [templateId, setTemplateId] = useState("")
   const [enOpen, setEnOpen] = useState(false)
-  const [confirming, setConfirming] = useState(false)
-  const [busy, setBusy] = useState<"test" | "all" | null>(null)
+  /** Who the open confirmation is for. */
+  const [confirming, setConfirming] = useState<"testers" | "all" | null>(null)
+  const [busy, setBusy] = useState<Target | null>(null)
   const [when, setWhen] = useState<"now" | "later">("now")
   const [at, setAt] = useState(tomorrowAtNine)
   // "Now" for checking the picked time, refreshed every 30 s while scheduling.
@@ -79,72 +86,96 @@ export function NotificationsPage() {
         .filter((h) => h.status === "published")
         .map((h) => {
           const n = hymnNumberText(h)
-          return { id: h.id, title: h.title, label: `${n ? `${n} · ` : ""}${h.title} (${h.hymnalId})` }
+          return { id: h.id, title: h.title, label: `${n ? `${n} · ` : ""}${h.title} (${hymnalName(h.hymnalId)})` }
         }),
     [hymns],
   )
   const hymn = hymnId ? hymnOptions.find((o) => o.id === hymnId) ?? null : null
+  const hymnal = hymnalId ? hymnals.find((h) => h.id === hymnalId) ?? null : null
   const enPartial = Boolean(titleEn.trim()) !== Boolean(bodyEn.trim())
   // datetime-local values are read in this browser's time zone.
   const atMs = when === "later" ? new Date(at).getTime() : null
   const atInvalid = atMs !== null && (!Number.isFinite(atMs) || atMs < now + 60 * 1000 || atMs > now + MAX_AHEAD_MS)
-  const template = PUSH_TEMPLATES.find((t) => t.id === templateId) ?? null
   const placeholder = unfilled(title, body, titleEn, bodyEn)
   const tooLong = title.trim().length > TITLE_MAX || titleEn.trim().length > TITLE_MAX || body.trim().length > BODY_MAX || bodyEn.trim().length > BODY_MAX
   const ready = canSend && Boolean(title.trim() && body.trim()) && !enPartial && !placeholder && !tooLong
 
-  /** Fills the form from a template; a hymn already picked goes into its [himno] / [hymn]. */
-  const applyTemplate = (id: string) => {
+  /**
+   * Writes the Spanish and English text from a template and the picked hymn or hymnal. Runs on every pick, so it
+   * replaces what was typed; edit the text after choosing.
+   */
+  const compose = (id: string, names: { hymn?: string | null; hymnal?: string | null }) => {
     const t = PUSH_TEMPLATES.find((x) => x.id === id)
-    if (!t) return
     setTemplateId(id)
-    const fill = (s: string) => (t.hymn && hymn ? fillHymn(s, hymn.title) : s)
+    if (!t) return
+    const fill = (text: string) => fillTemplate(text, names)
     setTitle(fill(t.title))
     setBody(fill(t.body))
     setTitleEn(fill(t.titleEn))
     setBodyEn(fill(t.bodyEn))
-    if (!t.hymn) setHymnId(null)
     setEnOpen(true)
   }
 
-  /** Picking a hymn fills the [himno] / [hymn] the form still has. */
+  /** Hymn, hymnal or other: starts from that kind's first template, with nothing picked yet. */
+  const pickSubject = (next: PushSubject) => {
+    if (next === subject) return
+    setSubject(next)
+    setHymnId(null)
+    setHymnalId(null)
+    const first = templatesAbout(next)[0]
+    if (first) compose(first.id, {})
+    else setTemplateId("")
+  }
+
+  const pickTemplate = (id: string) => compose(id, { hymn: hymn?.title, hymnal: hymnal?.name })
+
+  /** About a hymn, picking it writes the text (from the New hymn template if none is chosen) and makes it open on tap. */
   const pickHymn = (id: string | null) => {
     setHymnId(id)
     setHymnOpen(false)
     const picked = id ? hymnOptions.find((o) => o.id === id) : null
-    if (!picked) return
-    setTitle((v) => fillHymn(v, picked.title))
-    setBody((v) => fillHymn(v, picked.title))
-    setTitleEn((v) => fillHymn(v, picked.title))
-    setBodyEn((v) => fillHymn(v, picked.title))
+    if (!picked || subject !== "hymn") return
+    compose(templateId || templatesAbout("hymn")[0].id, { hymn: picked.title })
   }
 
-  const input = (onlyMe: boolean): PushInput => ({
+  const pickHymnal = (id: string) => {
+    setHymnalId(id)
+    const picked = hymnals.find((h) => h.id === id)
+    if (picked) compose(templateId || templatesAbout("hymnal")[0].id, { hymnal: picked.name })
+  }
+
+  const input = (target: Target): PushInput => ({
     title: title.trim(),
     body: body.trim(),
     titleEn: titleEn.trim() || undefined,
     bodyEn: bodyEn.trim() || undefined,
     hymnId: hymn?.id ?? null,
-    onlyMe,
-    // A test always goes out right away.
-    sendAt: !onlyMe && atMs !== null ? atMs : undefined,
+    hymnalId: subject === "hymnal" ? hymnal?.id ?? null : null,
+    onlyMe: target === "me",
+    toTesters: target === "testers",
+    // Tests (to me or to testers) always go out right away.
+    sendAt: target === "all" && atMs !== null ? atMs : undefined,
   })
 
-  const send = async (onlyMe: boolean) => {
-    setBusy(onlyMe ? "test" : "all")
+  const send = async (target: Target) => {
+    setBusy(target)
     try {
-      const r = await sendPush(input(onlyMe))
+      const r = await sendPush(input(target))
+      const devices = `${r.sent} device${r.sent === 1 ? "" : "s"}`
       const extra = r.failed ? ` ${r.failed} couldn't be reached.` : ""
       if (r.scheduled) toast.success(`Scheduled for ${formatAt(atMs!)}.`)
-      else toast.success(onlyMe ? `Sent to your ${r.sent} device${r.sent === 1 ? "" : "s"}.${extra}` : `Sent to ${r.sent} device${r.sent === 1 ? "" : "s"}.${extra}`)
-      if (!onlyMe) {
-        setConfirming(false)
+      else if (target === "me") toast.success(`Sent to your ${devices}.${extra}`)
+      else if (target === "testers") toast.success(`Sent to testers on ${devices}.${extra}`)
+      else toast.success(`Sent to ${devices}.${extra}`)
+      setConfirming(null)
+      if (target === "all") {
         setTitle("")
         setBody("")
         setTitleEn("")
         setBodyEn("")
         setHymnId(null)
-        setTemplateId("")
+        setHymnalId(null)
+        setTemplateId(templatesAbout(subject)[0]?.id ?? "")
         setWhen("now")
       }
     } catch (err) {
@@ -177,18 +208,99 @@ export function NotificationsPage() {
 
       <div className="grid max-w-2xl gap-5 rounded-lg border p-5">
         <div className="grid gap-2">
-          <Label htmlFor="push-template">Start from a template (optional)</Label>
-          <Select value={templateId} onValueChange={applyTemplate} disabled={!canSend}>
+          <Label>What is it about?</Label>
+          <div className="inline-flex w-fit rounded-lg bg-muted p-[3px]" role="radiogroup" aria-label="What is it about?">
+            {(["hymn", "hymnal", "other"] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={subject === k}
+                disabled={!canSend}
+                onClick={() => pickSubject(k)}
+                className={`rounded-md px-3 py-1 text-sm font-medium ${subject === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
+              >
+                {k === "hymn" ? "A hymn" : k === "hymnal" ? "A hymnal" : "Something else"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {subject === "hymn" && (
+          <div className="grid gap-2">
+            <Label htmlFor="push-hymn">Hymn</Label>
+            <div className="flex items-center gap-2">
+              <Popover open={hymnOpen} onOpenChange={setHymnOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    id="push-hymn"
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={hymnOpen}
+                    disabled={!canSend}
+                    className="w-full max-w-md justify-between font-normal"
+                  >
+                    <span className={cn("truncate", !hymn && "text-muted-foreground")}>{hymn ? hymn.label : "Choose a hymn"}</span>
+                    <ChevronsUpDown className="opacity-50" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-(--radix-popover-trigger-width) min-w-80 p-0" align="start">
+                  <Command>
+                    <CommandInput placeholder="Search by number, title or hymnal" />
+                    <CommandList>
+                      <CommandEmpty>No published hymn matches.</CommandEmpty>
+                      <CommandGroup>
+                        {hymnOptions.map((o) => (
+                          <CommandItem key={o.id} value={`${o.label} ${o.id}`} onSelect={() => pickHymn(o.id)}>
+                            <Check className={cn(hymnId === o.id ? "opacity-100" : "opacity-0")} />
+                            <span className="truncate">{o.label}</span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+              {hymn && (
+                <Button variant="ghost" size="icon" disabled={!canSend} onClick={() => pickHymn(null)} aria-label="Don't open a hymn">
+                  <X />
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">Its title goes into the text in both languages, and tapping the notification opens it.</p>
+          </div>
+        )}
+
+        {subject === "hymnal" && (
+          <div className="grid gap-2">
+            <Label htmlFor="push-hymnal">Hymnal</Label>
+            <Select value={hymnalId ?? ""} onValueChange={pickHymnal} disabled={!canSend}>
+              <SelectTrigger id="push-hymnal" className="w-64">
+                <SelectValue placeholder="Choose a hymnal" />
+              </SelectTrigger>
+              <SelectContent>
+                {hymnals.map((h) => (
+                  <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Its name goes into the text in both languages, and tapping the notification opens it (app 3.2 and later).</p>
+          </div>
+        )}
+
+        <div className="grid gap-2">
+          <Label htmlFor="push-template">Template</Label>
+          <Select value={templateId} onValueChange={pickTemplate} disabled={!canSend}>
             <SelectTrigger id="push-template" className="w-64">
-              <SelectValue placeholder="Choose a template" />
+              <SelectValue placeholder="Write your own" />
             </SelectTrigger>
             <SelectContent>
-              {PUSH_TEMPLATES.map((t) => (
+              {templatesAbout(subject).map((t) => (
                 <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
               ))}
             </SelectContent>
           </Select>
-          {template?.hymn && !hymn && <p className="text-xs text-muted-foreground">Pick the hymn below; its title goes where it says [himno] / [hymn].</p>}
+          <p className="text-xs text-muted-foreground">Fills in the Spanish and English text. Edit it below before sending.</p>
         </div>
 
         <div className="grid gap-2">
@@ -214,48 +326,6 @@ export function NotificationsPage() {
           </div>
           {enPartial && <p className="mt-2 text-xs text-destructive">Write both the English title and message, or neither.</p>}
         </details>
-
-        <div className="grid gap-2">
-          <Label htmlFor="push-hymn">Open a hymn when tapped (optional)</Label>
-          <div className="flex items-center gap-2">
-            <Popover open={hymnOpen} onOpenChange={setHymnOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  id="push-hymn"
-                  variant="outline"
-                  role="combobox"
-                  aria-expanded={hymnOpen}
-                  disabled={!canSend}
-                  className="w-full max-w-md justify-between font-normal"
-                >
-                  <span className={cn("truncate", !hymn && "text-muted-foreground")}>{hymn ? hymn.label : "Choose a hymn"}</span>
-                  <ChevronsUpDown className="opacity-50" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-(--radix-popover-trigger-width) min-w-80 p-0" align="start">
-                <Command>
-                  <CommandInput placeholder="Search by number, title or hymnal" />
-                  <CommandList>
-                    <CommandEmpty>No published hymn matches.</CommandEmpty>
-                    <CommandGroup>
-                      {hymnOptions.map((o) => (
-                        <CommandItem key={o.id} value={`${o.label} ${o.id}`} onSelect={() => pickHymn(o.id)}>
-                          <Check className={cn(hymnId === o.id ? "opacity-100" : "opacity-0")} />
-                          <span className="truncate">{o.label}</span>
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-            {hymn && (
-              <Button variant="ghost" size="icon" disabled={!canSend} onClick={() => pickHymn(null)} aria-label="Don't open a hymn">
-                <X />
-              </Button>
-            )}
-          </div>
-        </div>
 
         <div className="grid gap-2">
           <Label>When</Label>
@@ -298,16 +368,20 @@ export function NotificationsPage() {
         {tooLong && <p className="text-xs text-destructive">Titles can be up to {TITLE_MAX} characters and messages up to {BODY_MAX}. Shorten the text.</p>}
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={!ready || busy !== null} onClick={() => send(true)}>
-            {busy === "test" && <Loader2 className="animate-spin" />}
+          <Button variant="outline" disabled={!ready || busy !== null} onClick={() => send("me")}>
+            {busy === "me" && <Loader2 className="animate-spin" />}
             Send to my devices
           </Button>
-          <Button disabled={!ready || atInvalid || busy !== null} onClick={() => setConfirming(true)}>
+          <Button variant="outline" disabled={!ready || busy !== null} onClick={() => setConfirming("testers")}>
+            <FlaskConical />
+            Send to testers…
+          </Button>
+          <Button disabled={!ready || atInvalid || busy !== null} onClick={() => setConfirming("all")}>
             {when === "later" ? <CalendarClock /> : <Send />}
             {when === "later" ? "Schedule…" : "Send to everyone…"}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Try it on your own phone first: sign in to the app with this account and turn on announcements in Settings. A test always goes out right away.</p>
+        <p className="text-xs text-muted-foreground">Try it on your own phone first: sign in to the app with this account and turn on announcements in Settings. Tests (to you or to testers) always go out right away. Testers are the people listed under System → Features → Testers who are signed in with announcements on.</p>
       </div>
 
       {(scheduled.loading || scheduled.data.length > 0 || scheduled.error) && (
@@ -353,12 +427,14 @@ export function NotificationsPage() {
         )}
       </div>
 
-      <Dialog open={confirming} onOpenChange={(o) => busy === null && setConfirming(o)}>
+      <Dialog open={confirming !== null} onOpenChange={(o) => busy === null && !o && setConfirming(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{when === "later" ? "Schedule for everyone?" : "Send to everyone?"}</DialogTitle>
+            <DialogTitle>{confirming === "testers" ? "Send to testers?" : when === "later" ? "Schedule for everyone?" : "Send to everyone?"}</DialogTitle>
             <DialogDescription>
-              {when === "later"
+              {confirming === "testers"
+                ? "Everyone on the testers list who is signed in on a phone with announcements on gets this now."
+                : when === "later"
                 ? `Every phone with announcements on gets this ${atMs ? formatAt(atMs) : ""}. You can cancel it until then.`
                 : "Every phone with announcements on gets this now. It can't be taken back."}
             </DialogDescription>
@@ -368,14 +444,15 @@ export function NotificationsPage() {
             <span className="text-muted-foreground">{body.trim()}</span>
             {titleEn.trim() && <span className="mt-2 text-xs text-muted-foreground">English: {titleEn.trim()}</span>}
             {hymn && <span className="mt-2 text-xs text-muted-foreground">Opens: {hymn.label}</span>}
+            {!hymn && subject === "hymnal" && hymnal && <span className="mt-2 text-xs text-muted-foreground">Opens: {hymnal.name}</span>}
           </div>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline" disabled={busy !== null}>Cancel</Button>
             </DialogClose>
-            <Button onClick={() => send(false)} disabled={busy !== null}>
-              {busy === "all" && <Loader2 className="animate-spin" />}
-              {when === "later" ? "Schedule" : "Send"}
+            <Button onClick={() => confirming && send(confirming)} disabled={busy !== null}>
+              {(busy === "all" || busy === "testers") && <Loader2 className="animate-spin" />}
+              {confirming === "all" && when === "later" ? "Schedule" : "Send"}
             </Button>
           </DialogFooter>
         </DialogContent>
