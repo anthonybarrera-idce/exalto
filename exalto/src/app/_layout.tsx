@@ -16,11 +16,13 @@ import {
 } from "@expo-google-fonts/plus-jakarta-sans";
 
 import { AppSplash } from "@/components/app-splash";
+import { AuthActionHandler } from "@/components/auth-action";
 import { AccountSheet } from "@/components/account/AccountSheet";
 import { WebEntry } from "@/components/web-entry";
 import AppTabs from "@/components/app-tabs";
 import { PlayerModal } from "@/components/player/PlayerModal";
 import { PlaylistSheets } from "@/components/playlists/PlaylistSheets";
+import { PushManager } from "@/components/push-manager";
 import { QueueSheet } from "@/components/playlists/QueueSheet";
 import { SharedHymnOpener } from "@/components/shared-hymn-opener";
 import { UpdateBanner } from "@/components/update-banner";
@@ -68,6 +70,8 @@ export default function TabLayout() {
               <QueueSheet />
               <PlaylistSheets />
               <UpdateBanner />
+              <PushManager />
+              <AuthActionHandler />
             </AudioProvider>
           </ViewModeProvider>
         </PlaylistsProvider>

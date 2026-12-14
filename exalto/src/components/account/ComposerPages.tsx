@@ -226,7 +226,7 @@ export function MyHymnsPage({ onBack }: { onBack: () => void }) {
 /** Figma "Become a composer": a request an admin approves (by giving the composer role). */
 export function BecomeComposerPage({ onBack }: { onBack: () => void }) {
   const { t } = useLocale();
-  const { user, profile } = useAuth();
+  const { user, profile, needsVerification, openAccount } = useAuth();
   const [request, setRequest] = useState<ComposerRequest | null | undefined>(undefined);
   const [about, setAbout] = useState('');
   const [sample, setSample] = useState('');
@@ -243,6 +243,7 @@ export function BecomeComposerPage({ onBack }: { onBack: () => void }) {
     if (!uid) return;
     setError(null);
     if (!about.trim()) return setError(t('become.aboutRequired'));
+    if (needsVerification) return openAccount('verify'); // Composer requests need a confirmed email.
     setBusy(true);
     try {
       // A declined request is replaced by a new one.

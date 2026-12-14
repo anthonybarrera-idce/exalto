@@ -63,7 +63,7 @@ function PickerPage({ hymn }: { hymn: Hymn }) {
 
   function createList() {
     if (!name.trim()) return;
-    create(name, { hymnIds: [hymn.id] });
+    if (!create(name, { hymnIds: [hymn.id] })) return;
     success();
     setNaming(false);
     setName('');

@@ -1,8 +1,7 @@
 <es-419>
-Novedades en 3.1:
-- Páginas de partitura con presentación a pantalla completa
-- Las diapositivas muestran el coro después de cada estrofa
-- Letras con negrita, cursiva, sangría y voces lado a lado
-- Práctica más clara: las notas ya no tapan la letra
-- La app se actualiza sola, con aviso para reiniciar y "Buscar actualizaciones" en Ajustes
+Novedades en 3.2:
+- Avisos: recibe noticias de la iglesia y entérate cuando llegan himnos nuevos. Actívalos o apágalos en Ajustes.
+- Toca un aviso para abrir el himno del que habla.
+- Los himnos cargan más rápido y usan menos datos.
+- Correcciones y mejoras.
 </es-419>

@@ -1,17 +1,19 @@
 import { AlertCircle, BookOpen, Heart, Inbox, RefreshCw, UserCheck, Users } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router"
+import { toast } from "sonner"
 
 import { Page } from "@/components/admin-layout"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { canManageTeam, useAuth } from "@/lib/auth"
 import { formatWhen } from "@/lib/format"
 import { useHymnals } from "@/lib/hymnals"
 import { useAuditLog } from "@/lib/hymns"
 import { useFeatures } from "@/lib/features"
 import { useDashboardStats, useHymnalCounts, type DailyStat, type WeekCount } from "@/lib/stats"
-import { useMostLiked, useTopHymns, type UsageKind, type UsageRange } from "@/lib/usage"
+import { recountLikes, useMostLiked, useTopHymns, type UsageKind, type UsageRange } from "@/lib/usage"
 import type { HymnStatus } from "@/lib/types"
 
 const fmt = new Intl.NumberFormat("en")
@@ -240,8 +242,23 @@ function TopHymnsCard({ version }: { version: number }) {
 
 /** Hymns liked on the most signed-in accounts (lib/usage.ts useMostLiked). */
 function MostLikedCard({ version }: { version: number }) {
-  const liked = useMostLiked(version)
+  const [recounted, setRecounted] = useState(0)
+  const [recounting, setRecounting] = useState(false)
+  const liked = useMostLiked(version + recounted)
+  const { role } = useAuth()
   const rows = liked.data?.rows ?? []
+  const recount = async () => {
+    setRecounting(true)
+    try {
+      const r = await recountLikes()
+      toast.success(`Likes recounted on ${plural(r.accounts, "account")}.`)
+      setRecounted((n) => n + 1)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Something went wrong.")
+    } finally {
+      setRecounting(false)
+    }
+  }
   return (
     <Card>
       <CardHeader>
@@ -257,8 +274,17 @@ function MostLikedCard({ version }: { version: number }) {
       <CardContent>
         {liked.error ? (
           <p className="text-sm text-muted-foreground">Couldn't load likes: {liked.error.message}</p>
-        ) : !liked.data ? (
+        ) : liked.data === undefined ? (
           <Skeleton className="h-40" />
+        ) : liked.data === null ? (
+          <div className="flex h-28 flex-col items-center justify-center gap-3 rounded-md border border-dashed px-6 text-center text-sm text-muted-foreground">
+            Likes haven't been counted yet.
+            {canManageTeam(role) && (
+              <Button variant="outline" size="sm" disabled={recounting} onClick={recount}>
+                <RefreshCw className={recounting ? "animate-spin" : undefined} /> Count likes
+              </Button>
+            )}
+          </div>
         ) : rows.length === 0 ? (
           <p className="flex h-28 items-center justify-center rounded-md border border-dashed px-6 text-center text-sm text-muted-foreground">
             No liked hymns on accounts yet.

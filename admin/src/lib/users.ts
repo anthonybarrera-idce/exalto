@@ -31,6 +31,8 @@ export function useUsers(): Live<AppUser[]> {
                 uploadCount: x.uploadCount ?? 0,
                 createdAt: x.createdAt,
                 lastActiveAt: x.lastActiveAt,
+                emailVerified: typeof x.emailVerified === "boolean" ? x.emailVerified : undefined,
+                emailVerifiedAt: x.emailVerifiedAt ?? undefined,
               }
             }),
             loading: false,
@@ -63,6 +65,30 @@ export async function setUserRole(user: Pick<AppUser, "id">, role: UserRole) {
 export async function getUserEmail(uid: string) {
   const res = await httpsCallable<{ uid: string }, { email: string | null; verified: boolean }>(functions, "getUserEmail")({ uid })
   return res.data
+}
+
+/** Copies every account's email verification from Firebase Auth onto its profile. Owners and admins. */
+export async function backfillEmailVerified() {
+  const r = await httpsCallable<void, { accounts: number; verified: number; updated: number }>(functions, "backfillEmailVerified")()
+  return r.data
+}
+
+/** Counts the unverified email accounts that would get a new "verify your email" message (sends nothing). */
+export async function countVerificationResends() {
+  const r = await httpsCallable<{ dryRun: true }, { eligible: number; perRun: number }>(functions, "resendVerificationEmails")({ dryRun: true })
+  return r.data
+}
+
+/** Sends Firebase's "verify your email" message to unverified accounts (up to `perRun` per call). */
+export async function resendVerificationEmails() {
+  const r = await httpsCallable<{ dryRun: false }, { sent: number; failed: number; remaining: number }>(functions, "resendVerificationEmails")({ dryRun: false })
+  return r.data
+}
+
+/** Sends one account Firebase's "verify your email" message. `reason` says why nothing was sent. */
+export async function resendVerificationEmail(user: Pick<AppUser, "id">) {
+  const r = await httpsCallable<{ uid: string }, { sent: number; reason?: "verified" | "no-email" | "disabled" | "just-sent" }>(functions, "resendVerificationEmails")({ uid: user.id })
+  return r.data
 }
 
 export async function deleteUserAccount(user: AppUser) {

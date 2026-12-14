@@ -5,7 +5,7 @@ import { Soon, useFeatures } from './features.tsx'
 import { StudioPage } from './studio-page.tsx'
 import { HeroStack } from './hero-stack.tsx'
 import { Deco, NoteField, SectionHead, Stage, TwoLines, ULink, i, useReveal, type StageNote } from './ui.tsx'
-import { ComposersPage, ContactPage, HymnPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, hymnIdFromPath, pageFromPath } from './pages.tsx'
+import { ComposersPage, ContactPage, HymnPage, OpenPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, hymnIdFromPath, pageFromPath } from './pages.tsx'
 
 function Icon({ name, size = 24, className = '' }: { name: string; size?: number; className?: string }) {
   return (
@@ -628,6 +628,7 @@ export default function App() {
         {page === 'studio' && <StudioPage lang={lang} />}
         {page === 'composers' && <ComposersPage lang={lang} />}
         {page === 'hymn' && <HymnPage key={path} lang={lang} id={hymnIdFromPath(path) ?? ''} />}
+        {page === 'open' && <OpenPage lang={lang} />}
         {page === null && <Landing t={t} lang={lang} />}
       </main>
       <Footer t={t} lang={lang} setLang={setLang} />

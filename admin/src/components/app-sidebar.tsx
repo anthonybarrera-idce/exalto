@@ -1,4 +1,5 @@
 import {
+  Bell,
   BookOpen,
   ChevronsUpDown,
   Flag,
@@ -58,6 +59,7 @@ export const NAV: { label: string; items: NavItem[] }[] = [
     items: [
       { title: "Users", to: "/users", icon: Users },
       { title: "Composer requests", to: "/composer-requests", icon: Inbox },
+      { title: "Notifications", to: "/notifications", icon: Bell },
       { title: "Reports", to: "/reports", icon: Flag },
     ],
   },

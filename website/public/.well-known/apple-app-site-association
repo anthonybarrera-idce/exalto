@@ -2,10 +2,26 @@
   "applinks": {
     "details": [
       {
-        "appIDs": ["25UVZGH7FC.com.iglesiadecristoenelgin.idchimnos"],
+        "appIDs": [
+          "25UVZGH7FC.com.iglesiadecristoenelgin.idchimnos"
+        ],
         "components": [
-          { "/": "/himno/*", "comment": "A shared hymn opens in the Exalto app" },
-          { "/": "/hymn/*", "comment": "A shared hymn opens in the Exalto app" }
+          {
+            "/": "/himno/*",
+            "comment": "A shared hymn opens in the Exalto app"
+          },
+          {
+            "/": "/hymn/*",
+            "comment": "A shared hymn opens in the Exalto app"
+          },
+          {
+            "/": "/abrir",
+            "comment": "\"Abrir Exalto\" in Exalto's emails opens the app"
+          },
+          {
+            "/": "/open",
+            "comment": "\"Open Exalto\" in Exalto's emails opens the app"
+          }
         ]
       }
     ]

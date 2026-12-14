@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.iglesiadecristoenelgin.idchimnos",
+      "sha256_cert_fingerprints": [
+        "0D:3C:45:B4:0C:55:25:4D:76:F4:AB:3C:C5:13:A8:91:E3:00:C9:BB:E0:41:AD:1A:81:AD:06:01:9A:98:A6:39"
+      ]
+    }
+  }
+]

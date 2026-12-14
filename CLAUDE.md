@@ -21,6 +21,11 @@ Shared things to check:
   - `catalog/*` (published hymns in chunk docs + `catalog/meta` versions) is written only by the `syncHymnToCatalog` /
     `rebuildCatalog` functions and read by the mobile app. Hymn fields the app shows come from it, so a new hymn field the
     app needs just works; a field that must stay out of the app goes in `CATALOG_SKIP` in `admin/functions/src/index.ts`.
+  - `pushTokens`, `pushSends` and `newHymnPushes` (push notifications) are written by the mobile app (tokens only) and the
+    push functions in `admin/functions/src/index.ts`. Publishing a hymn queues an automatic "New hymn" notification
+    (`queueNewHymnPush` → `runPushQueue`), sent to everyone or only testers per the `newHymnPush` feature switch.
+  - `likeCounts/summary` (likes per hymn from `users/{uid}.favorites`) is kept by the `syncLikeCounts` function and read by
+    the admin's Most liked card. Renaming or reshaping `favorites` means updating that function too.
   - Who reads and writes them: the mobile app (`exalto/src/lib`, `exalto/src/context`), the admin (`admin/src/lib`) and Studio (`studio/src/renderer/src/lib`).
   - A new or renamed field needs the writers, the readers, and the types in each app.
 - **Hymn fields:** number vs. display label, hymnal, status, lyrics sections, recordings (`audioUri`, `acapellaUri`), `practice`, `ownerUid`.

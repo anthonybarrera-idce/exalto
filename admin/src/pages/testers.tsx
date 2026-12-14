@@ -15,7 +15,7 @@ import { addTester, removeTester, setTesterFeature, setTesterNote, useTesters, t
 import type { AppUser } from "@/lib/types"
 import { getUserEmail, useUsers } from "@/lib/users"
 
-const NONE: Record<FeatureKey, boolean> = { communityHymns: false, composers: false, discover: false }
+const NONE: Record<FeatureKey, boolean> = { communityHymns: false, composers: false, discover: false, newHymnPush: false }
 
 /**
  * Features → Testers: people who can use features that are still off for everyone else. Owners and admins only

@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import { Check, ChevronRight, FlaskConical, Globe, Headphones, Info, ListMusic, LogOut, Music2, Trash2, UserRound } from 'lucide-react-native';
+import { Bell, Check, ChevronRight, MailWarning, FlaskConical, Globe, Headphones, Info, ListMusic, LogOut, Music2, Trash2, UserRound } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useGlobalSearchParams } from 'expo-router';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -12,6 +12,7 @@ import { HymnalEditorPage } from '@/components/editor/HymnalEditorPage';
 import { HymnEditorPage } from '@/components/editor/HymnEditorPage';
 import { ProfileEditPage } from '@/components/account/ProfileEditPage';
 import { EmailPage, WelcomePage } from '@/components/account/SignInPages';
+import { VerifyEmailPage } from '@/components/account/VerifyEmailPage';
 import { splashDone } from '@/components/app-splash';
 import { AccountColors, accountStyles, Avatar, Message, PageHeader } from '@/components/account/ui';
 import { ThemedText } from '@/components/themed-text';
@@ -24,6 +25,7 @@ import { authErrorKey } from '@/lib/auth/errors';
 import { watchComposerRequest, type ComposerRequest } from '@/lib/composers';
 import { useEarlyAccess, useFeatures } from '@/lib/features';
 import { useAutoPlay } from '@/lib/playback-settings';
+import { setPushEnabled, usePushStatus } from '@/lib/push';
 import { commit, select, toggle, useHapticsEnabled } from '@/lib/haptics';
 import { guestChosen, rememberGuest } from '@/lib/welcome-gate';
 import { checkForAppUpdate, type UpdateCheckResult } from '@/hooks/use-app-updates';
@@ -31,7 +33,7 @@ import * as Updates from 'expo-updates';
 
 /** One sheet for settings and everything account-related; pages swap inside it (no stacked modals). */
 export function AccountSheet() {
-  const { sheetPage, openAccount, closeAccount, needsSetup, user, profile, composerUid, editTarget, ready } = useAuth();
+  const { sheetPage, openAccount, closeAccount, needsSetup, needsVerification, user, profile, composerUid, editTarget, ready } = useAuth();
   const { composers: composersOn } = useFeatures();
   // Editors go back where they were opened from (Manage hymns), or close when opened from the Hymns tab.
   const editorBack = () => (editTarget?.returnTo ? openAccount(editTarget.returnTo) : closeAccount());
@@ -44,8 +46,9 @@ export function AccountSheet() {
 
   // Sign-in first (lib/welcome-gate.ts): opening the app signed out shows the welcome page, unless this person
   // already chose to go on without an account here, or the app was opened by a shared hymn link (`?hymn=`).
-  const { hymn: linkedHymn } = useGlobalSearchParams<{ hymn?: string }>();
-  const openedByLink = useRef(Boolean(linkedHymn));
+  // An email link (verify / reset password, components/auth-action.tsx) opens its own page instead.
+  const { hymn: linkedHymn, oobCode } = useGlobalSearchParams<{ hymn?: string; oobCode?: string }>();
+  const openedByLink = useRef(Boolean(linkedHymn || oobCode));
   const [fromLaunch, setFromLaunch] = useState(false);
   const launchChecked = useRef(false);
   useEffect(() => {
@@ -75,15 +78,21 @@ export function AccountSheet() {
     }
   }, [sheetPage, ready, user]);
 
-  // Once a sign-in lands and the profile has loaded: new accounts set up their profile; others see settings, or
-  // go straight into the app when the welcome page was shown at launch.
+  // Once a sign-in lands and the profile has loaded: an unconfirmed email address goes to "Check your email" first;
+  // then new accounts set up their profile; others see settings, or go straight into the app when the welcome page
+  // was shown at launch.
   const signedIn = Boolean(user && profile);
-  useEffect(() => {
-    if (!signedIn || (sheetPage !== 'welcome' && sheetPage !== 'email')) return;
+  const afterSignIn = () => {
     if (needsSetup) openAccount('edit');
     else if (fromLaunch) closeAccount();
     else openAccount('settings');
-  }, [signedIn, sheetPage, needsSetup, fromLaunch, openAccount, closeAccount]);
+  };
+  useEffect(() => {
+    if (!signedIn || (sheetPage !== 'welcome' && sheetPage !== 'email')) return;
+    if (needsVerification && sheetPage === 'email') openAccount('verify');
+    else afterSignIn();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn, sheetPage, needsSetup, needsVerification, fromLaunch, openAccount, closeAccount]);
 
   function renderPage(p: AccountPage) {
     // "Composers" feature off (admin → Features): the composer pages fall back to Settings.
@@ -96,6 +105,9 @@ export function AccountSheet() {
         return <WelcomePage onBack={fromLaunch ? closeAccount : toSettings} onEmail={() => openAccount('email')} onGuest={closeAccount} />;
       case 'email':
         return <EmailPage onBack={() => openAccount('welcome')} />;
+      case 'verify':
+        // Signed out from here (sign out, or the email was changed): back to the email sign-in.
+        return user ? <VerifyEmailPage onBack={afterSignIn} onDone={afterSignIn} onSignedOut={() => openAccount('email')} /> : <EmailPage onBack={() => openAccount('welcome')} />;
       case 'edit':
         return <ProfileEditPage onBack={toSettings} onDone={toSettings} />;
       case 'delete':
@@ -140,12 +152,13 @@ const PAGE_DEPTH: Record<AccountPage, number> = {
   myHymns: 1,
   becomeComposer: 1,
   email: 2,
+  verify: 3,
   hymnEditor: 2,
   hymnalEditor: 2,
 };
 function pageDepth(page: AccountPage, from: AccountPage) {
   // Finishing sign-in moves on to profile setup, even though Setup sits shallower than the email page.
-  if (page === 'edit' && (from === 'welcome' || from === 'email')) return 3;
+  if (page === 'edit' && (from === 'welcome' || from === 'email' || from === 'verify')) return 4;
   return PAGE_DEPTH[page] ?? 1;
 }
 
@@ -156,10 +169,11 @@ const LANGUAGES: { value: LanguagePreference; label: string }[] = [
 
 /** Figma "Settings": the account card on top, then language and about. */
 function SettingsPage() {
-  const { t, preference, setPreference } = useLocale();
+  const { t, preference, setPreference, language } = useLocale();
   const [autoPlay, setAutoPlay] = useAutoPlay();
+  const push = usePushStatus();
   const [hapticsOn, setHapticsOn] = useHapticsEnabled();
-  const { user, profile, openAccount, closeAccount, signOut, isComposer, canEditAll, openComposer, displayRole } = useAuth();
+  const { user, profile, openAccount, closeAccount, signOut, isComposer, canEditAll, openComposer, displayRole, needsVerification } = useAuth();
   const { composers: composersOn } = useFeatures();
   // Features this person has early as a tester (admin → Features → Testers).
   const early = useEarlyAccess();
@@ -230,7 +244,19 @@ function SettingsPage() {
             </View>
           </Pressable>
         )}
-        {user && <ThemedText style={styles.hint}>{t('account.synced')}</ThemedText>}
+        {user && needsVerification && (
+          <Pressable onPress={() => openAccount('verify')} style={[styles.group, styles.option]} accessibilityRole="button">
+            <View style={[styles.rowStart, styles.flexText]}>
+              <MailWarning size={18} color={Palette.amber} />
+              <View style={styles.flex}>
+                <ThemedText style={styles.optionText}>{t('verify.row')}</ThemedText>
+                <ThemedText style={styles.hint}>{t('verify.rowHint')}</ThemedText>
+              </View>
+            </View>
+            <ChevronRight size={16} color={Palette.muted} />
+          </Pressable>
+        )}
+        {user && !needsVerification && <ThemedText style={styles.hint}>{t('account.synced')}</ThemedText>}
         {user && early.length > 0 && (
           <View style={styles.early}>
             <FlaskConical size={16} color={Palette.amber} />
@@ -324,6 +350,33 @@ function SettingsPage() {
               </View>
             </View>
             <ThemedText style={[styles.hint, styles.gapBottom]}>{t('settings.hapticsHint')}</ThemedText>
+          </>
+        )}
+
+        {/* Announcements (admin → Notifications). Phones only: Expo push doesn't reach the web app. */}
+        {push !== 'unsupported' && (
+          <>
+            <View style={styles.sectionHead}>
+              <Bell size={18} color={Palette.amber} />
+              <ThemedText style={styles.sectionTitle}>{t('push.section')}</ThemedText>
+            </View>
+            <View style={styles.group}>
+              <View style={styles.option}>
+                <ThemedText style={[styles.optionText, styles.flexText]}>{t('push.toggle')}</ThemedText>
+                <Switch
+                  value={push === 'on'}
+                  disabled={push === 'loading'}
+                  onValueChange={(on) => {
+                    toggle(on);
+                    setPushEnabled(on, { uid: user?.uid ?? null, language }).catch(() => {});
+                  }}
+                  accessibilityLabel={t('push.toggle')}
+                />
+              </View>
+            </View>
+            <ThemedText style={[styles.hint, styles.gapBottom]}>
+              {t(push === 'blocked' ? 'push.blockedHint' : push === 'failed' ? 'push.failedHint' : 'push.hint')}
+            </ThemedText>
           </>
         )}
 

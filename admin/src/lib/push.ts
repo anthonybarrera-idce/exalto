@@ -1,0 +1,87 @@
+import { collection, limit, onSnapshot, orderBy, query, type Query, type Timestamp } from "firebase/firestore"
+import { httpsCallable } from "firebase/functions"
+import { useEffect, useState } from "react"
+
+import { db } from "@/lib/firebase"
+import { functions } from "@/lib/users"
+
+/**
+ * One announcement from Notifications (`pushSends/{id}`, written only by the sendPush / cancelPush / runPushQueue
+ * Cloud Functions), or an automatic one about newly published hymns (`auto`). `status`: scheduled → sending → sent, or scheduled → cancelled.
+ */
+export type PushSend = {
+  id: string
+  status: "scheduled" | "sending" | "sent" | "cancelled"
+  title: string
+  body: string
+  titleEn: string | null
+  bodyEn: string | null
+  hymnId: string | null
+  onlyMe: boolean
+  /** Sent by Exalto itself: "newHymns" when hymns were published (runPushQueue). */
+  auto?: "newHymns"
+  /** Who it went to; missing means everyone (or only the sender, with `onlyMe`). */
+  audience?: "everyone" | "testers"
+  /** Devices it was sent to; `sent` reached Apple/Google, `failed` didn't, `removed` were uninstalled and dropped. */
+  devices?: number
+  sent?: number
+  failed?: number
+  removed?: number
+  pendingReceipts?: boolean
+  createdByName: string
+  createdAt?: Timestamp
+  scheduledFor?: Timestamp
+  sentAt?: Timestamp
+  cancelledBy?: string
+}
+
+export type PushInput = {
+  title: string
+  body: string
+  titleEn?: string
+  bodyEn?: string
+  hymnId?: string | null
+  onlyMe?: boolean
+  /** Epoch ms; leave out to send now. */
+  sendAt?: number
+}
+export type PushResult = { id: string; scheduled: boolean; devices: number; sent: number; failed: number; removed: number }
+
+/** Owners and admins only (checked again by the function). */
+export async function sendPush(input: PushInput): Promise<PushResult> {
+  const res = await httpsCallable<PushInput, PushResult>(functions, "sendPush")(input)
+  return res.data
+}
+
+export async function cancelPush(id: string): Promise<void> {
+  await httpsCallable<{ id: string }, { ok: boolean }>(functions, "cancelPush")({ id })
+}
+
+function useSends(q: Query) {
+  const [state, setState] = useState<{ data: PushSend[]; loading: boolean; error: Error | null }>({ data: [], loading: true, error: null })
+  useEffect(
+    () =>
+      onSnapshot(
+        q,
+        (snap) => setState({ data: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PushSend, "id">) })), loading: false, error: null }),
+        (error) => setState((s) => ({ ...s, loading: false, error })),
+      ),
+    // The queries below are fixed, so subscribe once per mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+  return state
+}
+
+const sends = collection(db, "pushSends")
+
+/** Announcements waiting to go out, soonest first (only scheduled ones carry `dueAt`). */
+export function useScheduledPushes() {
+  return useSends(query(sends, orderBy("dueAt"), limit(50)))
+}
+
+/** Everything that isn't waiting, newest first. */
+export function usePushHistory(max = 20) {
+  const state = useSends(query(sends, orderBy("createdAt", "desc"), limit(max + 10)))
+  return { ...state, data: state.data.filter((s) => s.status !== "scheduled").slice(0, max) }
+}

@@ -25,7 +25,7 @@ const FavoritesContext = createContext<FavoritesState | null>(null);
 export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   const [ids, setIds] = useState<string[]>([]);
   const idsRef = useRef(ids);
-  const { user, profile } = useAuth();
+  const { user, profile, needsVerification, requireVerified } = useAuth();
   const uid = user?.uid;
   const mergedFor = useRef<string | null>(null);
 
@@ -53,17 +53,22 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     }
     if (!remote) return;
     if (mergedFor.current !== uid) {
-      mergedFor.current = uid;
       const missing = idsRef.current.filter((id) => !remote.includes(id));
-      addFavorites(uid, [...missing].reverse()).catch(() => {});
+      // Email not confirmed yet: show both, but keep the phone's likes on the phone until it is.
+      if (!needsVerification) {
+        mergedFor.current = uid;
+        addFavorites(uid, [...missing].reverse()).catch(() => {});
+      }
       apply([...missing, ...[...remote].reverse()]);
     } else {
       apply([...remote].reverse());
     }
-  }, [uid, remote, apply]);
+  }, [uid, remote, apply, needsVerification]);
 
   const toggle = useCallback(
     (id: string) => {
+      // Saving to an account with an unconfirmed email asks them to verify first.
+      if (uid && !requireVerified()) return;
       const liked = idsRef.current.includes(id);
       toggleHaptic(!liked);
       apply(liked ? idsRef.current.filter((x) => x !== id) : [id, ...idsRef.current]);
@@ -71,7 +76,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       countUsage('favorites', id, liked ? -1 : 1);
       if (uid) (liked ? removeFavorite(uid, id) : addFavorites(uid, [id])).catch(() => {});
     },
-    [uid, apply],
+    [uid, apply, requireVerified],
   );
 
   const value = useMemo(

@@ -30,6 +30,9 @@ export type Profile = {
   favorites: string[];
   createdAt?: Timestamp;
   lastActiveAt?: Timestamp;
+  /** Copied from Firebase Auth by Cloud Functions (never written by the app). Missing on profiles not synced yet. */
+  emailVerified?: boolean;
+  emailVerifiedAt?: Timestamp | null;
 };
 
 const userRef = (uid: string) => doc(db, 'users', uid);
@@ -49,16 +52,19 @@ export function toProfile(data: Record<string, unknown> | undefined): Profile | 
     favorites: Array.isArray(data.favorites) ? (data.favorites as string[]) : [],
     createdAt: data.createdAt as Timestamp | undefined,
     lastActiveAt: data.lastActiveAt as Timestamp | undefined,
+    emailVerified: typeof data.emailVerified === 'boolean' ? data.emailVerified : undefined,
+    emailVerifiedAt: (data.emailVerifiedAt as Timestamp | null | undefined) ?? undefined,
   };
 }
 
 /** Creates the profile on first sign-in (without role or status, as the rules require), or marks it active. */
+/** Makes the profile on first sign-in. Returns true when it was just created (a new account, or its first sign-in here). */
 export async function ensureProfile(user: User, fallbackName?: string) {
   const ref = userRef(user.uid);
   const snap = await getDoc(ref);
   if (snap.exists()) {
     await updateDoc(ref, { lastActiveAt: serverTimestamp() });
-    return;
+    return false;
   }
   await setDoc(ref, {
     displayName: user.displayName ?? fallbackName ?? '',
@@ -70,6 +76,7 @@ export async function ensureProfile(user: User, fallbackName?: string) {
     createdAt: serverTimestamp(),
     lastActiveAt: serverTimestamp(),
   });
+  return true;
 }
 
 export const HANDLE_PATTERN = /^[a-z0-9_.]{3,20}$/;
@@ -129,6 +136,39 @@ export async function removeFavorite(uid: string, id: string) {
  * Deletes the signed-in person's account: profile, handle and Firebase Auth user. Runs in the `deleteMyAccount`
  * Cloud Function (admin/functions) because profiles can't be deleted from the app.
  */
+export async function syncEmailVerified() {
+  const r = await httpsCallable<void, { emailVerified: boolean }>(getFunctions(app, 'us-central1'), 'syncEmailVerified')();
+  return r.data.emailVerified;
+}
+
+/**
+ * Sends Exalto's own "confirm your email" message (Cloud Function `sendMyVerificationEmail`, via the church's mail).
+ * Returns false if the function isn't reachable, so the caller can fall back to Firebase's built-in email.
+ */
+export async function sendMyVerificationEmail(locale: 'es' | 'en') {
+  try {
+    await httpsCallable(getFunctions(app, 'us-central1'), 'sendMyVerificationEmail')({ locale });
+    return true;
+  } catch (e) {
+    // Sent a minute ago: tell the person, don't send Firebase's email on top.
+    if ((e as { code?: string })?.code === 'functions/resource-exhausted') throw Object.assign(new Error('too-many'), { code: 'auth/too-many-requests' });
+    return false;
+  }
+}
+
+/**
+ * Exalto's welcome email for a new account (Cloud Function `sendWelcomeEmail`): with the confirm button for an email
+ * sign-up, just the welcome for Google / Apple. Sent once per account; returns whether it went out now.
+ */
+export async function sendWelcomeEmail(locale: 'es' | 'en') {
+  try {
+    const res = await httpsCallable<{ locale: string }, { sent: boolean }>(getFunctions(app, 'us-central1'), 'sendWelcomeEmail')({ locale });
+    return res.data.sent;
+  } catch {
+    return false;
+  }
+}
+
 export async function deleteMyAccount() {
   await httpsCallable(getFunctions(app, 'us-central1'), 'deleteMyAccount')();
 }

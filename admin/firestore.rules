@@ -135,8 +135,6 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Nightly totals for the admin Dashboard (`stats/{YYYY-MM-DD}`: counts only, no people), written by the
-    // dailyStats Cloud Function with the Admin SDK.
     // The app catalog (published hymns in a few chunk docs, plus `meta` with their versions). Written only by the
     // syncHymnToCatalog / rebuildCatalog functions; public like published hymns, so guests can read it.
     match /catalog/{docId} {
@@ -144,6 +142,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Likes per hymn on signed-in accounts (admin Dashboard → Most liked): `likeCounts/summary` with
+    // `hymns: { [hymnId]: count }` and `accounts`. Counts only, no people. Written only by the syncLikeCounts /
+    // recountLikes functions.
+    match /likeCounts/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Nightly totals for the admin Dashboard (`stats/{YYYY-MM-DD}`: counts only, no people), written by the
+    // dailyStats Cloud Function with the Admin SDK.
     match /stats/{day} {
       allow read: if isAdmin();
       allow write: if false;
@@ -158,12 +166,14 @@ service cloud.firestore {
           || (request.resource.data.handle is string
             && getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handle)).data.uid == request.auth.uid);
       }
+      // `emailVerified` / `emailVerifiedAt` are copied from Firebase Auth by Cloud Functions (syncEmailVerified,
+      // stampEmailVerified, backfillEmailVerified); no client may set them, nor `verifyEmailSentAt` (resendVerificationEmails).
       allow create: if request.auth != null && request.auth.uid == uid
-        && !('role' in request.resource.data) && !('status' in request.resource.data)
+        && !request.resource.data.keys().hasAny(['role', 'status', 'emailVerified', 'emailVerifiedAt', 'verifyEmailSentAt'])
         && handleClaimed();
       allow update: if request.auth != null && (
         (request.auth.uid == uid
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'statusUpdatedAt', 'statusUpdatedBy'])
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'statusUpdatedAt', 'statusUpdatedBy', 'emailVerified', 'emailVerifiedAt', 'verifyEmailSentAt'])
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['handle']) || handleClaimed()))
         // Admins may change moderation status only; role is set by the setUserRole Cloud Function.
         || (isAdmin()
@@ -230,25 +240,30 @@ service cloud.firestore {
 
     // Feature switches (admin → Features), read by every app, signed in or not: the mobile app, Hymn Studio and
     // exalto.app. Only `config/features` exists. Each switch is a boolean; a missing doc or key means the default
-    // (off for communityHymns, composers and usageCounters; on for discover). `<switch>By` / `<switch>At` record who last changed each one.
+    // (off for communityHymns, composers, usageCounters and newHymnPush; on for discover). `<switch>By` / `<switch>At` record who
+    // last changed each one. newHymnPush is read only by the Cloud Functions (runPushQueue).
     // Owners and admins change them. A new switch is also added to `testers` below.
     match /config/{docId} {
       function validFeatures() {
         let d = request.resource.data;
         return d.keys().hasOnly(['communityHymns', 'communityHymnsBy', 'communityHymnsAt', 'composers', 'composersBy', 'composersAt',
-            'usageCounters', 'usageCountersBy', 'usageCountersAt', 'discover', 'discoverBy', 'discoverAt', 'updatedBy'])
+            'usageCounters', 'usageCountersBy', 'usageCountersAt', 'discover', 'discoverBy', 'discoverAt',
+            'newHymnPush', 'newHymnPushBy', 'newHymnPushAt', 'updatedBy'])
           && (!('communityHymns' in d) || d.communityHymns is bool)
           && (!('composers' in d) || d.composers is bool)
           && (!('usageCounters' in d) || d.usageCounters is bool)
           && (!('discover' in d) || d.discover is bool)
+          && (!('newHymnPush' in d) || d.newHymnPush is bool)
           && (!('communityHymnsBy' in d) || (d.communityHymnsBy is string && d.communityHymnsBy.size() <= 80))
           && (!('composersBy' in d) || (d.composersBy is string && d.composersBy.size() <= 80))
           && (!('usageCountersBy' in d) || (d.usageCountersBy is string && d.usageCountersBy.size() <= 80))
           && (!('discoverBy' in d) || (d.discoverBy is string && d.discoverBy.size() <= 80))
+          && (!('newHymnPushBy' in d) || (d.newHymnPushBy is string && d.newHymnPushBy.size() <= 80))
           && (!('communityHymnsAt' in d) || d.communityHymnsAt is timestamp)
           && (!('composersAt' in d) || d.composersAt is timestamp)
           && (!('usageCountersAt' in d) || d.usageCountersAt is timestamp)
           && (!('discoverAt' in d) || d.discoverAt is timestamp)
+          && (!('newHymnPushAt' in d) || d.newHymnPushAt is timestamp)
           && d.updatedBy == request.auth.uid;
       }
       allow read: if docId == 'features';
@@ -269,10 +284,11 @@ service cloud.firestore {
           && d.keys().hasAll(['email', 'features', 'addedBy', 'addedAt', 'updatedBy', 'updatedAt'])
           && d.email == email
           && d.features is map
-          && d.features.keys().hasOnly(['communityHymns', 'composers', 'discover'])
+          && d.features.keys().hasOnly(['communityHymns', 'composers', 'discover', 'newHymnPush'])
           && (!('communityHymns' in d.features) || d.features.communityHymns is bool)
           && (!('composers' in d.features) || d.features.composers is bool)
           && (!('discover' in d.features) || d.features.discover is bool)
+          && (!('newHymnPush' in d.features) || d.features.newHymnPush is bool)
           && (!('note' in d) || (d.note is string && d.note.size() <= 200))
           && (!('addedByName' in d) || (d.addedByName is string && d.addedByName.size() <= 80))
           && d.updatedBy == request.auth.uid
@@ -368,6 +384,38 @@ service cloud.firestore {
             && (!lockedByOther(resource.data) || isProjectOwner()))
         );
         allow delete: if isProjectOwner();
+      }
+    }
+
+    // Push notifications: one doc per device, id = its Expo push token (exalto/src/lib/push.ts). Guests register too
+    // (uid null); a signed-in device is tagged with its account and only that account can change or drop it. Nobody
+    // reads them from a client: the sendPush / checkPushReceipts functions use the Admin SDK.
+    match /pushTokens/{token} {
+      function validPushToken() {
+        let d = request.resource.data;
+        return token.matches('^Expo(nent)?PushToken\\[[A-Za-z0-9_-]{1,200}\\]$')
+          && d.keys().hasOnly(['token', 'platform', 'locale', 'uid', 'updatedAt'])
+          && d.token == token
+          && d.platform in ['ios', 'android']
+          && d.locale in ['es', 'en']
+          && (d.uid == null || (request.auth != null && d.uid == request.auth.uid))
+          && d.updatedAt == request.time;
+      }
+      function mayChange() {
+        return resource == null || resource.data.uid == null || (request.auth != null && resource.data.uid == request.auth.uid);
+      }
+      allow read: if false;
+      allow create: if validPushToken();
+      allow update: if validPushToken() && mayChange();
+      allow delete: if mayChange();
+    }
+
+    // Announcements sent from admin → Notifications (written by the sendPush function); the team sees the history.
+    match /pushSends/{sendId} {
+      allow read: if isAdmin();
+      allow write: if false;
+      match /receipts/{part} {
+        allow read, write: if false;
       }
     }
 

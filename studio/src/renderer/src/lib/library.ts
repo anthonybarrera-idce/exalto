@@ -14,7 +14,14 @@ import { hymnNumberText } from "@/lib/hymn-number"
  * or null for owners, admins and editors, who see the whole library.
  */
 let ownerScope: string | null = null
-export const setOwnerScope = (uid: string | null) => void (ownerScope = uid)
+export const setOwnerScope = (uid: string | null) => {
+  if (uid === ownerScope) return
+  ownerScope = uid
+  // Another account or role: the shared library listener must ask again with the new scope.
+  library.stop?.()
+  library = { hymns: null, stop: null }
+  if (libraryWatchers.size) startLibrary()
+}
 export const getOwnerScope = () => ownerScope
 export type HymnStatus = "draft" | "review" | "published" | "hidden"
 export const STATUSES: HymnStatus[] = ["draft", "review", "published", "hidden"]
@@ -57,17 +64,37 @@ function toHymn(id: string, d: DocumentData): LibraryHymn {
   }
 }
 
-export function watchLibrary(onData: (hymns: LibraryHymn[]) => void, onError: (e: Error) => void) {
+// One library listener shared by every page and dialog that shows the hymns, kept open while Studio runs, so
+// opening another one doesn't read every hymn again. Reset on an error or when the scope changes.
+let library: { hymns: LibraryHymn[] | null; stop: (() => void) | null } = { hymns: null, stop: null }
+const libraryWatchers = new Set<{ onData: (hymns: LibraryHymn[]) => void; onError: (e: Error) => void }>()
+
+function startLibrary() {
+  const current = library
   // Composers can only query their own hymns (rules); sorted here so no composite index is needed.
+  const own = Boolean(ownerScope)
   const q = ownerScope ? query(collection(db, "hymns"), where("ownerUid", "==", ownerScope)) : query(collection(db, "hymns"), orderBy("title"))
-  return onSnapshot(
+  current.stop = onSnapshot(
     q,
     (snap) => {
       const hymns = snap.docs.map((d) => toHymn(d.id, d.data()))
-      onData(ownerScope ? hymns.sort((a, b) => a.title.localeCompare(b.title)) : hymns)
+      current.hymns = own ? hymns.sort((a, b) => a.title.localeCompare(b.title)) : hymns
+      if (library === current) libraryWatchers.forEach((w) => w.onData(current.hymns!))
     },
-    onError,
+    (e) => {
+      if (library !== current) return
+      library = { hymns: null, stop: null }
+      libraryWatchers.forEach((w) => w.onError(e))
+    },
   )
+}
+
+export function watchLibrary(onData: (hymns: LibraryHymn[]) => void, onError: (e: Error) => void) {
+  const watcher = { onData, onError }
+  libraryWatchers.add(watcher)
+  if (library.hymns) onData(library.hymns)
+  if (!library.stop) startLibrary()
+  return () => void libraryWatchers.delete(watcher)
 }
 
 const describe = (h: Pick<LibraryHymn, "number" | "label" | "title">) => `${hymnNumberText(h) ? `Hymn ${hymnNumberText(h)} ` : ""}"${h.title}"`

@@ -81,4 +81,7 @@ export type AppUser = {
   uploadCount: number
   createdAt?: Timestamp
   lastActiveAt?: Timestamp
+  /** From Firebase Auth, copied by Cloud Functions (syncEmailVerified, backfillEmailVerified). Undefined = not synced yet. */
+  emailVerified?: boolean
+  emailVerifiedAt?: Timestamp | null
 }

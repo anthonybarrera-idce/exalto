@@ -5,7 +5,7 @@ import { Deco, SectionHead, TwoLines, ULink, i, useReveal } from './ui.tsx'
 
 export const CONTACT_EMAIL = 'contact@exalto.app'
 
-export type PageKey = 'privacy' | 'terms' | 'support' | 'contact' | 'studio' | 'composers' | 'hymn'
+export type PageKey = 'privacy' | 'terms' | 'support' | 'contact' | 'studio' | 'composers' | 'hymn' | 'open'
 
 export const PAGE_PATHS: Record<Exclude<PageKey, 'hymn'>, string> = {
   composers: '/composers',
@@ -14,6 +14,7 @@ export const PAGE_PATHS: Record<Exclude<PageKey, 'hymn'>, string> = {
   support: '/support',
   contact: '/contact',
   studio: '/studio',
+  open: '/abrir',
 }
 
 /** A shared hymn lives at /himno/<id> (or /hymn/<id>). Returns the id, or null for any other path. */
@@ -25,12 +26,13 @@ export function hymnIdFromPath(path: string): string | null {
 export function pageFromPath(path: string): PageKey | null {
   if (hymnIdFromPath(path)) return 'hymn'
   const clean = path.replace(/\/+$/, '') || '/'
+  if (clean === '/open') return 'open'
   const keys = Object.keys(PAGE_PATHS) as Exclude<PageKey, 'hymn'>[]
   return keys.find((k) => PAGE_PATHS[k] === clean) ?? null
 }
 
 // Shown on the legal pages. Update it whenever the text changes.
-const UPDATED = { es: '1 de diciembre de 2026', en: 'December 1, 2026' }
+const UPDATED = { es: '14 de diciembre de 2026', en: 'December 14, 2026' }
 
 type Section = { h: string; p: ReactNode[] }
 
@@ -53,8 +55,15 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
         p: [
           'Puedes usar la app como invitado, sin crear una cuenta. No usamos publicidad ni herramientas de análisis o seguimiento de terceros.',
           'Para saber qué himnos se usan más, la app puede contar cuántas veces se abre, se reproduce y se marca como favorito cada himno. Solo se envía ese número, sin tu nombre, tu cuenta ni datos de tu dispositivo, y no se usa para identificarte ni para publicidad.',
-          'Como invitado, la app guarda en tu teléfono tus himnos favoritos, tus listas, el idioma que elijas y una copia de los himnos y himnarios que has cargado o descargado para usar sin conexión. Esa información se queda en tu dispositivo y no la recibimos.',
+          'Como invitado, la app guarda en tu teléfono tus himnos favoritos, tus listas, el idioma que elijas y una copia de los himnos y himnarios que has cargado o descargado para usar sin conexión. Esa información se queda en tu dispositivo y no la recibimos (salvo lo necesario para los avisos, si los activas; ver abajo).',
           'Para mostrar los himnos, la letra, las partituras y el audio, la app los descarga de nuestros servidores en Google Firebase. Como cualquier servicio en internet, Google procesa datos técnicos de esas conexiones (por ejemplo, tu dirección IP) para entregar el contenido.',
+        ],
+      },
+      {
+        h: 'Avisos (notificaciones)',
+        p: [
+          'Los avisos son opcionales y vienen apagados. Si los activas en Ajustes y le das permiso a la app, guardamos un identificador de notificaciones de tu teléfono (lo da Apple o Google), el tipo de teléfono (iPhone o Android), el idioma de la app y, si has iniciado sesión, tu cuenta. Lo usamos solo para enviarte avisos de la iglesia y de himnos nuevos, en tu idioma.',
+          'Los avisos se envían a través del servicio de notificaciones de Expo y de los servicios de Apple y Google, que solo los entregan a tu teléfono. Si apagas los avisos, borramos ese identificador. Si desinstalas la app, lo borramos cuando Apple o Google nos avisan que ya no es válido.',
         ],
       },
       {
@@ -85,7 +94,7 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
       {
         h: 'Con quién compartimos información',
         p: [
-          'No vendemos ni compartimos tu información con terceros para publicidad. Usamos Google (Firebase y Google Workspace) para alojar el contenido, manejar las cuentas y recibir correos, y Apple para iniciar sesión con Apple. En Hymn Studio, el asistente y el revisor de ortografía usan Google Gemini o Anthropic Claude solo cuando tú los usas.',
+          'No vendemos ni compartimos tu información con terceros para publicidad. Usamos Google (Firebase y Google Workspace) para alojar el contenido, manejar las cuentas y recibir correos, y Apple para iniciar sesión con Apple. Si activas los avisos, Expo, Apple y Google los entregan a tu teléfono. En Hymn Studio, el asistente y el revisor de ortografía usan Google Gemini o Anthropic Claude solo cuando tú los usas.',
         ],
       },
       {
@@ -117,8 +126,15 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
         p: [
           'You can use the app as a guest, without creating an account. We don’t use advertising or third-party analytics or tracking tools.',
           'To learn which hymns are used most, the app may count how many times each hymn is opened, played and favorited. Only that number is sent, without your name, your account or details about your device, and it isn’t used to identify you or for advertising.',
-          'As a guest, the app stores your favorite hymns, your playlists, the language you choose and a copy of the hymns and hymnals you’ve loaded or downloaded for offline use on your phone. That information stays on your device and isn’t sent to us.',
+          'As a guest, the app stores your favorite hymns, your playlists, the language you choose and a copy of the hymns and hymnals you’ve loaded or downloaded for offline use on your phone. That information stays on your device and isn’t sent to us (except what announcements need, if you turn them on; see below).',
           'To show hymns, lyrics, sheet music and audio, the app downloads them from our servers on Google Firebase. Like any internet service, Google processes technical data from those connections (such as your IP address) to deliver the content.',
+        ],
+      },
+      {
+        h: 'Announcements (notifications)',
+        p: [
+          'Announcements are optional and start off. If you turn them on in Settings and allow notifications, we store a notification identifier for your phone (issued by Apple or Google), the kind of phone (iPhone or Android), the app’s language and, if you’re signed in, your account. We use it only to send you announcements from the church and about new hymns, in your language.',
+          'Announcements are sent through Expo’s notification service and Apple’s and Google’s services, which only deliver them to your phone. If you turn announcements off, we delete that identifier. If you uninstall the app, we delete it once Apple or Google tells us it’s no longer valid.',
         ],
       },
       {
@@ -149,7 +165,7 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
       {
         h: 'Who we share information with',
         p: [
-          'We don’t sell your information or share it with third parties for advertising. We use Google (Firebase and Google Workspace) to host content, handle accounts and receive email, and Apple for Sign in with Apple. In Hymn Studio, the assistant and spelling checker use Google Gemini or Anthropic Claude only when you use them.',
+          'We don’t sell your information or share it with third parties for advertising. We use Google (Firebase and Google Workspace) to host content, handle accounts and receive email, and Apple for Sign in with Apple. If you turn on announcements, Expo, Apple and Google deliver them to your phone. In Hymn Studio, the assistant and spelling checker use Google Gemini or Anthropic Claude only when you use them.',
         ],
       },
       {
@@ -416,8 +432,8 @@ const CONTACT: Record<
 }
 
 export const PAGE_TITLES: Record<Lang, Record<PageKey, string>> = {
-  es: { privacy: PRIVACY.es.title, terms: TERMS.es.title, support: SUPPORT.es.title, contact: CONTACT.es.title, studio: 'Hymn Studio', composers: 'Compositores', hymn: 'Himno' },
-  en: { privacy: PRIVACY.en.title, terms: TERMS.en.title, support: SUPPORT.en.title, contact: CONTACT.en.title, studio: 'Hymn Studio', composers: 'Composers', hymn: 'Hymn' },
+  es: { privacy: PRIVACY.es.title, terms: TERMS.es.title, support: SUPPORT.es.title, contact: CONTACT.es.title, studio: 'Hymn Studio', composers: 'Compositores', hymn: 'Himno', open: 'Abrir Exalto' },
+  en: { privacy: PRIVACY.en.title, terms: TERMS.en.title, support: SUPPORT.en.title, contact: CONTACT.en.title, studio: 'Hymn Studio', composers: 'Composers', hymn: 'Hymn', open: 'Open Exalto' },
 }
 
 /* ---------- Page copy for the headings and labels ---------- */
@@ -1020,6 +1036,55 @@ export function HymnPage({ lang, id }: { lang: Lang; id: string }) {
             </div>
           </div>
         )}
+      </section>
+    </div>
+  )
+}
+
+/* ---------- Open Exalto (/abrir, /open) ---------- */
+// The "Abrir Exalto" button in Exalto's emails. With the app installed, the link opens the app instead (iOS: the
+// website's apple-app-site-association; Android: app.json intent filter + assetlinks.json), so this page is only
+// seen without it: get the app for this phone, or use the web app.
+
+const OPEN: Record<Lang, { left: string; title: [string, string]; body: string; web: string; get: string }> = {
+  es: {
+    left: 'Exalto',
+    title: ['Abre Exalto', 'en tu teléfono.'],
+    body: 'Si ya tienes la app, ábrela. Si no, descárgala gratis o usa Exalto en el navegador con la misma cuenta.',
+    web: 'Usar en el navegador',
+    get: 'Descargar la app',
+  },
+  en: {
+    left: 'Exalto',
+    title: ['Open Exalto', 'on your phone.'],
+    body: 'If you have the app, open it. If not, download it for free or use Exalto in your browser with the same account.',
+    web: 'Use it in your browser',
+    get: 'Download the app',
+  },
+}
+
+export function OpenPage({ lang }: { lang: Lang }) {
+  const c = OPEN[lang]
+  const root = useReveal<HTMLDivElement>()
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent
+  const store = /iPhone|iPad|iPod/i.test(ua) ? LINKS.appStore : /Android/i.test(ua) ? LINKS.googlePlay : '/#download'
+  return (
+    <div ref={root} className="wrap pt-4 pb-24 lg:pt-6 lg:pb-32">
+      <section aria-labelledby="page-title" data-reveal data-in="true">
+        <SectionHead left={c.left} right="exalto.app" />
+        <div className="flex flex-col items-start pt-12 pb-20 lg:pt-20">
+          <h1 id="page-title" className="text-(length:--text-display-s) text-text">
+            <span className="block">{c.title[0]}</span>
+            <span className="serif-line block">{c.title[1]}</span>
+          </h1>
+          <p className="lead pt-6">{c.body}</p>
+          <div className="flex flex-wrap gap-x-9 gap-y-5 pt-10">
+            <ULink href={store} down={store === '/#download'}>
+              {c.get}
+            </ULink>
+            <ULink href={LINKS.webApp}>{c.web}</ULink>
+          </div>
+        </div>
       </section>
     </div>
   )

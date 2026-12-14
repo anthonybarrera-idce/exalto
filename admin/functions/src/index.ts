@@ -8,13 +8,15 @@
  *   Nobody but an owner can change or delete an owner.
  */
 import { initializeApp } from "firebase-admin/app"
-import { getAuth, type DecodedIdToken } from "firebase-admin/auth"
-import { FieldPath, FieldValue, getFirestore, type DocumentData } from "firebase-admin/firestore"
+import { getAuth, type DecodedIdToken, type UserRecord } from "firebase-admin/auth"
+import { FieldPath, FieldValue, getFirestore, Timestamp, type DocumentData } from "firebase-admin/firestore"
 import { getStorage } from "firebase-admin/storage"
 import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https"
-import { onDocumentWritten } from "firebase-functions/v2/firestore"
+import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore"
 import { logger } from "firebase-functions/v2"
+import { SMTP_PASSWORD, sendVerificationEmail, sendWelcome, type Locale } from "./email.js"
 import { onSchedule } from "firebase-functions/v2/scheduler"
+import { Expo, type ExpoPushMessage } from "expo-server-sdk"
 
 initializeApp()
 const db = getFirestore()
@@ -114,6 +116,7 @@ export const deleteUser = onCall(CALL_OPTIONS, async (req) => {
   })
   await profile.delete()
   await leaveStudioProjects(uid)
+  await releasePushTokens(uid)
   await audit(caller.uid, actorName(caller), "Deleted account", `@${handle}`)
   return { ok: true }
 })
@@ -143,6 +146,7 @@ export const deleteMyAccount = onCall(CALL_OPTIONS, async (req) => {
   await db.collection("composers").doc(uid).delete()
   await db.collection("composerRequests").doc(uid).delete()
   await leaveStudioProjects(uid)
+  await releasePushTokens(uid)
   await getAuth().deleteUser(uid).catch((e: { code?: string }) => {
     if (e.code !== "auth/user-not-found") throw e
   })
@@ -221,6 +225,235 @@ export const getUserEmail = onCall(CALL_OPTIONS, async (req) => {
   const user = await getAuth().getUser(uid).catch(() => null)
   if (!user) throw new HttpsError("not-found", "This account no longer exists.")
   return { email: user.email?.toLowerCase() ?? null, verified: user.emailVerified === true }
+})
+
+// ---- Email verification on profiles (`users/{uid}.emailVerified` + `emailVerifiedAt`). Clients can't write these
+// (firestore.rules); they're copied here from Firebase Auth, which is the only source of truth. Google and Apple
+// accounts count as verified: those providers vouch for the address. `emailVerifiedAt` is when Exalto first saw the
+// account verified, not the moment the link was clicked (Auth doesn't record that).
+
+const isVerified = (u: UserRecord) => u.emailVerified === true || u.providerData.some((p) => p.providerId !== "password")
+
+/** The fields to write for this account, or null when the profile already says the same thing. */
+function verificationUpdate(u: UserRecord, current: DocumentData | undefined): DocumentData | null {
+  const verified = isVerified(u)
+  if (current?.emailVerified === verified && (!verified || current?.emailVerifiedAt)) return null
+  return {
+    emailVerified: verified,
+    emailVerifiedAt: verified ? (current?.emailVerifiedAt ?? FieldValue.serverTimestamp()) : null,
+  }
+}
+
+/**
+ * Called by the mobile app after the person taps "I've verified" (and whenever its profile disagrees with Auth).
+ * Updates only the caller's own existing profile; returns what Auth says.
+ */
+export const syncEmailVerified = onCall(CALL_OPTIONS, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.")
+  const user = await getAuth().getUser(req.auth.uid)
+  const ref = db.collection("users").doc(req.auth.uid)
+  const snap = await ref.get()
+  // No profile yet: the app creates it, and stampEmailVerified fills these in then.
+  if (snap.exists) {
+    const update = verificationUpdate(user, snap.data())
+    if (update) await ref.update(update)
+  }
+  return { emailVerified: isVerified(user) }
+})
+
+/** New profiles (mobile app, Studio, old app versions) get the field straight away. */
+export const stampEmailVerified = onDocumentCreated(
+  { document: "users/{uid}", region: "us-central1", maxInstances: 10 },
+  async (event) => {
+    const user = await getAuth().getUser(event.params.uid).catch(() => null)
+    if (!user || !event.data) return
+    const update = verificationUpdate(user, event.data.data())
+    if (update) await event.data.ref.update(update)
+  },
+)
+
+/**
+ * Walks every Firebase Auth account and writes `emailVerified` on the profiles that exist (no profile is created).
+ * Run once after the first deploy, then any time as a repair. Admin → Users → "Sync verification". Owners and admins.
+ */
+export const backfillEmailVerified = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540 }, async (req) => {
+  const caller = requireManager(req)
+  const users = db.collection("users")
+  let pageToken: string | undefined
+  let accounts = 0, updated = 0, verified = 0
+  do {
+    const page = await getAuth().listUsers(1000, pageToken)
+    pageToken = page.pageToken
+    const records = page.users
+    accounts += records.length
+    verified += records.filter(isVerified).length
+    for (let i = 0; i < records.length; i += 300) {
+      const slice = records.slice(i, i + 300)
+      const snaps = await db.getAll(...slice.map((u) => users.doc(u.uid)), { fieldMask: ["emailVerified", "emailVerifiedAt"] })
+      const batch = db.batch()
+      let writes = 0
+      snaps.forEach((snap, j) => {
+        if (!snap.exists) return
+        const update = verificationUpdate(slice[j], snap.data())
+        if (!update) return
+        batch.update(snap.ref, update)
+        writes++
+      })
+      if (writes) await batch.commit()
+      updated += writes
+    }
+  } while (pageToken)
+  logger.info("Email verification backfilled", { accounts, verified, updated })
+  await audit(caller.uid, actorName(caller), "users.backfillEmailVerified", `${updated} profiles updated`)
+  return { accounts, verified, updated }
+})
+
+/**
+ * The mobile and web app's "send me the verification email" (right after sign-up, and its Resend button). Sends
+ * Exalto's own email (./email.ts) in the app's language. At most once a minute per account.
+ */
+export const sendMyVerificationEmail = onCall({ ...CALL_OPTIONS, secrets: [SMTP_PASSWORD] }, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.")
+  const uid = req.auth.uid
+  const locale: Locale = (req.data as { locale?: string } | null)?.locale === "en" ? "en" : "es"
+  const user = await getAuth().getUser(uid)
+  if (isVerified(user)) return { sent: false, reason: "verified" }
+  if (!user.email) throw new HttpsError("failed-precondition", "This account has no email address.")
+  const ref = db.collection("users").doc(uid)
+  const snap = await ref.get()
+  const last = (snap.get("verifyEmailSentAt") as Timestamp | undefined)?.toMillis() ?? 0
+  if (Date.now() - last < 60_000) throw new HttpsError("resource-exhausted", "An email was sent less than a minute ago.")
+  try {
+    await sendVerificationEmail(uid, locale)
+  } catch (e) {
+    logger.warn("Verification email failed", { uid, message: e instanceof Error ? e.message : String(e) })
+    throw new HttpsError("internal", "The verification email couldn't be sent.")
+  }
+  // Only on an existing profile: a doc made here would skip the app's own profile setup (ensureProfile).
+  if (snap.exists) await ref.update({ verifyEmailSentAt: FieldValue.serverTimestamp() })
+  return { sent: true }
+})
+
+/**
+ * The welcome email, sent once by the app right after a new account's first sign-in (email sign-up: with the confirm
+ * button; Google / Apple: just the welcome). Only for accounts made in the last hour, and once per account:
+ * `welcomeEmails/{uid}` (functions only, no client access) records that it went out.
+ */
+export const sendWelcomeEmail = onCall({ ...CALL_OPTIONS, secrets: [SMTP_PASSWORD] }, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.")
+  const uid = req.auth.uid
+  const locale: Locale = (req.data as { locale?: string } | null)?.locale === "en" ? "en" : "es"
+  const user = await getAuth().getUser(uid)
+  if (!user.email) return { sent: false, reason: "no-email" }
+  if (Date.now() - Date.parse(user.metadata.creationTime) > 60 * 60_000) return { sent: false, reason: "not-new" }
+  const marker = db.collection("welcomeEmails").doc(uid)
+  try {
+    await marker.create({ at: FieldValue.serverTimestamp(), locale })
+  } catch {
+    return { sent: false, reason: "already-sent" }
+  }
+  try {
+    const { withConfirm } = await sendWelcome(uid, locale)
+    if (withConfirm) {
+      const ref = db.collection("users").doc(uid)
+      if ((await ref.get()).exists) await ref.update({ verifyEmailSentAt: FieldValue.serverTimestamp() })
+    }
+    return { sent: true, withConfirm }
+  } catch (e) {
+    await marker.delete().catch(() => {}) // Let a retry send it.
+    logger.warn("Welcome email failed", { uid, message: e instanceof Error ? e.message : String(e) })
+    throw new HttpsError("internal", "The welcome email couldn't be sent.")
+  }
+})
+
+/** Don't email the same person again within this time; new sign-ups already got one from the app. */
+const VERIFY_RESEND_GAP_MS = 7 * 24 * 60 * 60 * 1000
+const NEW_ACCOUNT_MS = 24 * 60 * 60 * 1000
+/** Per run, to stay well inside Firebase's daily email limit. Run again for the rest. */
+const MAX_VERIFY_SENDS = 200
+
+/**
+ * Batch "verify your email" for email/password accounts that still aren't verified (e.g. made before sign-up sent
+ * the link). Skips disabled accounts, accounts without a profile, accounts under a day old and anyone emailed in the
+ * last 7 days (`users/{uid}.verifyEmailSentAt`). `{ dryRun: true }` only counts. Language from the person's
+ * phone (pushTokens locale), else Spanish. Admin → Users → "Resend verification". Owners and admins.
+ *
+ * `{ uid }` sends to that one account (Users → row menu → "Resend verification email"), skipping the day/7-day
+ * rules but not more than once a minute. Returns `{ sent: 1 }`, or `{ sent: 0, reason }` when there's nothing to send.
+ */
+const localeOf = async (uid: string): Promise<Locale> =>
+  (await pushTokens.where("uid", "==", uid).select("locale").limit(1).get()).docs[0]?.get("locale") === "en" ? "en" : "es"
+
+export const resendVerificationEmails = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540, secrets: [SMTP_PASSWORD] }, async (req) => {
+  const caller = requireManager(req)
+  const { dryRun: dry, uid: one } = (req.data ?? {}) as { dryRun?: boolean; uid?: string }
+  const dryRun = dry === true
+  const users = db.collection("users")
+  const now = Date.now()
+
+  if (typeof one === "string" && one) {
+    const u = await getAuth().getUser(one).catch(() => null)
+    if (!u) throw new HttpsError("not-found", "This account no longer exists.")
+    if (isVerified(u)) {
+      const update = verificationUpdate(u, (await users.doc(one).get()).data())
+      if (update) await users.doc(one).update(update).catch(() => {})
+      return { sent: 0, reason: "verified" }
+    }
+    if (!u.email) return { sent: 0, reason: "no-email" }
+    if (u.disabled) return { sent: 0, reason: "disabled" }
+    const ref = users.doc(one)
+    const last = ((await ref.get()).get("verifyEmailSentAt") as Timestamp | undefined)?.toMillis() ?? 0
+    if (now - last < 60_000) return { sent: 0, reason: "just-sent" }
+    try {
+      await sendVerificationEmail(one, await localeOf(one))
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      logger.warn("Verification email failed", { uid: one, message })
+      throw new HttpsError(/QUOTA|TOO_MANY|limit exceeded|5\.4\.5/i.test(message) ? "resource-exhausted" : "internal", `The email wasn't sent: ${message}`)
+    }
+    const profile = await ref.get()
+    if (profile.exists) await ref.update({ verifyEmailSentAt: FieldValue.serverTimestamp() })
+    const handle = (profile.get("handle") as string | undefined) || one
+    await audit(caller.uid, actorName(caller), "Resent verification email", `@${handle}`)
+    return { sent: 1 }
+  }
+  const eligible: UserRecord[] = []
+  let pageToken: string | undefined
+  do {
+    const page = await getAuth().listUsers(1000, pageToken)
+    pageToken = page.pageToken
+    const candidates = page.users.filter(
+      (u) => u.email && !u.disabled && !isVerified(u) && now - Date.parse(u.metadata.creationTime) > NEW_ACCOUNT_MS,
+    )
+    for (let i = 0; i < candidates.length; i += 300) {
+      const slice = candidates.slice(i, i + 300)
+      const snaps = await db.getAll(...slice.map((u) => users.doc(u.uid)), { fieldMask: ["verifyEmailSentAt"] })
+      snaps.forEach((snap, j) => {
+        const last = (snap.get("verifyEmailSentAt") as Timestamp | undefined)?.toMillis() ?? 0
+        if (snap.exists && now - last > VERIFY_RESEND_GAP_MS) eligible.push(slice[j])
+      })
+    }
+  } while (pageToken)
+
+  if (dryRun) return { eligible: eligible.length, perRun: MAX_VERIFY_SENDS }
+
+  let sent = 0, failed = 0
+  for (const u of eligible.slice(0, MAX_VERIFY_SENDS)) {
+    try {
+      await sendVerificationEmail(u.uid, await localeOf(u.uid))
+      await users.doc(u.uid).update({ verifyEmailSentAt: FieldValue.serverTimestamp() })
+      sent++
+    } catch (e) {
+      failed++
+      const message = e instanceof Error ? e.message : String(e)
+      logger.warn("Verification email failed", { uid: u.uid, message })
+      if (/QUOTA|TOO_MANY|limit exceeded|4\.7\.0|5\.4\.5/i.test(message)) break // Daily sending limit: stop and try again tomorrow.
+    }
+  }
+  const remaining = eligible.length - sent - failed
+  logger.info("Verification emails sent", { sent, failed, remaining })
+  await audit(caller.uid, actorName(caller), "users.resendVerification", `${sent} emails sent`)
+  return { sent, failed, remaining }
 })
 
 // ---- Shared Hymn Studio projects (`studioProjects/{id}`, see firestore.rules). Studio creates the project and
@@ -437,3 +670,470 @@ export const rebuildCatalog = onCall(CALL_OPTIONS, async (req) => {
   await audit(caller.uid, actorName(caller), "catalog.rebuild", `${snap.size} hymns`)
   return { hymns: snap.size, largestChunkBytes: Math.max(...sizes) }
 })
+
+/**
+ * Most liked hymns (admin Dashboard): `likeCounts/summary` = `{ hymns: { [hymnId]: count }, accounts, updatedAt }`,
+ * so the Dashboard reads one doc instead of every user. Kept in step from each `users/{uid}` write by adding or
+ * taking away only what changed in that person's `favorites`. Profiles are written often (lastActiveAt), but a write
+ * that doesn't touch favorites returns before any Firestore call.
+ *
+ * No retries: a retried increment would count twice. If the counts ever drift, `recountLikes` starts them over.
+ */
+const likeSummary = db.collection("likeCounts").doc("summary")
+const favoritesOf = (d: DocumentData | undefined) =>
+  new Set(Array.isArray(d?.favorites) ? (d.favorites as unknown[]).filter((x): x is string => typeof x === "string" && x !== "") : [])
+
+export const syncLikeCounts = onDocumentWritten(
+  { document: "users/{uid}", region: "us-central1", maxInstances: 10 },
+  async (event) => {
+    const before = favoritesOf(event.data?.before.data())
+    const after = favoritesOf(event.data?.after.data())
+    const added = [...after].filter((id) => !before.has(id))
+    const removed = [...before].filter((id) => !after.has(id))
+    if (!added.length && !removed.length) return
+    const changes: unknown[] = []
+    for (const id of added) changes.push(new FieldPath("hymns", id), FieldValue.increment(1))
+    for (const id of removed) changes.push(new FieldPath("hymns", id), FieldValue.increment(-1))
+    const accounts = (after.size > 0 ? 1 : 0) - (before.size > 0 ? 1 : 0)
+    if (accounts) changes.push("accounts", FieldValue.increment(accounts))
+    try {
+      const [first, firstValue, ...rest] = changes
+      await likeSummary.update(first as FieldPath, firstValue, ...rest, "updatedAt", FieldValue.serverTimestamp())
+    } catch (e) {
+      // 5 = NOT_FOUND: not counted yet. recountLikes makes the doc; until then there's nothing to keep in step.
+      if ((e as { code?: number }).code !== 5) throw e
+      logger.warn("likeCounts/summary missing; run recountLikes")
+    }
+  },
+)
+
+/** Counts every account's likes from scratch (one read per user). Admin Dashboard → Most liked → Recount. */
+export const recountLikes = onCall(CALL_OPTIONS, async (req) => {
+  const caller = requireManager(req)
+  const snap = await db.collection("users").select("favorites").get()
+  const hymns: Record<string, number> = {}
+  let accounts = 0
+  for (const d of snap.docs) {
+    const favs = favoritesOf(d.data())
+    if (favs.size) accounts++
+    for (const id of favs) hymns[id] = (hymns[id] ?? 0) + 1
+  }
+  await likeSummary.set({ hymns, accounts, updatedAt: FieldValue.serverTimestamp(), recountedAt: FieldValue.serverTimestamp() })
+  await audit(caller.uid, actorName(caller), "likes.recount", `${accounts} accounts`)
+  return { accounts, hymns: Object.keys(hymns).length }
+})
+
+// ── Push notifications ──────────────────────────────────────────────────────────────────────────────────────────
+//
+// Devices register in `pushTokens/{expoPushToken}` → { token, platform, locale, uid|null, updatedAt } (written by the
+// mobile app, exalto/src/lib/push.ts; nobody can read them from a client). Announcements go out through the Expo push
+// service (APNs + FCM v1 with the credentials uploaded to EAS).
+//
+// Each announcement is one `pushSends/{id}` doc (the admin's history), with `status`:
+//   scheduled → (runPushQueue claims it) sending → sent, or scheduled → cancelled.
+// While scheduled it carries `dueAt`; the field is removed when it's claimed or cancelled, so "what's due" is a single
+// range query and the admin lists pending ones with orderBy("dueAt"). Ticket ids wait in `pushSends/{id}/receipts/*`
+// until runPushQueue reads the receipts and deletes tokens Expo says are no longer registered.
+
+const expo = new Expo()
+/** Android channel the app creates (PUSH_CHANNEL in exalto/src/lib/push.ts). */
+const PUSH_CHANNEL = "announcements"
+const pushTokens = db.collection("pushTokens")
+const pushSends = db.collection("pushSends")
+/** How far ahead an announcement can be scheduled. */
+const MAX_SCHEDULE_MS = 90 * 24 * 60 * 60 * 1000
+
+type PushContent = { title: string; body: string; titleEn: string | null; bodyEn: string | null; hymnId: string | null }
+
+/** Deleting an account keeps announcements coming to its devices, no longer tied to it. */
+async function releasePushTokens(uid: string) {
+  const snap = await pushTokens.where("uid", "==", uid).get()
+  await Promise.all(snap.docs.map((d) => d.ref.update({ uid: null })))
+}
+
+const cleanText = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "")
+
+async function publishedHymn(id: string) {
+  const hymn = await db.collection("hymns").doc(id).get()
+  return hymn.exists && hymn.get("status") === "published"
+}
+
+/** A registered device, as `deliver` hands it to the function that writes its message. */
+type PushDevice = { token: string; locale: "es" | "en"; uid: string | null }
+type PushMessage = { title: string; body: string; hymnId: string | null }
+
+/** The same announcement for everyone, in English on devices set to English when it was written in English. */
+const sameFor = (content: PushContent) => (d: PushDevice): PushMessage => {
+  const en = d.locale === "en" && content.titleEn && content.bodyEn
+  return { title: en ? content.titleEn! : content.title, body: en ? content.bodyEn! : content.body, hymnId: content.hymnId }
+}
+
+/**
+ * Sends to every registered device (or one account's), stores the tickets and the counts on the send doc.
+ * `messageFor` writes each device's message, or returns null to skip the device.
+ */
+async function deliver(send: FirebaseFirestore.DocumentReference, messageFor: (d: PushDevice) => PushMessage | null, onlyUid: string | null) {
+  const snap = await (onlyUid ? pushTokens.where("uid", "==", onlyUid) : pushTokens).select("locale", "uid").get()
+  const messages: ExpoPushMessage[] = []
+  for (const d of snap.docs) {
+    const token = d.id
+    if (!Expo.isExpoPushToken(token)) continue
+    const uid = d.get("uid")
+    const m = messageFor({ token, locale: d.get("locale") === "en" ? "en" : "es", uid: typeof uid === "string" ? uid : null })
+    if (!m) continue
+    messages.push({
+      to: token,
+      title: m.title,
+      body: m.body,
+      data: m.hymnId ? { hymnId: m.hymnId } : {},
+      sound: "default",
+      channelId: PUSH_CHANNEL,
+      priority: "high",
+    })
+  }
+
+  let sent = 0
+  let failed = 0
+  let removed = 0
+  const tickets: Record<string, string> = {} // ticket id → token, for the receipts
+  for (const chunk of expo.chunkPushNotifications(messages)) {
+    try {
+      const results = await expo.sendPushNotificationsAsync(chunk)
+      for (let i = 0; i < results.length; i++) {
+        const r = results[i]
+        const token = chunk[i].to as string
+        if (r.status === "ok") {
+          sent++
+          tickets[r.id] = token
+        } else {
+          failed++
+          if (r.details?.error === "DeviceNotRegistered") {
+            await pushTokens.doc(token).delete()
+            removed++
+          } else logger.warn("push ticket error", r.details?.error ?? r.message)
+        }
+      }
+    } catch (e) {
+      failed += chunk.length
+      logger.error("push chunk failed", e)
+    }
+  }
+
+  const ids = Object.keys(tickets)
+  for (let i = 0; i < ids.length; i += 1000) {
+    const part = Object.fromEntries(ids.slice(i, i + 1000).map((id) => [id, tickets[id]]))
+    await send.collection("receipts").doc(String(i / 1000)).set({ tickets: part })
+  }
+  await send.update({
+    status: "sent",
+    devices: messages.length,
+    sent,
+    failed,
+    removed,
+    pendingReceipts: ids.length > 0,
+    sentAt: FieldValue.serverTimestamp(),
+  })
+  return { devices: messages.length, sent, failed, removed }
+}
+
+/**
+ * Admin → Notifications: sends an announcement to every registered device now, or schedules it (`sendAt`, epoch ms,
+ * up to 90 days ahead; runPushQueue sends it within about 5 minutes of that time). With `onlyMe` it goes right away
+ * to the caller's own signed-in devices, to try it first. Spanish text is required; devices set to English get the
+ * English text when it's given. An optional published hymn opens when the notification is tapped.
+ * Owners and admins only.
+ */
+export const sendPush = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540 }, async (req) => {
+  const caller = requireManager(req)
+  const data = (req.data ?? {}) as Record<string, unknown>
+  const content: PushContent = {
+    title: cleanText(data.title, 65),
+    body: cleanText(data.body, 240),
+    titleEn: cleanText(data.titleEn, 65) || null,
+    bodyEn: cleanText(data.bodyEn, 240) || null,
+    hymnId: null,
+  }
+  const onlyMe = data.onlyMe === true
+  if (!content.title || !content.body) throw new HttpsError("invalid-argument", "Write a title and a message.")
+  if (Boolean(content.titleEn) !== Boolean(content.bodyEn)) throw new HttpsError("invalid-argument", "Write both the English title and message, or neither.")
+
+  if (data.hymnId != null && data.hymnId !== "") {
+    if (typeof data.hymnId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(data.hymnId)) throw new HttpsError("invalid-argument", "Unknown hymn.")
+    if (!(await publishedHymn(data.hymnId))) throw new HttpsError("failed-precondition", "That hymn isn't published, so the app can't open it.")
+    content.hymnId = data.hymnId
+  }
+
+  let sendAt: number | null = null
+  if (data.sendAt != null) {
+    if (onlyMe) throw new HttpsError("invalid-argument", "A test goes out right away; it can't be scheduled.")
+    if (typeof data.sendAt !== "number" || !Number.isFinite(data.sendAt)) throw new HttpsError("invalid-argument", "Pick a valid date and time.")
+    if (data.sendAt < Date.now() + 60 * 1000) throw new HttpsError("invalid-argument", "Pick a time at least a minute from now, or send it now.")
+    if (data.sendAt > Date.now() + MAX_SCHEDULE_MS) throw new HttpsError("invalid-argument", "Announcements can be scheduled up to 90 days ahead.")
+    sendAt = data.sendAt
+  }
+
+  if (onlyMe && (await pushTokens.where("uid", "==", caller.uid).limit(1).get()).empty) {
+    throw new HttpsError("failed-precondition", "None of your devices has announcements on. Turn them on in the app's Settings while signed in with this account.")
+  }
+
+  const send = pushSends.doc()
+  const base = {
+    ...content,
+    onlyMe,
+    createdBy: caller.uid,
+    createdByName: actorName(caller),
+    createdAt: FieldValue.serverTimestamp(),
+  }
+  if (sendAt) {
+    const when = Timestamp.fromMillis(sendAt)
+    await send.set({ ...base, status: "scheduled", scheduledFor: when, dueAt: when })
+    await audit(caller.uid, actorName(caller), "Scheduled notification", `${content.title} (${when.toDate().toISOString()})`)
+    return { id: send.id, scheduled: true, devices: 0, sent: 0, failed: 0, removed: 0 }
+  }
+
+  await send.set({ ...base, status: "sending" })
+  const counts = await deliver(send, sameFor(content), onlyMe ? caller.uid : null)
+  await audit(caller.uid, actorName(caller), onlyMe ? "Sent test notification" : "Sent notification", `${content.title} (${counts.devices} devices)`)
+  return { id: send.id, scheduled: false, ...counts }
+})
+
+/** Cancels a scheduled announcement that hasn't gone out yet. Owners and admins only. */
+export const cancelPush = onCall(CALL_OPTIONS, async (req) => {
+  const caller = requireManager(req)
+  const { id } = (req.data ?? {}) as { id?: unknown }
+  if (typeof id !== "string" || !/^[A-Za-z0-9]{1,40}$/.test(id)) throw new HttpsError("invalid-argument", "Expected { id }.")
+  const ref = pushSends.doc(id)
+  const title = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists || snap.get("status") !== "scheduled") throw new HttpsError("failed-precondition", "It isn't scheduled anymore (already sent or cancelled).")
+    tx.update(ref, { status: "cancelled", dueAt: FieldValue.delete(), cancelledBy: actorName(caller), cancelledAt: FieldValue.serverTimestamp() })
+    return snap.get("title") as string
+  })
+  await audit(caller.uid, actorName(caller), "Cancelled scheduled notification", title)
+  return { ok: true }
+})
+
+/**
+ * Every 5 minutes: sends scheduled announcements that are due, then reads the Expo push receipts of recent sends
+ * (ready about 15 minutes after a send, kept by Expo for a day) and deletes tokens of devices that uninstalled the
+ * app or turned notifications off at the system level. One scheduled job for both, to stay within Cloud Scheduler's
+ * free jobs (with dailyStats).
+ */
+export const runPushQueue = onSchedule(
+  { schedule: "every 5 minutes", region: "us-central1", maxInstances: 1, timeoutSeconds: 540 },
+  async () => {
+    const now = Date.now()
+
+    // Due scheduled announcements. Claiming removes `dueAt` in a transaction, so a cancel and a send can't both win.
+    const due = await pushSends.where("dueAt", "<=", Timestamp.fromMillis(now)).get()
+    for (const doc of due.docs) {
+      const content = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(doc.ref)
+        if (snap.get("status") !== "scheduled") return null
+        tx.update(doc.ref, { status: "sending", dueAt: FieldValue.delete() })
+        return snap.data() as PushContent
+      })
+      if (!content) continue
+      const hymnId = content.hymnId && (await publishedHymn(content.hymnId)) ? content.hymnId : null
+      if (content.hymnId && !hymnId) logger.warn("scheduled push: hymn no longer published, sending without it", content.hymnId)
+      const counts = await deliver(doc.ref, sameFor({ ...content, hymnId }), null)
+      await audit(doc.get("createdBy") ?? "system", doc.get("createdByName") ?? "Scheduled", "Sent scheduled notification", `${content.title} (${counts.devices} devices)`)
+    }
+
+    // Hymns published since the last run.
+    const queued = await newHymnPushes.where("status", "==", "queued").get()
+    if (!queued.empty) await sendNewHymns(queued.docs)
+
+    // Receipts.
+    const pending = await pushSends.where("pendingReceipts", "==", true).get()
+    for (const send of pending.docs) {
+      const at = send.get("sentAt")?.toMillis?.() ?? 0
+      if (now - at < 15 * 60 * 1000) continue
+      let removed = 0
+      let failed = 0
+      const parts = await send.ref.collection("receipts").get()
+      // Older than a day: Expo has dropped the receipts, so there's nothing left to learn.
+      if (now - at < 23 * 60 * 60 * 1000) {
+        for (const part of parts.docs) {
+          const tickets = (part.get("tickets") ?? {}) as Record<string, string>
+          for (const ids of expo.chunkPushNotificationReceiptIds(Object.keys(tickets))) {
+            try {
+              const receipts = await expo.getPushNotificationReceiptsAsync(ids)
+              for (const [id, r] of Object.entries(receipts)) {
+                if (r.status !== "error") continue
+                failed++
+                if (r.details?.error === "DeviceNotRegistered") {
+                  await pushTokens.doc(tickets[id]).delete()
+                  removed++
+                } else logger.warn("push receipt error", r.details?.error ?? r.message)
+              }
+            } catch (e) {
+              logger.error("push receipts failed", e)
+              return // Try the rest on the next run.
+            }
+          }
+        }
+      }
+      await Promise.all(parts.docs.map((d) => d.ref.delete()))
+      await send.ref.update({
+        pendingReceipts: false,
+        receiptsCheckedAt: FieldValue.serverTimestamp(),
+        failed: FieldValue.increment(failed),
+        removed: FieldValue.increment(removed),
+        sent: FieldValue.increment(-failed),
+      })
+    }
+  },
+)
+
+// ── Automatic "new hymn" notifications ─────────────────────────────────────────────────────────────────────────────
+//
+// The first time a hymn becomes published (by an admin, editor or composer, from any app), queueNewHymnPush adds
+// `newHymnPushes/{hymnId}` → { status: "queued", queuedAt }. The next runPushQueue (every 5 minutes) sends everything
+// queued as one notification, so a batch of hymns published together doesn't send one each, then marks the entries
+// "sent" or "skipped". An entry is never removed, so a hymn is announced at most once, even if it's unpublished and
+// published again. Nobody can read or write `newHymnPushes` from a client.
+//
+// Who gets it depends on the `newHymnPush` feature switch (admin → Features): on, everyone with announcements on;
+// off, only testers whose entry allows newHymnPush, to try it first. A composer's hymn, or one in a community hymnal,
+// goes only to signed-in people who can see community hymns (the communityHymns switch, or a tester allowed it),
+// since nobody else can open it.
+
+const newHymnPushes = db.collection("newHymnPushes")
+
+export const queueNewHymnPush = onDocumentWritten(
+  { document: "hymns/{hymnId}", region: "us-central1", maxInstances: 10 },
+  async (event) => {
+    const before = event.data?.before
+    const after = event.data?.after
+    if (after?.get("status") !== "published") return
+    if (before?.exists && before.get("status") === "published") return
+    try {
+      await newHymnPushes.doc(event.params.hymnId).create({ status: "queued", queuedAt: FieldValue.serverTimestamp() })
+    } catch (e) {
+      // 6 = ALREADY_EXISTS: announced (or skipped) before.
+      if ((e as { code?: number }).code !== 6) throw e
+    }
+  },
+)
+
+const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`)
+
+/** A list of titles in a sentence: "A, B y C", or "A, B, C y 4 más" past five. */
+function titleList(titles: string[], en: boolean) {
+  const and = en ? "and" : "y"
+  const shown = titles.length > 5 ? titles.slice(0, 4) : titles
+  const rest = titles.length - shown.length
+  const items = rest ? [...shown, en ? `${rest} more` : `${rest} más`] : shown
+  return items.length === 1 ? items[0] : `${items.slice(0, -1).join(", ")} ${and} ${items[items.length - 1]}`
+}
+
+/**
+ * The notification for newly published hymns. One hymn: the "New hymn" template in admin/src/lib/push-templates.ts
+ * (keep the wording in step), and tapping it opens the hymn. Several: one notification listing them.
+ */
+function newHymnContent(hymns: { id: string; title: string }[], en: boolean): PushMessage {
+  if (hymns.length === 1) {
+    const [h] = hymns
+    return en
+      ? { title: clip(`New hymn: ${h.title}`, 65), body: "Now available in Exalto. Open it to see the lyrics and listen.", hymnId: h.id }
+      : { title: clip(`Nuevo himno: ${h.title}`, 65), body: "Ya está disponible en Exalto. Ábrelo para ver la letra y escucharlo.", hymnId: h.id }
+  }
+  const list = titleList(hymns.map((h) => `\u201c${h.title}\u201d`), en)
+  return en
+    ? { title: `${hymns.length} new hymns`, body: clip(`Now available in Exalto: ${list}.`, 240), hymnId: null }
+    : { title: `${hymns.length} himnos nuevos`, body: clip(`Ya están disponibles en Exalto: ${list}.`, 240), hymnId: null }
+}
+
+/** Account ids of testers whose entry allows `feature` (testers are kept by email). */
+async function testerUids(testers: DocumentData[], feature: string) {
+  const emails = testers.filter((t) => t.features?.[feature] === true && typeof t.email === "string").map((t) => t.email as string)
+  const uids = new Set<string>()
+  for (let i = 0; i < emails.length; i += 100) {
+    const { users } = await getAuth().getUsers(emails.slice(i, i + 100).map((email) => ({ email })))
+    for (const u of users) uids.add(u.uid)
+  }
+  return uids
+}
+
+async function sendNewHymns(entries: FirebaseFirestore.QueryDocumentSnapshot[]) {
+  // Claim them first, so a crash part-way through can't announce them twice.
+  const claim = db.batch()
+  for (const e of entries) claim.update(e.ref, { status: "sending" })
+  await claim.commit()
+  // Still published (it may have been taken down in the meantime), oldest first.
+  const docs = await db.getAll(...entries.map((e) => db.collection("hymns").doc(e.id)))
+  const order = new Map(entries.map((e, i) => [e.id, i]))
+  const live = docs.filter((d) => d.exists && d.get("status") === "published").sort((a, b) => order.get(a.id)! - order.get(b.id)!)
+  const liveIds = new Set(live.map((d) => d.id))
+  const finish = async (status: "sent" | "skipped", sendId: string | null) => {
+    const batch = db.batch()
+    for (const e of entries) {
+      // Taken down before it was announced: forget it, so publishing it again announces it then.
+      if (!liveIds.has(e.id)) batch.delete(e.ref)
+      else batch.update(e.ref, { status, sendId, doneAt: FieldValue.serverTimestamp() })
+    }
+    await batch.commit()
+  }
+  if (!live.length) return finish("skipped", null)
+
+  const hymnalIds = [...new Set(live.map((d) => d.get("hymnalId")).filter((x): x is string => typeof x === "string" && x !== ""))]
+  const hymnals = hymnalIds.length ? await db.getAll(...hymnalIds.map((id) => db.collection("hymnals").doc(id))) : []
+  // As the app shows them: a hidden hymnal's hymns don't show at all. Without a doc, a hymnal is one of the built-in
+  // ones (admin/src/lib/hymnals.ts), of which only "community" is a community hymnal.
+  const hidden = new Set(hymnals.filter((h) => h.exists && h.get("visible") === false).map((h) => h.id))
+  const communityHymnals = new Set(hymnals.filter((h) => (h.exists ? h.get("kind") === "community" : h.id === "community")).map((h) => h.id))
+  const hymns = live.filter((d) => !hidden.has(d.get("hymnalId"))).map((d) => ({
+    id: d.id,
+    title: String(d.get("title") || "").trim() || "Sin título",
+    community: Boolean(d.get("ownerUid")) || communityHymnals.has(d.get("hymnalId")),
+  }))
+  if (!hymns.length) return finish("skipped", null)
+
+  const switches = (await db.collection("config").doc("features").get()).data() ?? {}
+  const forEveryone = switches.newHymnPush === true
+  const communityForEveryone = switches.communityHymns === true
+  const testers = (await db.collection("testers").get()).docs.map((d) => d.data())
+  const early = forEveryone ? null : await testerUids(testers, "newHymnPush")
+  if (early && early.size === 0) {
+    logger.info("new hymns: switch off and no testers have it; not announced", { hymns: hymns.length })
+    return finish("skipped", null)
+  }
+  const seesCommunity = communityForEveryone ? null : await testerUids(testers, "communityHymns")
+
+  const visibleTo = (d: PushDevice) => {
+    if (early && !(d.uid && early.has(d.uid))) return []
+    // Community hymns are for signed-in people only, and only when they can see them.
+    const community = Boolean(d.uid) && (!seesCommunity || seesCommunity.has(d.uid!))
+    return hymns.filter((h) => !h.community || community)
+  }
+  // The history shows what someone who can see every hymn got.
+  const shown = newHymnContent(hymns, false)
+  const shownEn = newHymnContent(hymns, true)
+  const send = pushSends.doc()
+  await send.set({
+    title: shown.title,
+    body: shown.body,
+    titleEn: shownEn.title,
+    bodyEn: shownEn.body,
+    hymnId: shown.hymnId,
+    hymnIds: hymns.map((h) => h.id),
+    onlyMe: false,
+    auto: "newHymns",
+    audience: early ? "testers" : "everyone",
+    status: "sending",
+    createdBy: "system",
+    createdByName: "Exalto (automatic)",
+    createdAt: FieldValue.serverTimestamp(),
+  })
+  const counts = await deliver(
+    send,
+    (d) => {
+      const seen = visibleTo(d)
+      return seen.length ? newHymnContent(seen, d.locale === "en") : null
+    },
+    null,
+  )
+  await finish("sent", send.id)
+  await audit("system", "Exalto (automatic)", "Sent automatic notification", `${shown.title} (${early ? "testers, " : ""}${counts.devices} devices)`)
+}

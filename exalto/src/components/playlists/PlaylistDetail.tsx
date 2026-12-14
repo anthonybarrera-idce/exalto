@@ -130,7 +130,7 @@ export function PlaylistEditor({ id, onDone, onDeleted, onCreated }: { id?: stri
       onDone();
     } else {
       const newId = create(name, { description });
-      onCreated?.(newId);
+      if (newId) onCreated?.(newId);
     }
   }
 

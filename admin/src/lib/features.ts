@@ -10,14 +10,15 @@ import { batchWithAudit } from "@/lib/hymns"
  * (website/src/features.tsx). A missing document or key means the default below. Adding a switch means adding
  * it here, in those three files and in firestore.rules (`config/features` and `testers`).
  * Testers (lib/testers.ts) get a switch early: the app and Studio treat it as on for them.
+ * `newHymnPush` is read only by the Cloud Functions (runPushQueue), so the apps don't need it.
  */
-export type FeatureKey = "communityHymns" | "composers" | "usageCounters" | "discover"
+export type FeatureKey = "communityHymns" | "composers" | "usageCounters" | "discover" | "newHymnPush"
 /** Switches a tester can get early (the `testers` rule allows only these). */
 export type TesterFeatureKey = Exclude<FeatureKey, "usageCounters">
 export type Features = Record<FeatureKey, boolean>
 
 /** What a switch is until someone changes it. Discover was live before it had a switch, so it starts on. */
-export const FEATURE_DEFAULTS: Features = { communityHymns: false, composers: false, usageCounters: false, discover: true }
+export const FEATURE_DEFAULTS: Features = { communityHymns: false, composers: false, usageCounters: false, discover: true, newHymnPush: false }
 
 export const FEATURE_INFO: { key: FeatureKey; title: string; on: string; off: string; testers?: false }[] = [
   {
@@ -44,6 +45,12 @@ export const FEATURE_INFO: { key: FeatureKey; title: string; on: string; off: st
     title: "Discover tab",
     on: "The app and web app show the Discover tab: a hymn to practice, hymnals to browse, and hymns with practice notes and recordings.",
     off: "The app and web app hide the Discover tab. Links into Discover open the Hymns tab. Home, Hymns, Library and search stay as they are.",
+  },
+  {
+    key: "newHymnPush",
+    title: "New hymn notifications",
+    on: "When an admin, editor or composer publishes a hymn, everyone with announcements on gets a \u201cNew hymn\u201d notification within 5 minutes; tapping it opens the hymn. Several hymns published together go out as one notification. A composer's hymn goes only to signed-in people who can see community hymns.",
+    off: "Only testers with early access to New hymn notifications get them, to try them before everyone does. Newly published hymns aren't saved up for later: turning this on doesn't announce hymns published while it was off.",
   },
 ]
 

@@ -1,7 +1,9 @@
-import { collection, documentId, getDocs, limit, orderBy, query, where } from "firebase/firestore"
+import { collection, doc, documentId, getDoc, getDocs, limit, orderBy, query, where } from "firebase/firestore"
+import { httpsCallable } from "firebase/functions"
 import { useCallback, useEffect, useState } from "react"
 
 import { db } from "@/lib/firebase"
+import { functions } from "@/lib/users"
 
 /**
  * Top hymns from the anonymous hymn counters the mobile and web app send while the "Hymn counters" switch is on
@@ -67,39 +69,41 @@ export function useTopHymns(version: number) {
 }
 
 /**
- * Most liked hymns right now: the likes saved on signed-in accounts (`users/{uid}.favorites`), tallied per hymn.
- * Guests' likes stay on their phone and aren't included. Reads every user doc once per load (one read each), so
- * keep an eye on it if accounts grow into the tens of thousands.
+ * Most liked hymns right now: the likes saved on signed-in accounts (`users/{uid}.favorites`), tallied per hymn by
+ * the syncLikeCounts Cloud Function into `likeCounts/summary`. Guests' likes stay on their phone and aren't
+ * included. One read, plus the titles of the hymns that made the list. `null` until it has been counted once
+ * (Recount on the card, owners and admins).
  */
 export type LikedRow = { id: string; count: number }
 
-async function loadMostLiked(): Promise<{ rows: LikedRow[]; titles: Record<string, string>; accounts: number }> {
-  const snap = await getDocs(collection(db, "users"))
-  const counts = new Map<string, number>()
-  let accounts = 0
-  for (const d of snap.docs) {
-    const favs = d.get("favorites")
-    if (!Array.isArray(favs) || favs.length === 0) continue
-    accounts++
-    for (const id of new Set(favs.filter((x): x is string => typeof x === "string"))) counts.set(id, (counts.get(id) ?? 0) + 1)
-  }
-  const rows = top(counts)
+async function loadMostLiked(): Promise<{ rows: LikedRow[]; titles: Record<string, string>; accounts: number } | null> {
+  const summary = await getDoc(doc(db, "likeCounts", "summary"))
+  if (!summary.exists()) return null
+  const hymns = (summary.get("hymns") ?? {}) as Record<string, number>
+  const rows = top(new Map(Object.entries(hymns).filter(([, n]) => typeof n === "number")))
   const titles: Record<string, string> = {}
   const ids = rows.map((r) => r.id)
   for (let i = 0; i < ids.length; i += 30) {
     const t = await getDocs(query(collection(db, "hymns"), where(documentId(), "in", ids.slice(i, i + 30))))
     t.docs.forEach((d) => (titles[d.id] = (d.get("title") as string) || "Untitled"))
   }
-  return { rows, titles, accounts }
+  return { rows, titles, accounts: Number(summary.get("accounts")) || 0 }
+}
+
+/** Counts every account's likes again from scratch (Cloud Function; owners and admins). */
+export async function recountLikes() {
+  const res = await httpsCallable<void, { accounts: number; hymns: number }>(functions, "recountLikes")()
+  return res.data
 }
 
 export function useMostLiked(version: number) {
-  const [state, setState] = useState<{ data: Awaited<ReturnType<typeof loadMostLiked>> | null; error: Error | null }>({ data: null, error: null })
+  // data: undefined while loading, null when likes haven't been counted yet.
+  const [state, setState] = useState<{ data: Awaited<ReturnType<typeof loadMostLiked>> | undefined; error: Error | null }>({ data: undefined, error: null })
   useEffect(() => {
     let live = true
     loadMostLiked()
       .then((data) => live && setState({ data, error: null }))
-      .catch((error: Error) => live && setState({ data: null, error }))
+      .catch((error: Error) => live && setState({ data: undefined, error }))
     return () => {
       live = false
     }

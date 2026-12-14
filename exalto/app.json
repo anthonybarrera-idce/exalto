@@ -3,7 +3,7 @@
     "name": "Exalto",
     "owner": "idcelgin",
     "slug": "IDCHimnos",
-    "version": "3.1.1",
+    "version": "3.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "exalto",
@@ -48,6 +48,16 @@
               "scheme": "https",
               "host": "exalto.app",
               "pathPrefix": "/hymn/"
+            },
+            {
+              "scheme": "https",
+              "host": "exalto.app",
+              "path": "/abrir"
+            },
+            {
+              "scheme": "https",
+              "host": "exalto.app",
+              "path": "/open"
             }
           ],
           "category": [
@@ -96,7 +106,15 @@
       ],
       "expo-font",
       "expo-status-bar",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#3C2E1E",
+          "defaultChannel": "announcements"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -11,6 +11,7 @@ import { HymnEditorPage } from "@/pages/hymn-editor"
 import { HymnalsPage } from "@/pages/hymnals"
 import { HymnsPage } from "@/pages/hymns"
 import { LoginPage } from "@/pages/login"
+import { NotificationsPage } from "@/pages/notifications"
 import { StudioAccessPage } from "@/pages/studio-access"
 import { TeamPage } from "@/pages/team"
 import { UsersPage } from "@/pages/users"
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="audit-log" element={<AuditLogPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="composer-requests" element={<ComposerRequestsPage />} />
+          <Route path="notifications" element={<NotificationsPage />} />
           <Route path="studio-access" element={<StudioAccessPage />} />
           <Route path="features" element={<FeaturesPage />} />
           <Route path="settings" element={<TeamPage />} />

@@ -9,7 +9,7 @@ import {
   writeBatch,
   type DocumentData,
 } from "firebase/firestore"
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 
 import { auth, db } from "@/lib/firebase"
 import type { AuditEntry, Hymn, HymnStatus } from "@/lib/types"
@@ -38,18 +38,32 @@ function toHymn(id: string, d: DocumentData): Hymn {
 
 type Live<T> = { data: T; loading: boolean; error: Error | null }
 
-export function useHymns(): Live<Hymn[]> {
-  const [state, setState] = useState<Live<Hymn[]>>({ data: [], loading: true, error: null })
-  useEffect(
-    () =>
-      onSnapshot(
-        query(hymnsCol, orderBy("title")),
-        (snap) => setState({ data: snap.docs.map((d) => toHymn(d.id, d.data())), loading: false, error: null }),
-        (error) => setState((s) => ({ ...s, loading: false, error })),
-      ),
-    [],
+// Every hymn, shared by the pages that list them (Hymns, Hymnals) and kept open while the admin is, so moving
+// between pages doesn't read all the hymns again: only the ones that change. Stopped on an error (signed out,
+// refused) and started again by the next page that asks.
+let hymnsState: Live<Hymn[]> = { data: [], loading: true, error: null }
+let stopHymns: (() => void) | null = null
+const hymnsListeners = new Set<() => void>()
+
+function subscribeHymns(listener: () => void) {
+  hymnsListeners.add(listener)
+  stopHymns ??= onSnapshot(
+    query(hymnsCol, orderBy("title")),
+    (snap) => {
+      hymnsState = { data: snap.docs.map((d) => toHymn(d.id, d.data())), loading: false, error: null }
+      hymnsListeners.forEach((l) => l())
+    },
+    (error) => {
+      hymnsState = { ...hymnsState, loading: false, error }
+      stopHymns = null
+      hymnsListeners.forEach((l) => l())
+    },
   )
-  return state
+  return () => void hymnsListeners.delete(listener)
+}
+
+export function useHymns(): Live<Hymn[]> {
+  return useSyncExternalStore(subscribeHymns, () => hymnsState)
 }
 
 export function useHymn(id: string | undefined): Live<Hymn | null> {

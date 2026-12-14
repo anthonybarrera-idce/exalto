@@ -45,7 +45,7 @@ const PlaylistsContext = createContext<PlaylistsState | null>(null);
  * playlists are copied into the account and then cleared from the phone, so they aren't copied again.
  */
 export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, needsVerification, requireVerified } = useAuth();
   const uid = user?.uid;
   const [guest, setGuest] = useState<Playlist[]>([]);
   const guestRef = useRef(guest);
@@ -82,13 +82,14 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
 
   // Copy the guest playlists into the account once both are known, then clear them from the phone.
   useEffect(() => {
-    if (!uid || remote === null || !guestRef.current.length) return;
+    // Waits for a confirmed email, like every other write to the account.
+    if (!uid || needsVerification || remote === null || !guestRef.current.length) return;
     const have = new Set(remote.map((p) => p.id));
     const missing = guestRef.current.filter((p) => !have.has(p.id));
     Promise.all(missing.map((p) => savePlaylist(uid, p, { isNew: true })))
       .then(() => applyGuest([]))
       .catch(() => {});
-  }, [uid, remote, guest, applyGuest]);
+  }, [uid, remote, guest, applyGuest, needsVerification]);
 
   const playlists = uid ? (remote ?? []) : guest;
   const listsRef = useRef(playlists);
@@ -99,6 +100,7 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
     (next: Playlist, opts: { isNew?: boolean } = {}) => {
       const stamped = { ...next, updatedAt: Date.now() };
       if (uid) {
+        if (!requireVerified()) return;
         const cur = remoteRef.current ?? [];
         setRemote(opts.isNew ? [...cur, stamped] : cur.map((p) => (p.id === next.id ? stamped : p)));
         savePlaylist(uid, stamped, opts).catch(() => {});
@@ -107,13 +109,15 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
         applyGuest(opts.isNew ? [...cur, stamped] : cur.map((p) => (p.id === next.id ? stamped : p)));
       }
     },
-    [uid, applyGuest],
+    [uid, applyGuest, requireVerified],
   );
 
   const get = useCallback((id: string) => listsRef.current.find((p) => p.id === id), []);
 
   const create = useCallback(
     (name: string, opts: { description?: string; hymnIds?: string[] } = {}) => {
+      // '' = not created (the account's email isn't confirmed yet; requireVerified asked them to).
+      if (uid && !requireVerified()) return '';
       const now = Date.now();
       const list: Playlist = {
         id: newPlaylistId(),
@@ -126,7 +130,7 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
       write(list, { isNew: true });
       return list.id;
     },
-    [write],
+    [write, uid, requireVerified],
   );
 
   const edit = useCallback(
@@ -150,13 +154,14 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
   const remove = useCallback(
     (id: string) => {
       if (uid) {
+        if (!requireVerified()) return;
         setRemote((cur) => (cur ?? []).filter((p) => p.id !== id));
         deletePlaylist(uid, id).catch(() => {});
       } else {
         applyGuest(guestRef.current.filter((p) => p.id !== id));
       }
     },
-    [uid, applyGuest],
+    [uid, applyGuest, requireVerified],
   );
 
   const addHymn = useCallback((id: string, hymnId: string) => edit(id, (p) => ({ ...p, hymnIds: [...p.hymnIds, hymnId] })), [edit]);
@@ -195,6 +200,7 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
       pickerHymn,
       openPicker: (hymn) => {
         setMenuHymn(null);
+        if (uid && !requireVerified()) return;
         setPickerHymn(hymn);
       },
       closePicker: () => setPickerHymn(null),
@@ -207,7 +213,7 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
       },
       closeMenu: () => setMenuHymn(null),
     }),
-    [playlists, uid, create, update, remove, addHymn, removeAt, removeHymn, move, pickerHymn, menuHymn, menuExtra],
+    [playlists, uid, requireVerified, create, update, remove, addHymn, removeAt, removeHymn, move, pickerHymn, menuHymn, menuExtra],
   );
   return <PlaylistsContext.Provider value={value}>{children}</PlaylistsContext.Provider>;
 }
