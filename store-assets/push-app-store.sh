@@ -19,10 +19,13 @@
 #                          checks they already exist on the listing and stops if not.
 #                          Set LOCALE_EN= (empty) to upload Spanish only.
 #   DRY_RUN=1              Only build the upload folders and print them; no network calls.
+#   SCREENSHOTS_ONLY=1     Upload only the screenshots; leave all listing text as it is.
+#   VERSION=x.y.z          Version to edit (default: the version in exalto/app.json).
 set -euo pipefail
 
 APP_ID="com.iglesiadecristoenelgin.idchimnos"
-VERSION="3.0.0"
+# Version to edit: the app.json version unless VERSION is set.
+VERSION="${VERSION:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["expo"]["version"])' "$(dirname "$0")/../exalto/app.json")}"
 LOCALE_ES="${LOCALE_ES:-es-MX}"
 LOCALE_EN="${LOCALE_EN-en-US}"
 PAIRS=("$LOCALE_ES:es"); [[ -n "$LOCALE_EN" ]] && PAIRS+=("$LOCALE_EN:en")
@@ -41,7 +44,7 @@ for pair in "${PAIRS[@]}"; do
   # Full listing text for this language, when store-assets/metadata/<locale>/ exists
   # (description, keywords, subtitle, URLs…). Files there win over the release notes above.
   if [[ -d "$HERE/metadata/$loc" ]]; then cp "$HERE/metadata/$loc"/*.txt "$WORK/metadata/$loc/"; fi
-  for f in "$SHOTS/$src"/0*.jpg; do
+  for f in "$SHOTS/$src"/[0-9][0-9].jpg; do
     cp "$f" "$WORK/screenshots/$loc/$(basename "$f")"
   done
 done
@@ -105,7 +108,7 @@ fastlane deliver \
   --api_key_path "$WORK/api_key.json" \
   --app_identifier "$APP_ID" --platform ios \
   --app_version "$VERSION" --skip_app_version_update false \
-  --metadata_path "$WORK/metadata" \
+  --metadata_path "$WORK/metadata" --skip_metadata "$([[ "${SCREENSHOTS_ONLY:-0}" == "1" ]] && echo true || echo false)" \
   --screenshots_path "$WORK/screenshots" --overwrite_screenshots true \
   --skip_binary_upload true \
   --submit_for_review false --automatic_release false \
