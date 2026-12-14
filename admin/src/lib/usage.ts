@@ -65,3 +65,44 @@ export function useTopHymns(version: number) {
   useEffect(run, [run, version])
   return state
 }
+
+/**
+ * Most liked hymns right now: the likes saved on signed-in accounts (`users/{uid}.favorites`), tallied per hymn.
+ * Guests' likes stay on their phone and aren't included. Reads every user doc once per load (one read each), so
+ * keep an eye on it if accounts grow into the tens of thousands.
+ */
+export type LikedRow = { id: string; count: number }
+
+async function loadMostLiked(): Promise<{ rows: LikedRow[]; titles: Record<string, string>; accounts: number }> {
+  const snap = await getDocs(collection(db, "users"))
+  const counts = new Map<string, number>()
+  let accounts = 0
+  for (const d of snap.docs) {
+    const favs = d.get("favorites")
+    if (!Array.isArray(favs) || favs.length === 0) continue
+    accounts++
+    for (const id of new Set(favs.filter((x): x is string => typeof x === "string"))) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  const rows = top(counts)
+  const titles: Record<string, string> = {}
+  const ids = rows.map((r) => r.id)
+  for (let i = 0; i < ids.length; i += 30) {
+    const t = await getDocs(query(collection(db, "hymns"), where(documentId(), "in", ids.slice(i, i + 30))))
+    t.docs.forEach((d) => (titles[d.id] = (d.get("title") as string) || "Untitled"))
+  }
+  return { rows, titles, accounts }
+}
+
+export function useMostLiked(version: number) {
+  const [state, setState] = useState<{ data: Awaited<ReturnType<typeof loadMostLiked>> | null; error: Error | null }>({ data: null, error: null })
+  useEffect(() => {
+    let live = true
+    loadMostLiked()
+      .then((data) => live && setState({ data, error: null }))
+      .catch((error: Error) => live && setState({ data: null, error }))
+    return () => {
+      live = false
+    }
+  }, [version])
+  return state
+}

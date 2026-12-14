@@ -1,4 +1,4 @@
-import { AlertCircle, BookOpen, Inbox, RefreshCw, UserCheck, Users } from "lucide-react"
+import { AlertCircle, BookOpen, Heart, Inbox, RefreshCw, UserCheck, Users } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router"
 
@@ -11,7 +11,7 @@ import { useHymnals } from "@/lib/hymnals"
 import { useAuditLog } from "@/lib/hymns"
 import { useFeatures } from "@/lib/features"
 import { useDashboardStats, useHymnalCounts, type DailyStat, type WeekCount } from "@/lib/stats"
-import { useTopHymns, type UsageKind, type UsageRange } from "@/lib/usage"
+import { useMostLiked, useTopHymns, type UsageKind, type UsageRange } from "@/lib/usage"
 import type { HymnStatus } from "@/lib/types"
 
 const fmt = new Intl.NumberFormat("en")
@@ -202,12 +202,13 @@ function TopHymnsCard({ version }: { version: number }) {
             {on ? "Switch" : "Turn on"} in Features
           </Link>
         </CardDescription>
-        <CardAction className="flex flex-wrap justify-end gap-2">
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {/* Below the header, not in CardAction: in a half-width card the two controls squeezed the title into a narrow column. */}
+        <div className="flex flex-wrap gap-2">
           <Segmented label="What to rank by" value={kind} options={KIND_LABEL} onChange={setKind} />
           <Segmented label="Time range" value={range} options={RANGE_LABEL} onChange={setRange} />
-        </CardAction>
-      </CardHeader>
-      <CardContent>
+        </div>
         {top.error ? (
           <p className="text-sm text-muted-foreground">The counters aren't readable yet. They start once the new rules are deployed.</p>
         ) : !top.data ? (
@@ -223,6 +224,52 @@ function TopHymnsCard({ version }: { version: number }) {
                 <span className="text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
                 <Link to={`/hymns/${r.id}`} className="truncate underline-offset-4 hover:underline">
                   {top.data!.titles[r.id] ?? "Removed hymn"}
+                </Link>
+                <div className="h-2 rounded-full bg-muted">
+                  <div className="h-full rounded-full bg-primary" style={{ width: `${(r.count / rows[0].count) * 100}%`, minWidth: 4 }} />
+                </div>
+                <span className="text-right tabular-nums text-muted-foreground">{fmt.format(r.count)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Hymns liked on the most signed-in accounts (lib/usage.ts useMostLiked). */
+function MostLikedCard({ version }: { version: number }) {
+  const liked = useMostLiked(version)
+  const rows = liked.data?.rows ?? []
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Heart className="size-4 text-muted-foreground" /> Most liked hymns
+        </CardTitle>
+        <CardDescription>
+          {liked.data
+            ? `Likes saved on ${plural(liked.data.accounts, "account")}. Guests' likes stay on their phone and aren't counted.`
+            : "Likes saved on signed-in accounts."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {liked.error ? (
+          <p className="text-sm text-muted-foreground">Couldn't load likes: {liked.error.message}</p>
+        ) : !liked.data ? (
+          <Skeleton className="h-40" />
+        ) : rows.length === 0 ? (
+          <p className="flex h-28 items-center justify-center rounded-md border border-dashed px-6 text-center text-sm text-muted-foreground">
+            No liked hymns on accounts yet.
+          </p>
+        ) : (
+          <ol className="flex flex-col gap-2.5">
+            {rows.map((r, i) => (
+              <li key={r.id} className="grid grid-cols-[1.5rem_minmax(0,14rem)_1fr_3.5rem] items-center gap-3 text-sm">
+                <span className="text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
+                <Link to={`/hymns/${r.id}`} className="truncate underline-offset-4 hover:underline">
+                  {liked.data!.titles[r.id] ?? "Removed hymn"}
                 </Link>
                 <div className="h-2 rounded-full bg-muted">
                   <div className="h-full rounded-full bg-primary" style={{ width: `${(r.count / rows[0].count) * 100}%`, minWidth: 4 }} />
@@ -351,7 +398,10 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      <TopHymnsCard version={version} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <TopHymnsCard version={version} />
+        <MostLikedCard version={version} />
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         <Card>
