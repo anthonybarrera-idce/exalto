@@ -58,34 +58,41 @@ type Block =
   | { kind: "button"; label: string; href: string }
   | { kind: "fallback"; intro: string; href: string }
 
+// Gmail's app in dark mode inverts every colour, which turns these dark emails light. Two known workarounds keep
+// them dark there: backgrounds also set as a one-colour gradient (Gmail leaves background images alone), and text
+// wrapped in two blend layers that undo Gmail's inversion. Both only take effect in Gmail (the `u + .body` rule).
+const bg = (c: string) => `background-color:${c};background-image:linear-gradient(${c},${c});`
+const keep = (html: string) => `<span class="gs"><span class="gd">${html}</span></span>`
+const GMAIL_DARK = `<style>u + .body .gs{background:#000;mix-blend-mode:screen;}u + .body .gd{background:#000;mix-blend-mode:difference;}</style>`
+
 function blockHtml(b: Block): string {
   switch (b.kind) {
     case "hello":
-      return `<p style="margin:0 0 14px;font-size:17px;font-weight:700;color:#F0E0D1;">${escapeHtml(b.text)}</p>`
+      return `<p style="margin:0 0 14px;font-size:17px;font-weight:700;color:#F0E0D1;">${keep(escapeHtml(b.text))}</p>`
     case "p":
-      return `<p style="margin:0 0 20px;font-size:16px;line-height:24px;color:#D8C9BA;">${escapeHtml(b.text)}</p>`
+      return `<p style="margin:0 0 20px;font-size:16px;line-height:24px;color:#D8C9BA;">${keep(escapeHtml(b.text))}</p>`
     case "emphasis":
-      return `<p style="margin:0 0 22px;font-size:16px;line-height:24px;font-weight:600;color:#F0E0D1;">${escapeHtml(b.text)}</p>`
+      return `<p style="margin:0 0 22px;font-size:16px;line-height:24px;font-weight:600;color:#F0E0D1;">${keep(escapeHtml(b.text))}</p>`
     case "small":
-      return `<p style="margin:0 0 24px;font-size:13px;line-height:19px;color:#958A7F;">${escapeHtml(b.text)}</p>`
+      return `<p style="margin:0 0 24px;font-size:13px;line-height:19px;color:#958A7F;">${keep(escapeHtml(b.text))}</p>`
     case "perks":
-      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;background:#2E2419;border-radius:12px;"><tr><td style="padding:16px 18px;">
-        <p style="margin:0 0 10px;font-size:15px;font-weight:700;color:#F0E0D1;">${escapeHtml(b.title)}</p>
+      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;${bg("#2E2419")}border-radius:12px;"><tr><td style="padding:16px 18px;">
+        <p style="margin:0 0 10px;font-size:15px;font-weight:700;color:#F0E0D1;">${keep(escapeHtml(b.title))}</p>
         ${b.items
           .map(
             (i) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 6px;"><tr>
-          <td valign="top" style="padding:8px 10px 0 0;"><div style="width:7px;height:7px;border-radius:4px;background:#04C1FF;"></div></td>
-          <td style="font-size:15px;line-height:22px;color:#D8C9BA;">${escapeHtml(i)}</td></tr></table>`,
+          <td valign="top" style="padding:8px 10px 0 0;"><div style="width:7px;height:7px;border-radius:4px;${bg("#04C1FF")}"></div></td>
+          <td style="font-size:15px;line-height:22px;color:#D8C9BA;">${keep(escapeHtml(i))}</td></tr></table>`,
           )
           .join("")}
       </td></tr></table>`
     case "button":
-      return `<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:4px auto 4px;"><tr><td style="border-radius:999px;background:#04C1FF;">
-        <a href="${escapeHtml(b.href)}" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#04131B;text-decoration:none;border-radius:999px;">${escapeHtml(b.label)}</a>
+      return `<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:4px auto 4px;"><tr><td style="border-radius:999px;${bg("#0B76A3")}">
+        <a href="${escapeHtml(b.href)}" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:999px;">${escapeHtml(b.label)}</a>
       </td></tr></table>`
     case "fallback":
-      return `<p style="margin:28px 0 6px;font-size:13px;line-height:19px;color:#958A7F;">${escapeHtml(b.intro)}</p>
-      <p style="margin:0 0 24px;font-size:12px;line-height:18px;word-break:break-all;"><a href="${escapeHtml(b.href)}" style="color:#04C1FF;">${escapeHtml(b.href)}</a></p>`
+      return `<p style="margin:28px 0 6px;font-size:13px;line-height:19px;color:#958A7F;">${keep(escapeHtml(b.intro))}</p>
+      <p style="margin:0 0 24px;font-size:12px;line-height:18px;word-break:break-all;"><a href="${escapeHtml(b.href)}" style="color:#04C1FF;">${keep(escapeHtml(b.href))}</a></p>`
   }
 }
 
@@ -107,20 +114,20 @@ const FOOTER = { es: "Exalto · Himnario digital", en: "Exalto · Digital hymnal
 function layout(locale: Locale, subject: string, blocks: Block[]) {
   const html = `<!DOCTYPE html>
 <html lang="${locale}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>${escapeHtml(subject)}</title></head>
-<body style="margin:0;padding:0;background:#0F0A05;color:#F0E0D1;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0F0A05;padding:32px 12px;">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>${escapeHtml(subject)}</title>${GMAIL_DARK}</head>
+<body class="body" style="margin:0;padding:0;${bg("#0F0A05")}color:#F0E0D1;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="${bg("#0F0A05")}padding:32px 12px;">
 <tr><td align="center">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#1A120A;border-radius:18px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-    <tr><td style="background:#221A11;padding:28px 32px;text-align:center;border-bottom:1px solid #3A2C20;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;${bg("#1A120A")}border-radius:18px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <tr><td style="${bg("#221A11")}padding:28px 32px;text-align:center;border-bottom:1px solid #3A2C20;">
       <img src="${LOGO}" width="56" height="56" alt="Exalto" style="display:inline-block;border:0;border-radius:14px;">
-      <div style="color:#F0E0D1;font-size:15px;font-weight:700;letter-spacing:3px;margin-top:10px;">EXALTO</div>
+      <div style="color:#F0E0D1;font-size:15px;font-weight:700;letter-spacing:3px;margin-top:10px;">${keep("EXALTO")}</div>
     </td></tr>
     <tr><td style="padding:32px 32px 8px;">
       ${blocks.map(blockHtml).join("\n      ")}
     </td></tr>
     <tr><td style="padding:16px 32px 24px;border-top:1px solid #3A2C20;text-align:center;font-size:12px;color:#958A7F;">
-      ${FOOTER[locale]} · <a href="https://exalto.app" style="color:#958A7F;">exalto.app</a>
+      ${keep(`${FOOTER[locale]} · <a href="https://exalto.app" style="color:#958A7F;">exalto.app</a>`)}
     </td></tr>
   </table>
 </td></tr>
@@ -245,9 +252,12 @@ export type TestEmail = "welcome" | "welcomeConfirm" | "verify"
  * is for that same address. Admin → Users → Test emails.
  */
 export async function sendTestEmail(to: string, name: string, kind: TestEmail, locale: Locale) {
-  const link = kind === "welcome" ? undefined : await verificationLink(to, locale)
+  // A real link needs an Exalto account for `to` and Google Cloud credentials; without them, a sample link that
+  // shows the design but doesn't verify anything.
+  const sample = `${ACTION_PAGE}?mode=verifyEmail&oobCode=SAMPLE&lang=${locale}`
+  const link = kind === "welcome" ? undefined : await verificationLink(to, locale).catch(() => sample)
   const mail = kind === "verify" ? verificationEmail(locale, name, link!) : welcomeEmail(locale, name, link)
-  await mailer().sendMail({ from: FROM, replyTo: REPLY_TO, to, subject: `[Test] ${mail.subject}`, html: mail.html, text: mail.text })
+  await mailer().sendMail({ from: FROM, replyTo: REPLY_TO, to, subject: `[Test ${new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}] ${mail.subject}`, html: mail.html, text: mail.text })
 }
 
 /** Sends the verification email to this account. Throws if it has no email or Gmail refuses. */
