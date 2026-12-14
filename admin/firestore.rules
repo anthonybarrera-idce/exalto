@@ -137,6 +137,13 @@ service cloud.firestore {
 
     // Nightly totals for the admin Dashboard (`stats/{YYYY-MM-DD}`: counts only, no people), written by the
     // dailyStats Cloud Function with the Admin SDK.
+    // The app catalog (published hymns in a few chunk docs, plus `meta` with their versions). Written only by the
+    // syncHymnToCatalog / rebuildCatalog functions; public like published hymns, so guests can read it.
+    match /catalog/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /stats/{day} {
       allow read: if isAdmin();
       allow write: if false;

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, EyeOff, MoreHorizontal, Pencil, Plus, Search, Trash2, Upload } from "lucide-react"
+import { ChevronLeft, ChevronRight, EyeOff, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Upload } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 import { toast } from "sonner"
@@ -28,7 +28,8 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { canEditContent, useAuth } from "@/lib/auth"
+import { canEditContent, canManageTeam, useAuth } from "@/lib/auth"
+import { rebuildCatalog } from "@/lib/catalog"
 import { formatWhen } from "@/lib/format"
 import { hymnalName, isOfficial, useHymnals } from "@/lib/hymnals"
 import { deleteHymn, setHymnStatus, useHymns } from "@/lib/hymns"
@@ -50,6 +51,7 @@ export function HymnsPage() {
   const { data, loading, error } = useHymns()
   const hymnals = useHymnals()
   const { role } = useAuth()
+  const [rebuilding, setRebuilding] = useState(false)
   const canEdit = canEditContent(role)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -101,6 +103,26 @@ export function HymnsPage() {
       actions={
         canEdit && (
           <>
+            {canManageTeam(role) && (
+              <Button
+                variant="outline"
+                disabled={rebuilding}
+                title="Copies every published hymn into the catalog the app loads. It updates itself; use this once after deploying, or if the app looks out of date."
+                onClick={async () => {
+                  setRebuilding(true)
+                  try {
+                    const r = await rebuildCatalog()
+                    toast.success(`App catalog rebuilt: ${r.hymns} hymns.`)
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Something went wrong.")
+                  } finally {
+                    setRebuilding(false)
+                  }
+                }}
+              >
+                <RefreshCw className={rebuilding ? "animate-spin" : undefined} /> Rebuild app catalog
+              </Button>
+            )}
             <Button variant="outline" disabled title="Coming next">
               <Upload /> Import
             </Button>

@@ -18,6 +18,9 @@ can't read.
 
 Shared things to check:
 - **Firestore data shapes:** `hymns`, `hymnals`, `users`, `handles`, `studioAccess`, `auditLog`, composer requests.
+  - `catalog/*` (published hymns in chunk docs + `catalog/meta` versions) is written only by the `syncHymnToCatalog` /
+    `rebuildCatalog` functions and read by the mobile app. Hymn fields the app shows come from it, so a new hymn field the
+    app needs just works; a field that must stay out of the app goes in `CATALOG_SKIP` in `admin/functions/src/index.ts`.
   - Who reads and writes them: the mobile app (`exalto/src/lib`, `exalto/src/context`), the admin (`admin/src/lib`) and Studio (`studio/src/renderer/src/lib`).
   - A new or renamed field needs the writers, the readers, and the types in each app.
 - **Hymn fields:** number vs. display label, hymnal, status, lyrics sections, recordings (`audioUri`, `acapellaUri`), `practice`, `ownerUid`.

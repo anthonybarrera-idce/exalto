@@ -9,9 +9,11 @@
  */
 import { initializeApp } from "firebase-admin/app"
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth"
-import { FieldValue, getFirestore } from "firebase-admin/firestore"
+import { FieldPath, FieldValue, getFirestore, type DocumentData } from "firebase-admin/firestore"
 import { getStorage } from "firebase-admin/storage"
 import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https"
+import { onDocumentWritten } from "firebase-functions/v2/firestore"
+import { logger } from "firebase-functions/v2"
 import { onSchedule } from "firebase-functions/v2/scheduler"
 
 initializeApp()
@@ -361,3 +363,77 @@ export const dailyStats = onSchedule(
     })
   },
 )
+
+/**
+ * The app catalog: every published hymn, copied into a few `catalog/hymns-NN` docs so the mobile and web app can
+ * load the whole hymnal in ~16 reads instead of one read per hymn, and `catalog/meta` with each chunk's version so
+ * a launch with nothing new costs 1 read. Kept up to date here, from every write to `hymns` (admin, Studio and the
+ * app's editor alike), so none of them write it. Read by exalto/src/context/hymns-context.tsx.
+ *
+ * Chunk docs: `{ hymns: { [hymnId]: <hymn fields> }, updatedAt }`. Meta: `{ chunks: { [chunkId]: version }, updatedAt }`.
+ * A hymn always lands in the same chunk (a hash of its id). Changing CATALOG_CHUNKS needs `rebuildCatalog` afterwards.
+ */
+const CATALOG_CHUNKS = 16
+/** Kept out of the catalog: bookkeeping the app doesn't show. */
+const CATALOG_SKIP = new Set(["status", "createdAt", "createdBy", "updatedAt", "updatedBy"])
+const catalog = db.collection("catalog")
+const catalogMeta = catalog.doc("meta")
+
+function chunkOf(hymnId: string) {
+  // FNV-1a: stable across deploys and runtimes.
+  let h = 0x811c9dc5
+  for (let i = 0; i < hymnId.length; i++) h = Math.imul(h ^ hymnId.charCodeAt(i), 0x01000193)
+  return `hymns-${String((h >>> 0) % CATALOG_CHUNKS).padStart(2, "0")}`
+}
+
+function catalogEntry(d: DocumentData) {
+  return Object.fromEntries(Object.entries(d).filter(([k]) => !CATALOG_SKIP.has(k)))
+}
+
+export const syncHymnToCatalog = onDocumentWritten(
+  { document: "hymns/{hymnId}", region: "us-central1", maxInstances: 10, retry: true },
+  async (event) => {
+    const id = event.params.hymnId
+    // Read the hymn as it is now rather than trusting the event: events can arrive out of order.
+    const now = await db.collection("hymns").doc(id).get()
+    const published = now.exists && now.get("status") === "published"
+    const wasPublished = event.data?.before.exists && event.data.before.get("status") === "published"
+    if (!published && !wasPublished) return
+    const chunk = chunkOf(id)
+    const value = published ? catalogEntry(now.data()!) : FieldValue.delete()
+    const batch = db.batch()
+    batch.update(catalog.doc(chunk), new FieldPath("hymns", id), value, "updatedAt", FieldValue.serverTimestamp())
+    batch.set(catalogMeta, { chunks: { [chunk]: FieldValue.increment(1) }, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+    try {
+      await batch.commit()
+    } catch (e) {
+      // 5 = NOT_FOUND: the catalog hasn't been built yet (rebuildCatalog makes every chunk). Don't start a partial
+      // one: the app would take it for the whole hymnal. Until the rebuild, the app reads `hymns` as before.
+      if ((e as { code?: number }).code !== 5) throw e
+      logger.warn("Catalog chunk missing; run rebuildCatalog", { chunk, hymnId: id })
+    }
+  },
+)
+
+/**
+ * Rebuilds the whole catalog from `hymns` (one read per published hymn). Run once after the first deploy, and as a
+ * repair if the catalog ever looks wrong. Admin → Hymns → "Rebuild app catalog". Owners and admins only.
+ */
+export const rebuildCatalog = onCall(CALL_OPTIONS, async (req) => {
+  const caller = requireManager(req)
+  const snap = await db.collection("hymns").where("status", "==", "published").get()
+  const chunks = new Map<string, Record<string, DocumentData>>()
+  for (let i = 0; i < CATALOG_CHUNKS; i++) chunks.set(`hymns-${String(i).padStart(2, "0")}`, {})
+  for (const d of snap.docs) chunks.get(chunkOf(d.id))![d.id] = catalogEntry(d.data())
+  const batch = db.batch()
+  for (const [chunk, hymns] of chunks) batch.set(catalog.doc(chunk), { hymns, updatedAt: FieldValue.serverTimestamp() })
+  // Chunks left from a larger CATALOG_CHUNKS drop out of meta, so the app forgets them.
+  const old = ((await catalogMeta.get()).get("chunks") ?? {}) as Record<string, number>
+  const versions = Object.fromEntries([...chunks.keys()].map((c) => [c, (old[c] ?? 0) + 1]))
+  batch.set(catalogMeta, { chunks: versions, updatedAt: FieldValue.serverTimestamp(), rebuiltAt: FieldValue.serverTimestamp() })
+  await batch.commit()
+  const sizes = [...chunks.values()].map((h) => JSON.stringify(h).length)
+  logger.info("Catalog rebuilt", { hymns: snap.size, largestChunkBytes: Math.max(...sizes) })
+  await audit(caller.uid, actorName(caller), "catalog.rebuild", `${snap.size} hymns`)
+  return { hymns: snap.size, largestChunkBytes: Math.max(...sizes) }
+})

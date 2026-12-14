@@ -52,7 +52,7 @@ export async function setUserStatus(user: AppUser, status: UserStatus) {
 }
 
 // Role changes, invites and deletion touch Firebase Auth, so they run in Cloud Functions (admin/functions), owners and admins only.
-const functions = getFunctions(app, "us-central1")
+export const functions = getFunctions(app, "us-central1")
 if (usingEmulators) connectFunctionsEmulator(functions, "127.0.0.1", 5001)
 
 export async function setUserRole(user: Pick<AppUser, "id">, role: UserRole) {

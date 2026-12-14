@@ -3,12 +3,11 @@ export type Lang = 'es' | 'en'
 export const LANG_STORAGE_KEY = 'exalto-lang'
 
 /**
- * Outbound links. Placeholders until the store listings, the Hymn Studio
- * download and the legal/support pages exist. Replace before launch.
+ * Outbound links. The Hymn Studio download is still a placeholder.
  */
 export const LINKS = {
-  appStore: '/#download', // TODO: App Store listing URL
-  googlePlay: '/#download', // TODO: Google Play listing URL
+  appStore: 'https://apps.apple.com/us/app/exalto/id1519796034',
+  googlePlay: 'https://play.google.com/store/apps/details?id=com.iglesiadecristoenelgin.idchimnos',
   studioDownload: '/#studio', // TODO: Hymn Studio download URL (Mac and Windows)
   studioHowItWorks: '/studio',
   help: '/support',
