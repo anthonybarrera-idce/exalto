@@ -1,5 +1,4 @@
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -15,16 +14,16 @@ import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Defs, Ellipse, G, Line, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
+import { AppBackground } from '@/constants/theme';
 
 /**
  * Splash 2 · "Through the staff" (Figma: App icons & splash screens). The native splash is the mark on
- * #3C2E1E; this overlay starts as exactly that, then the brown gradient, a staff passing behind the mark
- * and the wordmark come in, and the whole thing fades away once the app is ready.
+ * the app background (#1A120A, `backgroundColor` in app.json); this overlay starts as exactly that, then a
+ * staff passing behind the mark and the wordmark come in, and the whole thing fades away into the app,
+ * which is the same colour, so nothing jumps.
  * Reduce Motion: no sliding, just fades. Native only (web opens straight into the app); on web it can be
  * previewed with `?splash` in the URL.
  */
-const TOP = '#3C2E1E';
-const BOTTOM = '#1A120A';
 /** Same size as the native splash image (`imageWidth` in app.json), so the handoff doesn't jump. */
 const MARK = 160;
 /** The splash stays at least this long, so it reads as a moment rather than a flicker. */
@@ -50,14 +49,12 @@ export function AppSplash() {
   const reduced = useReducedMotion();
   const { width, height } = useWindowDimensions();
 
-  const gradient = useSharedValue(0);
   const staff = useSharedValue(0);
   const word = useSharedValue(0);
   const all = useSharedValue(1);
 
   useEffect(() => {
     if (!enabled) return;
-    gradient.set(withTiming(1, { duration: 260, easing: EASE_OUT }));
     staff.set(withDelay(120, withTiming(1, { duration: reduced ? 300 : 700, easing: EASE_OUT })));
     word.set(withDelay(380, withTiming(1, { duration: 360, easing: EASE_OUT })));
     const done = () => {
@@ -72,10 +69,9 @@ export function AppSplash() {
       );
     }, MIN_MS);
     return () => clearTimeout(t);
-  }, [reduced, gradient, staff, word, all]);
+  }, [reduced, staff, word, all]);
 
   const allStyle = useAnimatedStyle(() => ({ opacity: all.get() }));
-  const gradientStyle = useAnimatedStyle(() => ({ opacity: gradient.get() }));
   const staffStyle = useAnimatedStyle(() => ({
     opacity: staff.get() * 0.55,
     transform: reduced ? [] : [{ translateX: (1 - staff.get()) * 28 }],
@@ -91,9 +87,6 @@ export function AppSplash() {
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       onLayout={() => SplashScreen.hideAsync().catch(() => {})}>
-      <Animated.View style={[StyleSheet.absoluteFill, gradientStyle]}>
-        <LinearGradient colors={[TOP, BOTTOM]} style={StyleSheet.absoluteFill} />
-      </Animated.View>
       <Animated.View style={[styles.staff, { top: height / 2 }, staffStyle]}>
         <Staff width={width + 80} />
       </Animated.View>
@@ -169,7 +162,7 @@ function Staff({ width }: { width: number }) {
 }
 
 const styles = StyleSheet.create({
-  root: { backgroundColor: TOP, zIndex: 1000 },
+  root: { backgroundColor: AppBackground, zIndex: 1000 },
   staff: { position: 'absolute', left: -40 },
   center: { position: 'absolute', width: MARK, height: MARK },
   mark: { width: MARK, height: MARK },
