@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "identifier": "urn:air:exalto.app:docs:llms",
+      "displayName": "Exalto",
+      "type": "text/markdown",
+      "url": "https://exalto.app/llms.txt",
+      "description": "Exalto, a free digital hymnal app for the Church of Christ in Spanish and English: what it does, where to download it, Hymn Studio, support and policies.",
+      "representativeQueries": [
+        "Spanish and English hymnal app for the Church of Christ",
+        "app to practice my voice part of a hymn",
+        "himnario digital para la Iglesia de Cristo",
+        "convert hymn slides into sheet music and practice audio"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# Exalto
+
+> Exalto is a free digital hymnal for the Church of Christ (Iglesia de Cristo), in Spanish and English. In the app you read hymn lyrics, listen to the music, practice your voice part (soprano, alto, tenor, bass) note by note, make playlists for Sunday and share hymns. Exalto Hymn Studio is the music team's desktop app: it turns a hymn's slides or PDF into a score, lyrics and practice audio. Made by Iglesia de Cristo en Elgin.
+
+Exalto es un himnario digital gratuito para la Iglesia de Cristo, en español y en inglés: lee la letra, escucha la música y ensaya tu voz con los himnos que canta tu iglesia.
+
+The site is in Spanish by default; add `?lang=en` to any page for English.
+
+## App
+
+- [Exalto on the App Store (iPhone, iPad)](https://apps.apple.com/us/app/exalto/id1519796034): free download
+- [Exalto on Google Play (Android)](https://play.google.com/store/apps/details?id=com.iglesiadecristoenelgin.idchimnos): free download
+- [Exalto on the web](https://web.exalto.app/): the same app in a browser
+- [Home page](https://exalto.app/?lang=en): what the app does, with screenshots
+
+## For music teams and composers
+
+- [Exalto Hymn Studio](https://exalto.app/studio?lang=en): desktop app that converts slides or PDFs into hymns with score, lyrics and SATB practice audio
+- [Composers](https://exalto.app/composers?lang=en): how composers publish their hymns on Exalto
+
+## Help and policies
+
+- [Support](https://exalto.app/support?lang=en): answers to common questions about Exalto and Hymn Studio
+- [Contact](https://exalto.app/contact?lang=en): questions, hymn corrections, Hymn Studio access
+- [Privacy policy](https://exalto.app/privacy?lang=en): what information the app, Hymn Studio and this site use
+- [Terms of use](https://exalto.app/terms?lang=en)

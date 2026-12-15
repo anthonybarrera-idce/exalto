@@ -541,7 +541,7 @@ function ConsentBanner({ t }: { t: Copy }) {
       aria-label={c.label}
       className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-[640px] flex-col gap-4 rounded-2xl border border-line bg-surface p-5 text-text shadow-lg sm:flex-row sm:items-center"
     >
-      <p className="text-[14px] leading-[22px] text-muted">
+      <p className="text-[14px] leading-[22px] text-text">
         {c.text}{' '}
         <a href={LINKS.privacy} className="font-semibold text-text underline underline-offset-4">
           {c.more}
