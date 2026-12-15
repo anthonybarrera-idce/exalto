@@ -36,7 +36,7 @@ import { PracticePanel } from '@/components/practice/PracticeModal';
 import { LyricsCarousel } from '@/components/player/LyricsCarousel';
 import { withChorusAfterVerses } from '@/lib/lyric-repeat';
 import { LyricColumns, lyricIndent, lyricRuns } from '@/components/player/lyric-runs';
-import { ReadingSheet } from '@/components/player/ReadingSheet';
+import { LayoutSwitch, ReadingSheet } from '@/components/player/ReadingSheet';
 import { SheetPages } from '@/components/player/SheetPages';
 import { SheetPresenter } from '@/components/player/SheetPresenter';
 import { PressScale } from '@/components/ui/press-scale';
@@ -44,11 +44,7 @@ import * as haptics from '@/lib/haptics';
 import { SoundStyleToggle } from '@/components/player/SoundStyleToggle';
 import { LINE_HEIGHT, useReadingSettings } from '@/lib/reading-settings';
 import { contentFadeIn } from '@/components/ui/transitions';
-import { PLAYER_ART_MAX, PLAYER_CONTENT_MAX, playerAreaWidth } from '@/hooks/use-desktop';
-
-// The screen width on phones; on web, the column the player sits in (desktop / tablet-size windows).
-const SCREEN_WIDTH = playerAreaWidth();
-const ARTWORK_SIZE = Math.min(SCREEN_WIDTH - 68, PLAYER_ART_MAX); // SCREEN_WIDTH - H_INSET*2 - paddingHorizontal*2, capped on wide web windows
+import { fullArtSize, PLAYER_CONTENT_MAX, usePlayerAreaWidth, useWideIPad } from '@/hooks/use-desktop';
 
 /** Shares the hymn's page on exalto.app, which shows the lyrics and links to the app. */
 function shareHymn(hymn: { id: string; title: string }) {
@@ -104,6 +100,8 @@ function AudioView({ onClose, artScrollY }: FullPlayerProps & { artScrollY?: Sha
   const [trackWidth, setTrackWidth] = useState(0);
   const { canSave, isLiked, toggleLike } = useLike(currentHymn?.id);
   const { t } = useLocale();
+  // Same size as PlayerModal's floating artwork, which covers this placeholder.
+  const artSize = fullArtSize(usePlayerAreaWidth());
 
   if (!currentHymn) return null;
 
@@ -124,7 +122,7 @@ function AudioView({ onClose, artScrollY }: FullPlayerProps & { artScrollY?: Sha
       scrollEventThrottle={16}
       contentContainerStyle={styles.audioScroll}>
       {/* Transparent placeholder — floating artwork in PlayerModal covers this */}
-      <View style={styles.artwork} />
+      <View style={[styles.artwork, { width: artSize, height: artSize }]} />
 
       {/* Title + artist + like */}
       <View style={styles.titleBlock}>
@@ -379,6 +377,8 @@ export function FullPlayer({ onClose, dragGesture, artScrollY }: RootProps) {
   const viewingSheet = readingLayout === 'sheet' && !!sheetPages?.length;
   const [readingOpen, setReadingOpen] = useState(false);
   const [presenting, setPresenting] = useState(false);
+  // iPad: Scroll / Slides / Sheet music right in the top bar while reading (phones use the Reading sheet).
+  const showLayoutSwitch = useWideIPad() && reading && !!currentHymn?.lyrics?.length;
   const showTopBar = modes.length > 1 || mode === 'audio' || webClose || reading;
 
   const header = (
@@ -394,6 +394,7 @@ export function FullPlayer({ onClose, dragGesture, artScrollY }: RootProps) {
       {showTopBar ? (
         <View style={[styles.topBar, reading && styles.topBarReading]}>
           <ModeSwitcher variant="inline" modes={modes} />
+          {showLayoutSwitch ? <LayoutSwitch hasSheet={!!sheetPages?.length} compact /> : null}
 
           <View style={{ flex: 1 }} />
 
@@ -512,8 +513,6 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   artwork: {
-    width: ARTWORK_SIZE,
-    height: ARTWORK_SIZE,
     alignSelf: 'center',
   },
   titleBlock: {

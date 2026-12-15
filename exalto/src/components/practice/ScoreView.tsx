@@ -7,8 +7,11 @@ import { measureMeters, VOICES, type PracticeData, type PracticeNote, type Voice
 import { shapeOf, shapePath, stemAnchor } from '@/lib/shape-notes';
 
 /** Draws practice.json as one long grand staff that scrolls sideways (no MusicXML renderer). */
-/** Space per beat (drawing units). Adjustable in the practice tool; wider keeps lyric syllables apart. */
-export const SPACING = { min: 28, max: 76, step: 6, default: 40 };
+/**
+ * Space per beat (drawing units). Adjustable in the practice tool; wider keeps lyric syllables apart, so it
+ * starts at the widest on iPhone and iPad.
+ */
+export const SPACING = { min: 28, max: 76, step: 6, default: 76 };
 const GAP = 8; // staff line spacing
 const STEP = GAP / 2;
 const SHAPE_W = 11; // seven-shape notehead size (drawing units)

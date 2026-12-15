@@ -24,6 +24,7 @@ import * as haptics from '@/lib/haptics';
 import type { StringKey } from '@/i18n/strings';
 import { loadPractice, measureAt, VOICES, type PracticeData, type PracticeNote, type Voice } from '@/lib/practice';
 import { PracticePlayer, startNote, type Sound } from '@/lib/practice-audio';
+import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 const SHAPES_KEY = 'exalto.practice.shapeNotes';
 const SPACING_KEY = 'exalto.practice.spacing';
@@ -67,7 +68,7 @@ type Props = { visible: boolean; onClose: () => void; hymnId: string; title: str
 
 export function PracticeModal({ visible, onClose, ...rest }: Props) {
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+    <Modal supportedOrientations={ALL_ORIENTATIONS} visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       {/* Inside a Modal, Android needs its own gesture root for the score's drag to work. */}
       <GestureHandlerRootView style={{ flex: 1 }}>{visible ? <Practice onClose={onClose} {...rest} /> : null}</GestureHandlerRootView>
     </Modal>
@@ -605,7 +606,7 @@ function SoundMenu({
         <ThemedText style={styles.chipText}>{t(current.label)}</ThemedText>
         <ChevronDown size={14} color={Palette.muted} />
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal supportedOrientations={ALL_ORIENTATIONS} visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         {/* The backdrop's close target sits behind the menu as a sibling, so menu items aren't nested in it. */}
         <View style={styles.menuBackdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel={t('player.close')} />

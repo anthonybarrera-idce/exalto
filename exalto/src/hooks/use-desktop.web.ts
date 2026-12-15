@@ -27,8 +27,31 @@ const NARROW_COLUMN_WIDTH = 480;
  * Width the player lays itself out in, read once at load like the player's other sizes: the centred
  * column on a tablet-size window, otherwise the whole window (the player is full width on desktop too).
  */
-export function playerAreaWidth() {
+function playerAreaWidth() {
   const width = typeof window === 'undefined' ? NARROW_COLUMN_WIDTH : window.innerWidth;
   if (width >= 640 && width < DESKTOP_MIN_WIDTH) return NARROW_COLUMN_WIDTH;
   return width;
+}
+
+/** Web: the player's width is read once at load (the column on tablet-size windows, otherwise the window). */
+export function usePlayerAreaWidth() {
+  return playerAreaWidth();
+}
+
+/** Web: never an iPad. */
+export function useWideIPad() {
+  return false;
+}
+
+/** Web: the floating tab bar is at the bottom except in the desktop sidebar layout. */
+export function useBottomTabBar() {
+  return !useIsDesktop();
+}
+
+/**
+ * Size of the open player's artwork: 24 pt in from each side of the sheet on phones, capped on iPad and
+ * wide web windows (where it is centred). PlayerModal's floating art and FullPlayer's placeholder share it.
+ */
+export function fullArtSize(areaWidth: number) {
+  return Math.min(areaWidth - 68, PLAYER_ART_MAX);
 }

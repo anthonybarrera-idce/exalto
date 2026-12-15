@@ -12,6 +12,7 @@ import { BrandGradient, Palette, Spacing } from '@/constants/theme';
 import type { Hymn } from '@/context/audio-context';
 import { useLocale } from '@/context/locale-context';
 import { select, tap } from '@/lib/haptics';
+import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 /** Figma playlist art: the Exalto blue gradient with a note. */
 export const PlaylistGradient = ['#0F6F95', '#04C1FF', '#EDA145'] as const;
@@ -134,7 +135,7 @@ export function BottomSheet({ visible, onClose, closeLabel, children, tall }: { 
   );
 
   return (
-    <Modal visible={mounted} transparent animationType="none" onRequestClose={close} statusBarTranslucent>
+    <Modal supportedOrientations={ALL_ORIENTATIONS} visible={mounted} transparent animationType="none" onRequestClose={close} statusBarTranslucent>
       <GestureHandlerRootView style={styles.flex}>
         {/* Rises with the keyboard, so a field in the sheet (New playlist) stays in view. */}
         <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>

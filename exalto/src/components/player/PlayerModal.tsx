@@ -1,6 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useMemo, useState } from "react";
-import { Dimensions, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Extrapolation,
@@ -21,13 +21,9 @@ import { BrandGradient, MiniPlayerHeight, Palette, Spacing } from "@/constants/t
 import { useViewMode } from "@/context/view-mode-context";
 import { useAudio } from "@/hooks/use-audio";
 import { tap } from "@/lib/haptics";
-import { PLAYER_ART_MAX, playerAreaWidth, useIsDesktop } from "@/hooks/use-desktop";
+import { fullArtSize, useBottomTabBar, usePlayerAreaWidth } from "@/hooks/use-desktop";
 import { FullPlayer } from "./FullPlayer";
 import { MiniPlayer } from "./MiniPlayer";
-
-const { height: SCREEN_HEIGHT } = Dimensions.get("window");
-// The screen width on phones; on web, the column the player sits in (desktop / tablet-size windows).
-const SCREEN_WIDTH = playerAreaWidth();
 
 const TAB_BAR_HEIGHT = 49;
 const MINI_OFFSET = 10;
@@ -38,10 +34,7 @@ const MINI_ART_SIZE = 40;
 const MINI_ART_TOP = (MiniPlayerHeight - MINI_ART_SIZE) / 2;
 const MINI_ART_LEFT = Spacing.three;
 const MINI_ART_RADIUS = 8;
-const FULL_ART_SIZE = Math.min(SCREEN_WIDTH - 68, PLAYER_ART_MAX); // matches ARTWORK_SIZE in FullPlayer
 const FULL_ART_TOP = Spacing.two + 20 + 52; // paddingTop + drag handle + top bar (its 12 pt margin below: FullPlayer styles.topBar)
-// Centred in the sheet (24 pt on phones; wide web windows cap the art, so it sits in the middle).
-const FULL_ART_LEFT = (SCREEN_WIDTH - 2 * H_INSET - FULL_ART_SIZE) / 2;
 const FULL_ART_RADIUS = 16;
 
 /**
@@ -53,7 +46,9 @@ const SPRING = { damping: 34, stiffness: 300, mass: 1, overshootClamping: true }
 // ─── Floating artwork ───────────────────────────────────────────────────────
 // Rendered once at full size and moved with transforms only (no layout per frame).
 
-function FloatingArtwork({ progress, scrollY, seed, hymnalId, hideWhenOpen }: { progress: SharedValue<number>; scrollY: SharedValue<number>; seed: string; hymnalId?: string; hideWhenOpen: boolean }) {
+function FloatingArtwork({ progress, scrollY, seed, hymnalId, hideWhenOpen, areaWidth }: { progress: SharedValue<number>; scrollY: SharedValue<number>; seed: string; hymnalId?: string; hideWhenOpen: boolean; areaWidth: number }) {
+  const FULL_ART_SIZE = fullArtSize(areaWidth);
+  const FULL_ART_LEFT = (areaWidth - 2 * H_INSET - FULL_ART_SIZE) / 2;
   // 1 in Listen, 0 in the other modes: fades with the mode's content instead of popping.
   const modeShown = useSharedValue(hideWhenOpen ? 0 : 1);
   useEffect(() => {
@@ -85,7 +80,7 @@ function FloatingArtwork({ progress, scrollY, seed, hymnalId, hideWhenOpen }: { 
   });
 
   return (
-    <Animated.View pointerEvents="none" style={[styles.art, style]}>
+    <Animated.View pointerEvents="none" style={[styles.art, { left: FULL_ART_LEFT, width: FULL_ART_SIZE, height: FULL_ART_SIZE }, style]}>
       {/* Drawn at full size and scaled down for the mini bar, so the mark isn't capped: it keeps the same
           share of the art (about 20 pt in the 40 pt mini art instead of 11). */}
       <HymnArt seed={seed} hymnalId={hymnalId} size={FULL_ART_SIZE} radius={0} markScale={0.5} markMax={Infinity} />
@@ -100,9 +95,18 @@ export function PlayerModal() {
   const { viewMode } = useViewMode();
   const insets = useSafeAreaInsets();
 
-  // Desktop web has a sidebar instead of the bottom tab bar, so the mini bar sits at the bottom of the window.
-  const desktop = useIsDesktop();
-  const miniTop = SCREEN_HEIGHT - (insets.bottom + (desktop ? 0 : TAB_BAR_HEIGHT) + MINI_OFFSET) - MiniPlayerHeight;
+  // Read on every render, so rotating an iPad or resizing its window moves the sheet with it.
+  const { height: windowHeight } = useWindowDimensions();
+  // The height the app actually draws in, measured below. On iPadOS 26 and later an app can run in a resizable
+  // window whose drawing area isn't the window height, which left the mini bar floating above the bottom.
+  const [measuredHeight, setMeasuredHeight] = useState(0);
+  const SCREEN_HEIGHT = measuredHeight || windowHeight;
+  const areaWidth = usePlayerAreaWidth();
+  // Desktop web has a sidebar and iPad puts its tabs at the top (or a sidebar), so there the mini bar sits
+  // at the bottom of the window, just clear of the home indicator, instead of above the tab bar.
+  const bottomTabBar = useBottomTabBar();
+  const miniGap = bottomTabBar ? insets.bottom + TAB_BAR_HEIGHT + MINI_OFFSET : Math.max(insets.bottom, MINI_OFFSET);
+  const miniTop = SCREEN_HEIGHT - miniGap - MiniPlayerHeight;
   const sheetTop = insets.top;
   const travel = miniTop - sheetTop; // how far the sheet moves between states
 
@@ -173,7 +177,7 @@ export function PlayerModal() {
   if (!isPlayerVisible || !currentHymn) return null;
 
   return (
-    <>
+    <View pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={(e) => setMeasuredHeight(e.nativeEvent.layout.height)}>
       {/* Mini player bar */}
       <Animated.View pointerEvents={open ? "none" : "auto"} style={[styles.mini, { top: miniTop }, miniStyle]}>
         <GestureDetector gesture={drag}>
@@ -197,9 +201,9 @@ export function PlayerModal() {
           <FullPlayer onClose={collapsePlayer} dragGesture={drag} artScrollY={artScrollY} />
         </Animated.View>
 
-        <FloatingArtwork progress={progress} scrollY={artScrollY} seed={currentHymn.id} hymnalId={currentHymn.hymnalId} hideWhenOpen={viewMode !== "audio"} />
+        <FloatingArtwork progress={progress} scrollY={artScrollY} seed={currentHymn.id} hymnalId={currentHymn.hymnalId} hideWhenOpen={viewMode !== "audio"} areaWidth={areaWidth} />
       </Animated.View>
-    </>
+    </View>
   );
 }
 
@@ -211,5 +215,5 @@ const styles = StyleSheet.create({
   // The sheet runs into the bottom of the screen: rounded on top only, so content can scroll to the edge.
   sheetBorder: { borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 1, paddingHorizontal: 1 },
   sheetFill: { flex: 1, borderTopLeftRadius: 21, borderTopRightRadius: 21 },
-  art: { position: "absolute", left: FULL_ART_LEFT, top: FULL_ART_TOP, width: FULL_ART_SIZE, height: FULL_ART_SIZE, overflow: "hidden" },
+  art: { position: "absolute", top: FULL_ART_TOP, overflow: "hidden" },
 });

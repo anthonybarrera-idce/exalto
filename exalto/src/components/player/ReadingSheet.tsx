@@ -5,6 +5,7 @@ import { Switch } from '@/components/ui/switch';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
 
+import { MODE_SWITCHER_HEIGHT } from '@/components/ModeSwitcher';
 import { BottomSheet } from '@/components/playlists/ui';
 import { ThemedText } from '@/components/themed-text';
 import { Palette } from '@/constants/theme';
@@ -15,6 +16,36 @@ import { FONT_MAX, FONT_MIN, LAYOUTS, SPACINGS, setReadingSettings, useReadingSe
 
 const SPACING_LABEL: Record<LineSpacing, StringKey> = { compact: 'reading.compact', normal: 'reading.normal', relaxed: 'reading.relaxed' };
 const LAYOUT_LABEL: Record<LyricsLayout, StringKey> = { scroll: 'reading.scroll', carousel: 'reading.carousel', sheet: 'reading.sheet' };
+
+/**
+ * The lyrics view: Scroll, Slides, and Sheet music when the hymn has pages. In the Reading sheet it fills the
+ * row; `compact` is the smaller one in the player's top bar on iPad, to switch views without opening the sheet.
+ */
+export function LayoutSwitch({ hasSheet, compact = false }: { hasSheet: boolean; compact?: boolean }) {
+  const { t } = useLocale();
+  const { layout } = useReadingSettings();
+  return (
+    <View style={[styles.track, compact && styles.trackCompact]} accessibilityRole="radiogroup" accessibilityLabel={t('reading.layout')}>
+      {LAYOUTS.filter((value) => value !== 'sheet' || hasSheet).map((value) => {
+        // (a hymn without pages shows as Scroll while Sheet music stays the saved choice)
+        const selected = (layout === 'sheet' && !hasSheet ? 'scroll' : layout) === value;
+        return (
+          <Pressable
+            key={value}
+            onPress={() => {
+              if (!selected) select();
+              setReadingSettings({ layout: value });
+            }}
+            accessibilityRole="radio"
+            accessibilityState={{ selected }}
+            style={[styles.segment, compact && styles.segmentCompact, selected && styles.segmentOn]}>
+            <ThemedText style={[styles.segmentText, compact && styles.segmentTextCompact, selected && { color: Palette.bg }]}>{t(LAYOUT_LABEL[value])}</ThemedText>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 /** Figma "Lyrics · reading settings": view (scrolling or one block at a time), text size, line spacing, keep the screen on, and verse labels. */
 /** `hasSheet`: the open hymn has sheet-music pages, so the Sheet music view is offered. */
@@ -34,25 +65,7 @@ export function ReadingSheet({ visible, onClose, hasSheet = false }: { visible: 
           </Pressable>
         </View>
 
-        <View style={styles.track} accessibilityRole="radiogroup" accessibilityLabel={t('reading.layout')}>
-          {LAYOUTS.filter((value) => value !== 'sheet' || hasSheet).map((value) => {
-            // (a hymn without pages shows as Scroll while Sheet music stays the saved choice)
-            const selected = (s.layout === 'sheet' && !hasSheet ? 'scroll' : s.layout) === value;
-            return (
-              <Pressable
-                key={value}
-                onPress={() => {
-                  if (!selected) select();
-                  setReadingSettings({ layout: value });
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                style={[styles.segment, selected && styles.segmentOn]}>
-                <ThemedText style={[styles.segmentText, selected && { color: Palette.bg }]}>{t(LAYOUT_LABEL[value])}</ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
+        <LayoutSwitch hasSheet={hasSheet} />
 
         <View style={styles.row}>
           <Type size={14} color={Palette.text} />
@@ -172,6 +185,10 @@ const styles = StyleSheet.create({
   segment: { flex: 1, alignItems: 'center', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
   segmentOn: { backgroundColor: Palette.amber },
   segmentText: { color: Palette.text, fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  // Same height as the Read / Listen / Practice switcher beside it in the top bar.
+  trackCompact: { alignSelf: 'center', height: MODE_SWITCHER_HEIGHT },
+  segmentCompact: { flex: 0, paddingHorizontal: 16, paddingVertical: 0, justifyContent: 'center' },
+  segmentTextCompact: { fontSize: 13, lineHeight: 18 },
   // A tall touch area around a 4px bar.
   slider: { flex: 1, height: 32, justifyContent: 'center' },
   sliderTrack: { height: 4, borderRadius: 4, backgroundColor: Palette.pill, overflow: 'hidden' },

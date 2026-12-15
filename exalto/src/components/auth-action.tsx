@@ -19,6 +19,7 @@ import { useLocale } from '@/context/locale-context';
 import { en, es, type StringKey } from '@/i18n/strings';
 import { auth } from '@/lib/auth/instance';
 import { success } from '@/lib/haptics';
+import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 type Mode = 'verifyEmail' | 'verifyAndChangeEmail' | 'recoverEmail' | 'resetPassword';
 const MODES: Mode[] = ['verifyEmail', 'verifyAndChangeEmail', 'recoverEmail', 'resetPassword'];
@@ -91,7 +92,7 @@ export function AuthActionHandler() {
 
   if (!open) return null;
   return (
-    <Modal visible animationType="fade" onRequestClose={() => close()}>
+    <Modal supportedOrientations={ALL_ORIENTATIONS} visible animationType="fade" onRequestClose={() => close()}>
       <KeyboardAvoidingView style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.logo}>

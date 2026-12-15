@@ -27,6 +27,7 @@ import { useAudio } from '@/hooks/use-audio';
 import { useComposers, type Composer } from '@/hooks/use-composers';
 import { useFeatures } from '@/lib/features';
 import { select, tap, toggle as toggleHaptic } from '@/lib/haptics';
+import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 interface SearchModalProps {
   visible: boolean;
@@ -175,7 +176,7 @@ export function SearchModal({ visible, onClose }: SearchModalProps) {
   const topPad = Platform.OS === 'ios' ? Spacing.three : insets.top + Spacing.three;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal supportedOrientations={ALL_ORIENTATIONS} visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         {/* Search bar */}
         <View style={[styles.searchBar, { paddingTop: topPad }]}>

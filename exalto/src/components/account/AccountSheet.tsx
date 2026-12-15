@@ -30,6 +30,7 @@ import { commit, select, toggle, useHapticsEnabled } from '@/lib/haptics';
 import { guestChosen, rememberGuest } from '@/lib/welcome-gate';
 import { checkForAppUpdate, type UpdateCheckResult } from '@/hooks/use-app-updates';
 import * as Updates from 'expo-updates';
+import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 /** One sheet for settings and everything account-related; pages swap inside it (no stacked modals). */
 export function AccountSheet() {
@@ -131,7 +132,7 @@ export function AccountSheet() {
   }
 
   return (
-    <Modal
+    <Modal supportedOrientations={ALL_ORIENTATIONS}
       visible={sheetPage !== null}
       animationType="slide"
       presentationStyle="pageSheet"

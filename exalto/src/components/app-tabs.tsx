@@ -17,6 +17,8 @@ export default function AppTabs() {
   const { discover } = useFeatures();
   return (
     <NativeTabs
+      // iPad: the tabs can become a sidebar (iPadOS 18+). iPhone keeps the bottom tab bar.
+      sidebarAdaptable
       backgroundColor={AppBackground}
       tintColor={ACTIVE_TINT}
       iconColor={{ default: INACTIVE_TINT, selected: ACTIVE_TINT }}

@@ -10,6 +10,7 @@ import { HymnArt } from '@/components/ui/hymn-art';
 import { useSheetEntering } from '@/components/ui/transitions';
 import { Palette } from '@/constants/theme';
 import { useLocale } from '@/context/locale-context';
+import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 /**
  * Full color picker for a hymnal (saturation/brightness square, hue slider, hex field), with the hymn art the
@@ -29,7 +30,7 @@ export function ColorPickerSheet({ visible, value, onDone, onClose }: { visible:
 
   return (
     // The backdrop fades while the sheet rises (a "slide" Modal moved the dim backdrop up with it).
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal supportedOrientations={ALL_ORIENTATIONS} visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       {/* Gestures inside a Modal need their own root on Android. */}
       <GestureHandlerRootView style={styles.flex}>
         <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={t('search.cancel')} />

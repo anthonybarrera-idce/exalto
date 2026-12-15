@@ -21,6 +21,7 @@ import { useCanEdit } from '@/hooks/use-can-edit';
 import { useLocale } from '@/context/locale-context';
 import { usePlaylists } from '@/context/playlists-context';
 import { tap } from '@/lib/haptics';
+import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 export default withTabTransition(HymnsScreen, 1);
 
@@ -219,7 +220,7 @@ function HymnalMenu({ open, hymnals, selected, onPick, onClose, onNew }: { open:
     { title: t('hymns.community'), items: hymnals.filter((h) => h.kind === 'community') },
   ].filter((g) => g.items.length);
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal supportedOrientations={ALL_ORIENTATIONS} visible={open} transparent animationType="fade" onRequestClose={onClose}>
       {/* The backdrop's close target sits behind the menu as a sibling, so menu items aren't nested in it. */}
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={t('player.close')} />
