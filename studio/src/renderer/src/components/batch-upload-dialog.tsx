@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/use-auth"
+import { rebuildCatalog } from "@/lib/catalog"
 import { useLocale } from "@/hooks/use-locale"
 import { firebaseConfigured, usingEmulators } from "@/lib/firebase"
 import { hymnNumberText } from "@/lib/hymn-number"
@@ -21,7 +22,8 @@ import { cn } from "@/lib/utils"
 const KINDS = ["audio", ...VOICES, "score", "practice"] as const
 type Kind = (typeof KINDS)[number]
 // Same defaults as Export: everything that goes to Exalto.
-const DEFAULT_KINDS = new Set<Kind>(KINDS)
+/** Ticked at first: everything but the four voice tracks (the app plays only the piano mix). */
+const DEFAULT_KINDS = new Set<Kind>(KINDS.filter((k) => !(VOICES as readonly string[]).includes(k)))
 
 type RowState = "idle" | "waiting" | "uploading" | "done" | "failed" | "skipped"
 type Row = {
@@ -45,7 +47,7 @@ const errText = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 200)
  */
 export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose: () => void }) {
   const { t, plural, hymnal, status, voiceName } = useLocale()
-  const { user, canUpload, composer, signIn, refreshRole } = useAuth()
+  const { user, role, canUpload, composer, signIn, refreshRole } = useAuth()
   const mine = useHymnals()
   const [rows, setRows] = useState<Row[]>(() => slugs.map((slug) => ({ slug, include: true, state: "idle", progress: 0 })))
   const [kinds, setKinds] = useState<Set<Kind>>(DEFAULT_KINDS)
@@ -130,6 +132,9 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
     setRunning(false)
     if (failed) toast.error(t("batch.finishedFailed", { done, total: queue.length, failed }))
     else toast.success(t("batch.finished", { done, total: queue.length }), { description: t("upload.publishHint") })
+    // Owners and admins also rebuild the app catalog once, after the whole batch (in the background).
+    if (done > 0 && (role === "owner" || role === "admin"))
+      rebuildCatalog().catch((e) => toast.error(t("upload.catalogFailed"), { description: String(e).slice(0, 300) }))
   }
 
   const close = () => !running && onClose()

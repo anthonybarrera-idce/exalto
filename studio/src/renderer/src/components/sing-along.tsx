@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useLocale } from "@/hooks/use-locale"
 import { frequency, pretty, type Bar, type Voice } from "@/lib/notes"
+import { pieceStarts } from "@/lib/playback"
 import { analyse, type Envelope } from "@/lib/sing/onsets"
 import { openMic, playTake, type Click, type Cue, type Mic, type Recording } from "@/lib/sing/recorder"
 import { syllables, type Lang } from "@/lib/sing/syllables"
@@ -59,8 +60,8 @@ type Props = {
   selBar: number
   /** Stop the screen's own playback before recording */
   stopPlay: () => void
-  /** While recording: the measure being sung, so the page follows */
-  onFollow: (bar: number) => void
+  /** While recording: the measure being sung and the page it is on now (a measure cut by a page break turns the page partway through) */
+  onFollow: (bar: number, page: number) => void
   /** The proposed words to draw on the page (null: none) */
   onPreview: (words: SingWord[] | null) => void
   /** Apply: one undoable change to the notes (and to the later verses' pages) */
@@ -277,6 +278,7 @@ export function SingAlong({ pages, extra, bars, barLen, ts, bpm, sections, langu
     setCount(Math.round(lead / unit))
     let id = 0
     let last = -1
+    let lastPage = -1
     const tick = () => {
       const now = r.now()
       if (now < 0) setCount(Math.max(1, Math.ceil(-now / (unit * spb))))
@@ -284,7 +286,16 @@ export function SingAlong({ pages, extra, bars, barLen, ts, bpm, sections, langu
         setPhase((p) => (p === "countin" ? "recording" : p))
         let i = 0
         while (i + 1 < starts.length && starts[i + 1] * spb <= now + 0.05) i++
-        if (i !== last) (last = i), setAtBar(a + i), onFollow(a + i)
+        // The page of the measure's piece being sung (its second piece is on the next page after a page break).
+        const into = now / spb + 0.05 / spb - starts[i]
+        const bar = bars[a + i]
+        const page = bar ? pieceStarts(pages, bar).filter((x) => x.at <= into).pop()?.pi ?? bar.page : -1
+        if (i !== last || page !== lastPage) {
+          if (i !== last) setAtBar(a + i)
+          last = i
+          lastPage = page
+          onFollow(a + i, page)
+        }
       }
       id = requestAnimationFrame(tick)
     }

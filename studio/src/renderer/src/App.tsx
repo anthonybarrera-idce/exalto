@@ -2,6 +2,7 @@ import { ArrowLeft, Download, Library, LibraryBig, PanelLeftClose, PanelLeftOpen
 import { useEffect, useState, type DragEvent } from "react"
 import { cn } from "@/lib/utils"
 import exaltoMark from "@/assets/exalto-mark.svg"
+import { ExaltoMark } from "@/components/exalto-mark"
 import { StudioProvider, useStudio } from "@/hooks/use-studio"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
 import { AccessGate } from "@/components/access-gate"
@@ -240,7 +241,7 @@ function HymnBar({ page, go }: { page: HymnTab; go: (p: PageId) => void }) {
       </nav>
       <div className="flex-1" />
       <Button size="sm" disabled={!detail} onClick={() => go("export")} title={t("shell.exportHint")}>
-        <Share />
+        <ExaltoMark className="size-4" />
         {t("shell.export")}
       </Button>
     </div>

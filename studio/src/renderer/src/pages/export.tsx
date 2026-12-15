@@ -22,6 +22,7 @@ import type { StringKey } from "@/lib/i18n"
 import { VOICES, type Voice } from "@/lib/notes"
 import { hymnNumberText } from "@/lib/hymn-number"
 import { useExportChanges, type Change, type ExportChanges } from "@/lib/exported"
+import { rebuildCatalog } from "@/lib/catalog"
 import { uploadedOf, useUploaded } from "@/lib/uploaded"
 
 /** What each converter file is; `{voice}` is filled from the file name (soprano, alto…). */
@@ -91,7 +92,8 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
     if (!detail) return
     // Ticked by default: what goes to Exalto (score, practice notes, compressed piano audio) and the readable files.
     // Not: .wav copies of the audio, plain-tone tracks, and the converter's working files.
-    setPicked(new Set(detail.files.filter((f) => !/\.wav$|\.mp3$|-tone[.-]|transcription|review\.json/.test(f.name)).map((f) => f.name)))
+    // Ticked at first: only the piano mix of the audio (the app plays just that; the four voice tracks aren't used there).
+    setPicked(new Set(detail.files.filter((f) => !/\.wav$|\.mp3$|-tone[.-]|-piano-\w+\.m4a$|transcription|review\.json/.test(f.name)).map((f) => f.name)))
   }, [detail?.slug])
   if (!detail) return null
   const files = detail.files.filter((f) => f.name.includes("."))
@@ -164,14 +166,14 @@ export function ExportDialog({ go, onClose }: { go: (p: PageId) => void; onClose
             <Button variant="outline" disabled={!picked.size} onClick={save}>{t("export.saveTo")}</Button>
           </div>
         </Card>
-        <UploadCard detail={detail} picked={picked} changes={changes} go={(p) => (onClose(), go(p))} />
+        <UploadCard detail={detail} picked={picked} changes={changes} go={(p) => (onClose(), go(p))} onDone={onClose} />
       </div>
     </Modal>
   )
 }
 
-function UploadCard({ detail, picked, changes, go }: { detail: HymnDetail; picked: Set<string>; changes: ExportChanges | null | undefined; go: (p: PageId) => void }) {
-  const { user, canUpload, composer, signIn, refreshRole } = useAuth()
+function UploadCard({ detail, picked, changes, go, onDone }: { detail: HymnDetail; picked: Set<string>; changes: ExportChanges | null | undefined; go: (p: PageId) => void; onDone: () => void }) {
+  const { user, role, canUpload, composer, signIn, refreshRole } = useAuth()
   const mine = useHymnals()
   const { t, rich, hymnal, status, voiceName, language } = useLocale()
   const inExalto = !!uploadedOf(useUploaded(user?.uid), detail.slug)
@@ -217,6 +219,12 @@ function UploadCard({ detail, picked, changes, go }: { detail: HymnDetail; picke
       if (prev && !confirm(t(lyricsOnly ? "upload.replace" : "upload.replaceAll", { title: prev.title ?? h.title, status: status(prev.status) }))) return
       const r = await uploadHymn(detail, setSteps, picked, { sheets })
       toast.success(r.created ? t("upload.created") : t("upload.updated", { status: status(r.status) }), { description: t("upload.publishHint") })
+      // Owners and admins also rebuild the app catalog, so the app picks up the change (in the background).
+      if (role === "owner" || role === "admin")
+        rebuildCatalog().catch((e) => toast.error(t("upload.catalogFailed"), { description: String(e).slice(0, 300) }))
+      // Done: close Export (the toast says what happened).
+      onDone()
+      return
     } catch (e) {
       toast.error(t("upload.failed"), { description: String(e).slice(0, 300) })
     } finally {

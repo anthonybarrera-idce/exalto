@@ -22,7 +22,7 @@ import { beside, joinMeasures, moveBarLine, splitMeasure, type BarEdit } from "@
 import { loadPageReader, type Guess, type PageReader } from "@/lib/note-guess"
 import { barLength, barLengths, barMeters, barStatus, frequency, groupBars, measureTs, setBarMeter, VOICES, type Voice } from "@/lib/notes"
 import { startTone, type HeldTone } from "@/lib/tone"
-import { barCues, barNotes, onsetOf } from "@/lib/playback"
+import { barCues, barNotes, onsetOf, pieceStarts } from "@/lib/playback"
 import { editedNotes, noteSpot } from "@/lib/note-spot"
 import { dismissFlag, displayHeads, dropLooseHeads, openFlags, removeHead, type OpenFlag } from "@/lib/flags"
 import type { HymnState, Plan } from "@/lib/ai-chat"
@@ -322,7 +322,15 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
     const spb = 60 / bpm
     const { timers, tones } = player.current
     const later = (fn: () => void, beatsFromNow: number) => timers.push(window.setTimeout(fn, beatsFromNow * spb * 1000))
-    const skip = sel && start === barIdx ? onsetOf(barNotes(pages, bars[start], sel.voice), selIndex ?? 0) : 0
+    // Start at the selected note; with none, at the part of the measure on the page showing (a measure cut by a
+    // page break starts on the previous page, but "from here" on the next page means its notes there).
+    const firstPieces = pieceStarts(pages, bars[start])
+    const skip =
+      start !== barIdx ? 0
+      : sel ? onsetOf(barNotes(pages, bars[start], sel.voice), selIndex ?? 0)
+      : firstPieces.find((x) => x.pi === page)?.at ?? 0
+    const startPage = firstPieces.filter((x) => x.at <= skip + 1e-3).pop()?.pi
+    if (startPage != null && startPage !== page) setPage(startPage)
     let at = -skip
     for (let i = start; i < (only ? start + 1 : bars.length); i++) {
       const { len, cues } = barCues(pages, bars[i], muted)
@@ -332,6 +340,9 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
           setSel(null)
           setPage(bars[i].page)
         }, at)
+      // A measure cut by a page break: turn to the next page as its piece there starts sounding.
+      for (const piece of pieceStarts(pages, bars[i]).slice(1))
+        if (piece.pi !== bars[i].page && at + piece.at > 1e-3) later(() => setPage(piece.pi), at + piece.at)
       for (const c of cues) {
         const f = frequency(c.pitch)
         if (at + c.at < -1e-3) continue
@@ -844,11 +855,11 @@ function Review({ detail, go }: { detail: HymnDetail; go: (p: PageId) => void })
             title={review.title}
             selBar={barIdx}
             stopPlay={stopPlay}
-            onFollow={(i) => {
+            onFollow={(i, pg) => {
               if (!bars[i]) return
               setSelBar(i)
               setSel(null)
-              setPage(bars[i].page)
+              setPage(pg >= 0 ? pg : bars[i].page)
             }}
             onPreview={setSingWords}
             onApply={changeWords}

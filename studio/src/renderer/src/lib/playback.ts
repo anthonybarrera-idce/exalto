@@ -31,6 +31,21 @@ export function barCues(pages: Page[], bar: Bar, muted: readonly Voice[] = []): 
   return { len, cues: cues.sort((a, b) => a.at - b.at) }
 }
 
+/**
+ * Where each piece of a measure starts (beats from the measure's start) and the page it is on. A
+ * measure cut by a page break (the last bar of a page finished by the pickup on the next) has a piece
+ * on each page: playback turns the page when the second piece starts, not at the next measure.
+ */
+export function pieceStarts(pages: Page[], bar: Bar): { pi: number; at: number }[] {
+  let at = 0
+  return bar.pieces.map(({ pi, mi }) => {
+    const m = pages[pi]?.measures[mi]
+    const start = { pi, at }
+    at += m ? Math.max(...VOICES.map((v) => beats(m[v] ?? []))) : 0
+    return start
+  })
+}
+
 /** Beats from the start of the measure to note `i` of `voice`. */
 export const onsetOf = (notes: Note[], i: number) => beats(notes.slice(0, i))
 
