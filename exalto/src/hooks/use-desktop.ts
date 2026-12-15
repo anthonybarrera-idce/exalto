@@ -1,4 +1,4 @@
-import { Platform, useWindowDimensions } from 'react-native';
+import { Dimensions, Platform, useWindowDimensions } from 'react-native';
 
 /** Native: phones and iPads use the native tabs, never the web's sidebar layout (use-desktop.web.ts). */
 export const DESKTOP_MIN_WIDTH = 900;
@@ -26,15 +26,31 @@ export function usePlayerAreaWidth() {
   return useWindowDimensions().width;
 }
 
-/** An iPad window wide enough for iPadOS's regular layout (tabs at the top, room for extra controls). */
-export function useWideIPad() {
+/** Android's tablet size: a screen whose shorter side is at least 600 dp (Android's own "sw600dp"). */
+const ANDROID_TABLET_MIN_SIDE = 600;
+
+/**
+ * An iPad, or an Android tablet. A property of the device (its screen), not of the current window, so it
+ * doesn't change when the app is rotated or shown in a split screen.
+ */
+export const isTablet =
+  Platform.OS === 'ios'
+    ? Platform.isPad
+    : Platform.OS === 'android' && Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) >= ANDROID_TABLET_MIN_SIDE;
+
+/** A tablet window wide enough for extra controls (on iPad: iPadOS's regular layout, with the tabs at the top). */
+export function useWideTablet() {
   const { width } = useWindowDimensions();
-  return Platform.OS === 'ios' && Platform.isPad && width >= IPAD_REGULAR_MIN_WIDTH;
+  return isTablet && width >= IPAD_REGULAR_MIN_WIDTH;
 }
 
-/** Whether the tab bar sits along the bottom of the window (phones, and narrow iPad windows). */
+/**
+ * Whether the tab bar sits along the bottom of the window: phones, narrow iPad windows, and Android (its tab
+ * bar is always at the bottom, tablets included).
+ */
 export function useBottomTabBar() {
-  return !useWideIPad();
+  const wide = useWideTablet();
+  return !(Platform.OS === 'ios' && wide);
 }
 
 /**

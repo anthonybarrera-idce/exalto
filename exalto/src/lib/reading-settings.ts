@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
-import { Platform } from 'react-native';
+
+import { isTablet } from '@/hooks/use-desktop';
 
 /**
  * How the lyrics read (Figma "Lyrics · reading settings"): text size, line spacing, whether the screen stays
@@ -22,8 +23,8 @@ export const LINE_HEIGHT: Record<LineSpacing, number> = { compact: 1.35, normal:
 export const SPACINGS: LineSpacing[] = ['compact', 'normal', 'relaxed'];
 export const LAYOUTS: LyricsLayout[] = ['scroll', 'carousel', 'sheet'];
 
-/** Starting text size: 15 on phones; halfway along the slider on iPad, read from further away (on a stand). */
-const DEFAULT_FONT_SIZE = Platform.OS === 'ios' && Platform.isPad ? Math.round((FONT_MIN + FONT_MAX) / 2) : 15;
+/** Starting text size: 15 on phones; halfway along the slider on tablets, read from further away (on a stand). */
+const DEFAULT_FONT_SIZE = isTablet ? Math.round((FONT_MIN + FONT_MAX) / 2) : 15;
 
 const DEFAULTS: ReadingSettings = { fontSize: DEFAULT_FONT_SIZE, spacing: 'normal', keepAwake: true, showLabels: true, layout: 'scroll' };
 const KEY = 'exalto.reading.v1';

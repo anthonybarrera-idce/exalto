@@ -38,8 +38,9 @@ export function usePlayerAreaWidth() {
   return playerAreaWidth();
 }
 
-/** Web: never an iPad. */
-export function useWideIPad() {
+/** Web: never a tablet (wide browser windows get the desktop layout instead). */
+export const isTablet = false;
+export function useWideTablet() {
   return false;
 }
 

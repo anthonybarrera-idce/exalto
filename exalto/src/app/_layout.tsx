@@ -1,4 +1,5 @@
 import { DarkTheme, ThemeProvider } from "expo-router";
+import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import {
   PlusJakartaSans_400Regular,
@@ -33,6 +34,16 @@ import { LocaleProvider } from "@/context/locale-context";
 import { PlaylistsProvider } from "@/context/playlists-context";
 import { ViewModeProvider } from "@/context/view-mode-context";
 import { AppBackground } from "@/constants/theme";
+import { isTablet } from "@/hooks/use-desktop";
+
+// app.json keeps the app portrait, for phones. Android tablets turn freely, like iPad (whose Info.plist allows
+// every orientation). Android 16 already ignores the lock on large screens; this covers older tablets.
+// Loaded only there, and guarded: builds made before expo-screen-orientation was added don't have its native code.
+if (Platform.OS === "android" && isTablet) {
+  try {
+    (require("expo-screen-orientation") as typeof import("expo-screen-orientation")).unlockAsync().catch(() => {});
+  } catch {}
+}
 
 // The app is always dark (app.json userInterfaceStyle "dark"). The navigation theme paints each tab screen, so it
 // gets the app's background too, or tab switches flash the theme's own colour.

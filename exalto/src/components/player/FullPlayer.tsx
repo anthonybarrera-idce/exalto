@@ -44,7 +44,7 @@ import * as haptics from '@/lib/haptics';
 import { SoundStyleToggle } from '@/components/player/SoundStyleToggle';
 import { LINE_HEIGHT, useReadingSettings } from '@/lib/reading-settings';
 import { contentFadeIn } from '@/components/ui/transitions';
-import { fullArtSize, PLAYER_CONTENT_MAX, usePlayerAreaWidth, useWideIPad } from '@/hooks/use-desktop';
+import { fullArtSize, PLAYER_CONTENT_MAX, usePlayerAreaWidth, useWideTablet } from '@/hooks/use-desktop';
 
 /** Shares the hymn's page on exalto.app, which shows the lyrics and links to the app. */
 function shareHymn(hymn: { id: string; title: string }) {
@@ -377,8 +377,8 @@ export function FullPlayer({ onClose, dragGesture, artScrollY }: RootProps) {
   const viewingSheet = readingLayout === 'sheet' && !!sheetPages?.length;
   const [readingOpen, setReadingOpen] = useState(false);
   const [presenting, setPresenting] = useState(false);
-  // iPad: Scroll / Slides / Sheet music right in the top bar while reading (phones use the Reading sheet).
-  const showLayoutSwitch = useWideIPad() && reading && !!currentHymn?.lyrics?.length;
+  // Tablets: Scroll / Slides / Sheet music right in the top bar while reading (phones use the Reading sheet).
+  const showLayoutSwitch = useWideTablet() && reading && !!currentHymn?.lyrics?.length;
   const showTopBar = modes.length > 1 || mode === 'audio' || webClose || reading;
 
   const header = (

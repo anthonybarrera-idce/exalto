@@ -2,13 +2,14 @@ import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import type { SheetPage } from '@/context/audio-context';
 import { useLocale } from '@/context/locale-context';
 import { tick } from '@/lib/haptics';
+import { isTablet } from '@/hooks/use-desktop';
 import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 /**
@@ -16,8 +17,8 @@ import { ALL_ORIENTATIONS } from '@/constants/orientation';
  * tap the right half for the next page, the left half to go back.
  *
  * iPhone is portrait-only, so a phone held upright gets the page turned a quarter turn (hold the
- * phone with its top to the left). iPad turns with the device, and a window that is already wide
- * (iPad, web) is not turned. A wide landscape window shows two pages side by side, like an open book,
+ * phone with its top to the left). Tablets (iPad, Android) turn with the device, and a window that is
+ * already wide (tablet, web) is not turned. A wide landscape window shows two pages side by side, like an open book,
  * and a tap turns two at a time.
  */
 
@@ -29,7 +30,7 @@ export function SheetPresenter({ pages, start, onClose }: { pages: SheetPage[]; 
   const { width: W, height: H } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [at, setAt] = useState(Math.min(start, pages.length - 1));
-  const turn = H > W && !(Platform.OS === 'ios' && Platform.isPad);
+  const turn = H > W && !isTablet;
   const spread = !turn && W > H && W >= TWO_PAGE_MIN_WIDTH && pages.length > 1;
   const step = spread ? 2 : 1;
   // The pages on screen: one, or this one and the next as a spread.
