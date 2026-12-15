@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { COPY, LANG_STORAGE_KEY, LINKS, initialLang, type Copy, type Lang } from './i18n.ts'
 import { Soon, useFeatures } from './features.tsx'
@@ -6,6 +6,49 @@ import { StudioPage } from './studio-page.tsx'
 import { HeroStack } from './hero-stack.tsx'
 import { Deco, NoteField, SectionHead, Stage, TwoLines, ULink, i, useReveal, type StageNote } from './ui.tsx'
 import { ComposersPage, ContactPage, HymnPage, OpenPage, PAGE_TITLES, PrivacyPage, SupportPage, TermsPage, hymnIdFromPath, pageFromPath } from './pages.tsx'
+import { setAnalytics, startAnalytics, trackPageView, useAnalytics } from './analytics.ts'
+import { SEO_HOME, SEO_PAGES, SEO_PATHS, SITE, seoUrl, type SeoPage } from './seo.ts'
+
+/** Sets (or adds) one <meta>/<link> in <head>; `null` removes it. */
+function headTag(tag: 'meta' | 'link', key: string, attr: 'content' | 'href', value: string | null, extra: Record<string, string> = {}) {
+  let el = document.head.querySelector<HTMLElement>(`${tag}[${key}]`)
+  if (value === null) return el?.remove()
+  if (!el) {
+    el = document.createElement(tag)
+    const [k, v] = key.replace(/"/g, '').split('=')
+    el.setAttribute(k, v)
+    for (const [a, b] of Object.entries(extra)) el.setAttribute(a, b)
+    document.head.appendChild(el)
+  }
+  el.setAttribute(attr, value)
+}
+
+/**
+ * Keeps the <head> right for the page and language: title, description, canonical address, link-preview tags and
+ * the Spanish/English alternates. Pages that shouldn't be in search results (the app-opening page, unknown
+ * addresses that show the home page) get `noindex`.
+ */
+function updateHead(lang: Lang, path: string, page: ReturnType<typeof pageFromPath>) {
+  const seoPage = page && page in SEO_PATHS ? (page as SeoPage) : null
+  const home = page === null && (path.replace(/\/+$/, '') || '/') === '/'
+  const head = seoPage ? SEO_PAGES[lang][seoPage] : home ? SEO_HOME[lang] : null
+  const clean = seoPage ? SEO_PATHS[seoPage] : home ? '/' : page === 'hymn' ? path : null
+
+  document.title = head?.title ?? (page ? `${PAGE_TITLES[lang][page]} · Exalto` : SEO_HOME[lang].title)
+  const description = (head ?? SEO_HOME[lang]).description
+  headTag('meta', 'name="description"', 'content', description)
+  headTag('meta', 'property="og:description"', 'content', description)
+  headTag('meta', 'property="og:title"', 'content', head?.title ?? SEO_HOME[lang].title)
+  headTag('meta', 'property="og:locale"', 'content', lang === 'en' ? 'en_US' : 'es_US')
+  headTag('meta', 'property="og:locale:alternate"', 'content', lang === 'en' ? 'es_US' : 'en_US')
+  headTag('meta', 'name="robots"', 'content', clean ? null : 'noindex', {})
+  const url = clean ? seoUrl(clean, lang) : SITE + '/'
+  headTag('link', 'rel="canonical"', 'href', url)
+  headTag('meta', 'property="og:url"', 'content', url)
+  for (const [hl, l] of [['es', 'es'], ['en', 'en'], ['x-default', 'es']] as const) {
+    headTag('link', `hreflang="${hl}"`, 'href', clean && page !== 'hymn' ? seoUrl(clean, l) : null, { rel: 'alternate' })
+  }
+}
 
 function Icon({ name, size = 24, className = '' }: { name: string; size?: number; className?: string }) {
   return (
@@ -471,6 +514,51 @@ function useTheme() {
   return { theme, toggle }
 }
 
+/** Footer switch for the visit statistics (analytics.ts). Hidden when the site has no Analytics config. */
+function StatsSwitch({ t }: { t: Copy }) {
+  const state = useAnalytics()
+  if (state === 'none') return null
+  if (state === 'dnt') return <li className="text-muted">{t.footer.stats.dnt}</li>
+  return (
+    <li>
+      <button type="button" aria-pressed={state === 'on'} onClick={() => setAnalytics(state !== 'on')} className="transition-colors hover:text-text">
+        {state === 'on' ? t.footer.stats.on : t.footer.stats.off}
+      </button>
+    </li>
+  )
+}
+
+/**
+ * Asks once before Google Analytics loads (it sets cookies). Nothing is counted unless the visitor accepts;
+ * closing the page without answering leaves it off. Both answers can be changed later in the footer.
+ */
+function ConsentBanner({ t }: { t: Copy }) {
+  const state = useAnalytics()
+  if (state !== 'ask') return null
+  const c = t.footer.consent
+  return (
+    <section
+      aria-label={c.label}
+      className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-[640px] flex-col gap-4 rounded-2xl border border-line bg-surface p-5 text-text shadow-lg sm:flex-row sm:items-center"
+    >
+      <p className="text-[14px] leading-[22px] text-muted">
+        {c.text}{' '}
+        <a href={LINKS.privacy} className="font-semibold text-text underline underline-offset-4">
+          {c.more}
+        </a>
+      </p>
+      <div className="flex shrink-0 gap-2">
+        <button type="button" onClick={() => setAnalytics(false)} className="rounded-full border border-line px-4 py-2 text-[14px] font-semibold">
+          {c.decline}
+        </button>
+        <button type="button" onClick={() => setAnalytics(true)} className="rounded-full border border-text bg-text px-4 py-2 text-[14px] font-semibold text-bg">
+          {c.accept}
+        </button>
+      </div>
+    </section>
+  )
+}
+
 function Footer({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) => void }) {
   const other: Lang = lang === 'es' ? 'en' : 'es'
   const { theme, toggle } = useTheme()
@@ -505,6 +593,7 @@ function Footer({ t, lang, setLang }: { t: Copy; lang: Lang; setLang: (l: Lang) 
                 {t.footer.contact}
               </a>
             </li>
+            <StatsSwitch t={t} />
             <li>
               <button type="button" lang={other} onClick={() => setLang(other)} className="transition-colors hover:text-text">
                 {t.langSwitch.other}
@@ -582,9 +671,18 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang
-    document.title = page ? `${PAGE_TITLES[lang][page]} · Exalto` : t.meta.title
-    document.querySelector('meta[name="description"]')?.setAttribute('content', t.meta.description)
-  }, [lang, t, page])
+    updateHead(lang, path, page)
+  }, [lang, path, page])
+
+  // Each page change after the first is a page view (the first is counted when Analytics starts).
+  const lastPath = useRef(path)
+  useEffect(() => {
+    if (lastPath.current === path) return
+    lastPath.current = path
+    trackPageView()
+  }, [path])
+
+  useEffect(startAnalytics, [])
 
   // Links like /#features from a subpage load the page before React draws the section, so the
   // browser can't jump to it on its own. Scroll there once it exists.
@@ -600,6 +698,11 @@ export default function App() {
 
   const setLang = (l: Lang) => {
     setLangState(l)
+    // The address says the language (English: ?lang=en), so a shared link opens in it.
+    const url = new URL(window.location.href)
+    if (l === 'en') url.searchParams.set('lang', 'en')
+    else url.searchParams.delete('lang')
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash)
     try {
       localStorage.setItem(LANG_STORAGE_KEY, l)
     } catch {
@@ -632,6 +735,7 @@ export default function App() {
         {page === null && <Landing t={t} lang={lang} />}
       </main>
       <Footer t={t} lang={lang} setLang={setLang} />
+      <ConsentBanner t={t} />
     </div>
   )
 }

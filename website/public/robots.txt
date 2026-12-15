@@ -1,0 +1,5 @@
+User-agent: *
+# The page that hands a link over to the app has nothing to index.
+Disallow: /open
+
+Sitemap: https://exalto.app/sitemap.xml

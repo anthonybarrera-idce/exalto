@@ -19,6 +19,11 @@
       } catch (e) {}
     </script>
     <link rel="canonical" href="https://exalto.app/" />
+    <link rel="alternate" hreflang="es" href="https://exalto.app/" />
+    <link rel="alternate" hreflang="en" href="https://exalto.app/?lang=en" />
+    <link rel="alternate" hreflang="x-default" href="https://exalto.app/" />
+    <!-- Safari on iPhone shows a banner to open or get the app. -->
+    <meta name="apple-itunes-app" content="app-id=1519796034" />
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -39,6 +44,49 @@
     <meta property="og:locale" content="es_US" />
     <meta property="og:locale:alternate" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://exalto.app/#org",
+            "name": "Exalto",
+            "url": "https://exalto.app/",
+            "logo": "https://exalto.app/apple-touch-icon.png",
+            "parentOrganization": { "@type": "Church", "name": "Iglesia de Cristo en Elgin" }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://exalto.app/#website",
+            "name": "Exalto",
+            "url": "https://exalto.app/",
+            "inLanguage": ["es", "en"],
+            "publisher": { "@id": "https://exalto.app/#org" }
+          },
+          {
+            "@type": "MobileApplication",
+            "name": "Exalto",
+            "description": "Himnario digital: lee la letra, escucha la música y ensaya tu voz con los himnos de tu iglesia. En español y en inglés.",
+            "url": "https://exalto.app/",
+            "image": "https://exalto.app/og-image.jpg",
+            "applicationCategory": "MusicApplication",
+            "operatingSystem": "iOS, Android",
+            "inLanguage": ["es", "en"],
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "installUrl": [
+              "https://apps.apple.com/us/app/exalto/id1519796034",
+              "https://play.google.com/store/apps/details?id=com.iglesiadecristoenelgin.idchimnos"
+            ],
+            "sameAs": [
+              "https://apps.apple.com/us/app/exalto/id1519796034",
+              "https://play.google.com/store/apps/details?id=com.iglesiadecristoenelgin.idchimnos"
+            ],
+            "publisher": { "@id": "https://exalto.app/#org" }
+          }
+        ]
+      }
+    </script>
 
     <link rel="preload" as="image" type="image/webp" href="/img/phone-lyrics-es.webp" />
   </head>

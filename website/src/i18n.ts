@@ -98,7 +98,18 @@ export type Copy = {
     themeLight: string
   }
   cta: { title: string; body: string; phoneAlt: string }
-  footer: { privacy: string; terms: string; support: string; contact: string; label: string; colophon: string }
+  footer: {
+    privacy: string
+    terms: string
+    support: string
+    contact: string
+    label: string
+    colophon: string
+    /** The visit-statistics switch (analytics.ts): on, off by the visitor, off because the browser sends Do Not Track. */
+    stats: { on: string; off: string; dnt: string }
+    /** The cookie banner for visit statistics, declined until the visitor accepts. */
+    consent: { label: string; text: string; accept: string; decline: string; more: string }
+  }
 }
 
 const features = (t: [string, string][]): Feature[] =>
@@ -317,6 +328,14 @@ export const COPY: Record<Lang, Copy> = {
       support: 'Soporte',
       contact: 'Contacto',
       label: 'Pie de página',
+      stats: { on: 'Estadísticas de visitas: activadas', off: 'Estadísticas de visitas: desactivadas', dnt: 'Estadísticas de visitas: desactivadas por tu navegador' },
+      consent: {
+        label: 'Estadísticas de visitas',
+        text: '¿Nos dejas contar tu visita con Google Analytics? Usa cookies para saber cuántas personas visitan el sitio y qué páginas leen. No sirve para publicidad ni para identificarte.',
+        accept: 'Aceptar',
+        decline: 'No, gracias',
+        more: 'Privacidad',
+      },
       colophon: 'Exalto es un himnario digital para la Iglesia de Cristo: para leer, escuchar y ensayar los himnos que cantamos, en español y en inglés. © 2026 Exalto.',
     },
   },
@@ -525,12 +544,30 @@ export const COPY: Record<Lang, Copy> = {
       support: 'Support',
       contact: 'Contact',
       label: 'Footer',
+      stats: { on: 'Visit statistics: on', off: 'Visit statistics: off', dnt: 'Visit statistics: off (your browser asks not to be tracked)' },
+      consent: {
+        label: 'Visit statistics',
+        text: 'May we count your visit with Google Analytics? It uses cookies to learn how many people visit the site and which pages they read. It isn’t used for advertising or to identify you.',
+        accept: 'Accept',
+        decline: 'No, thanks',
+        more: 'Privacy',
+      },
       colophon: 'Exalto is a digital hymnal for the Church of Christ: for reading, hearing and practicing the hymns we sing, in Spanish and English. © 2026 Exalto.',
     },
   },
 }
 
 export function initialLang(): Lang {
+  // A link with ?lang=en (or es) opens the site in that language and remembers it.
+  const asked = new URLSearchParams(window.location.search).get('lang')
+  if (asked === 'es' || asked === 'en') {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, asked)
+    } catch {
+      // Storage blocked: the language lasts for this visit only.
+    }
+    return asked
+  }
   try {
     const saved = localStorage.getItem(LANG_STORAGE_KEY)
     if (saved === 'es' || saved === 'en') return saved

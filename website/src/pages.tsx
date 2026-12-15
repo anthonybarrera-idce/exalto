@@ -86,7 +86,9 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
       {
         h: 'Este sitio web',
         p: [
-          'exalto.app no usa cookies, publicidad ni herramientas de análisis. Solo guarda en tu navegador el idioma que eliges.',
+          'exalto.app no usa publicidad. Guarda en tu navegador el idioma que eliges y tu respuesta sobre las estadísticas de visitas.',
+          'Si lo aceptas en el aviso de la página, contamos tu visita con Google Analytics (Firebase): qué páginas abres, desde qué sitio llegaste, tu país aproximado y el tipo de dispositivo y navegador. Google Analytics guarda cookies en tu navegador para eso. No lo usamos para publicidad, no enviamos tu nombre ni tu correo y las funciones publicitarias de Google están desactivadas.',
+          'Si no aceptas, no se carga. Puedes cambiar tu respuesta cuando quieras con «Estadísticas de visitas» al pie de la página, y no se usa si tu navegador pide que no te rastreen (Do Not Track o Global Privacy Control).',
           'El sitio se aloja en Firebase Hosting de Google, que registra datos técnicos de las visitas (como la dirección IP) para entregar y proteger el servicio.',
           'Si nos escribes desde la página de contacto, el mensaje se envía desde tu propia app de correo. Usamos tu correo y lo que nos cuentes solo para responderte.',
         ],
@@ -94,7 +96,7 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
       {
         h: 'Con quién compartimos información',
         p: [
-          'No vendemos ni compartimos tu información con terceros para publicidad. Usamos Google (Firebase y Google Workspace) para alojar el contenido, manejar las cuentas y recibir correos, y Apple para iniciar sesión con Apple. Si activas los avisos, Expo, Apple y Google los entregan a tu teléfono. En Hymn Studio, el asistente y el revisor de ortografía usan Google Gemini o Anthropic Claude solo cuando tú los usas.',
+          'No vendemos ni compartimos tu información con terceros para publicidad. Usamos Google (Firebase y Google Workspace) para alojar el contenido, manejar las cuentas y recibir correos, y Apple para iniciar sesión con Apple. Google Analytics cuenta las visitas a exalto.app si lo aceptas. Si activas los avisos, Expo, Apple y Google los entregan a tu teléfono. En Hymn Studio, el asistente y el revisor de ortografía usan Google Gemini o Anthropic Claude solo cuando tú los usas.',
         ],
       },
       {
@@ -157,7 +159,9 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
       {
         h: 'This website',
         p: [
-          'exalto.app doesn’t use cookies, advertising or analytics. It only stores the language you choose in your browser.',
+          'exalto.app doesn’t use advertising. It stores the language you choose and your answer about visit statistics in your browser.',
+          'If you accept it in the notice on the page, we count your visit with Google Analytics (Firebase): which pages you open, which site you came from, your approximate country and your device and browser type. Google Analytics stores cookies in your browser to do this. We don’t use it for advertising, we don’t send your name or email, and Google’s advertising features are turned off.',
+          'If you don’t accept, it isn’t loaded. You can change your answer at any time with “Visit statistics” at the bottom of the page, and it isn’t used if your browser asks not to be tracked (Do Not Track or Global Privacy Control).',
           'The site is hosted on Google’s Firebase Hosting, which logs technical data about visits (such as IP addresses) to deliver and protect the service.',
           'If you write to us from the contact page, the message is sent from your own email app. We use your email and what you tell us only to reply.',
         ],
@@ -165,7 +169,7 @@ const PRIVACY: Record<Lang, { title: string; intro: string; sections: Section[] 
       {
         h: 'Who we share information with',
         p: [
-          'We don’t sell your information or share it with third parties for advertising. We use Google (Firebase and Google Workspace) to host content, handle accounts and receive email, and Apple for Sign in with Apple. If you turn on announcements, Expo, Apple and Google deliver them to your phone. In Hymn Studio, the assistant and spelling checker use Google Gemini or Anthropic Claude only when you use them.',
+          'We don’t sell your information or share it with third parties for advertising. We use Google (Firebase and Google Workspace) to host content, handle accounts and receive email, and Apple for Sign in with Apple. Google Analytics counts visits to exalto.app if you accept it. If you turn on announcements, Expo, Apple and Google deliver them to your phone. In Hymn Studio, the assistant and spelling checker use Google Gemini or Anthropic Claude only when you use them.',
         ],
       },
       {

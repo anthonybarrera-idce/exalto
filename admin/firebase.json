@@ -22,6 +22,7 @@
     {
       "target": "web",
       "public": "web-dist",
+      "cleanUrls": true,
       "ignore": [
         "firebase.json",
         "**/.DS_Store",
