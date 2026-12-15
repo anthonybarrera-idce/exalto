@@ -1,5 +1,5 @@
 import { Check, Loader2, RefreshCw, UserMinus, UserPlus, Users, X } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "@/components/attach-dialog"
 import { Badge } from "@/components/ui/badge"
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useLocale } from "@/hooks/use-locale"
 import { useShared } from "@/hooks/use-shared"
+import type { StudioPerson } from "@/lib/shared"
 import type { Workflow } from "@/lib/studio"
 
 /**
@@ -22,6 +23,23 @@ export function ShareDialog({ workflow, onClose }: { workflow: Workflow; onClose
   const [busy, setBusy] = useState<null | "share" | "add" | "end" | string>(null)
   const [confirmEnd, setConfirmEnd] = useState(false)
   const conflicts = shared.conflicts.filter((c) => c.workflowId === workflow.id)
+  // People who can open Studio, to pick from. Stays null (typing only) if the list can't be loaded.
+  const [people, setPeople] = useState<StudioPerson[] | null>(null)
+  const canPick = owner && shared.available
+  useEffect(() => {
+    if (!canPick) return
+    let live = true
+    shared.people().then((p) => live && setPeople(p), () => live && setPeople(null))
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canPick])
+  const memberUids = new Set(project?.members.map((m) => m.uid) ?? [])
+  const query = who.trim().replace(/^@/, "").toLowerCase()
+  const choices = (people ?? [])
+    .filter((p) => !memberUids.has(p.uid))
+    .filter((p) => !query || p.name.toLowerCase().includes(query) || p.handle.toLowerCase().includes(query))
 
   const fail = (e: unknown) => {
     const code = String((e as { code?: string })?.code ?? "")
@@ -47,6 +65,12 @@ export function ShareDialog({ workflow, onClose }: { workflow: Workflow; onClose
     run("share", async () => {
       await shared.share(workflow)
       toast.success(t("share.started", { name: workflow.name }))
+    })
+  const pick = (p: StudioPerson) =>
+    run(p.uid, async () => {
+      const r = await shared.invite(workflow.id, { uid: p.uid })
+      toast.success(t(r.already ? "share.already" : "share.added", { name: r.name }))
+      setWho("")
     })
   const add = () => {
     const value = who.trim()
@@ -120,6 +144,36 @@ export function ShareDialog({ workflow, onClose }: { workflow: Workflow; onClose
                   </Button>
                 </div>
                 <span className="text-xs text-muted-foreground">{t("share.addHelp")}</span>
+                {people && (
+                  <div className="mt-1">
+                    <div className="mb-1.5 text-xs font-semibold text-muted-foreground">{t("share.pick")}</div>
+                    {choices.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">{t(query ? "share.noMatch" : "share.noneLeft")}</p>
+                    ) : (
+                      <ul className="max-h-48 divide-y overflow-y-auto rounded-lg border">
+                        {choices.map((p) => (
+                          <li key={p.uid} className="flex items-center gap-2 px-3 py-1.5">
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate">{p.name}</div>
+                              {p.handle && <div className="truncate text-xs text-muted-foreground">@{p.handle}</div>}
+                            </div>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={busy !== null}
+                              aria-label={t("share.addName", { name: p.name })}
+                              onClick={() => void pick(p)}
+                            >
+                              {busy === p.uid ? <Loader2 className="animate-spin" /> : <UserPlus />}
+                              {t("share.add")}
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </form>
             )}
             <div>

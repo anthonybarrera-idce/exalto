@@ -10,6 +10,8 @@ import {
   deleteProject,
   deleteRemoteHymn,
   invite as inviteMember,
+  listPeople,
+  type StudioPerson,
   LockedError,
   meOf,
   newProjectId,
@@ -45,7 +47,9 @@ type Ctx = {
   progress: { done: number; total: number } | null
   online: boolean
   share: (workflow: Workflow) => Promise<void>
-  invite: (workflowId: string, who: string) => Promise<{ name: string; already: boolean }>
+  invite: (workflowId: string, who: string | { uid: string }) => Promise<{ name: string; already: boolean }>
+  /** People who can open Hymn Studio, to pick from when adding someone. */
+  people: () => Promise<StudioPerson[]>
   removeMember: (workflowId: string, uid: string) => Promise<void>
   stopSharing: (workflowId: string) => Promise<void>
   leave: (workflowId: string) => Promise<void>
@@ -467,6 +471,10 @@ export function SharedProvider({ children }: { children: ReactNode }) {
         need()
         const r = await inviteMember(projectIdOf(workflowId), who)
         return { name: r.handle ? `${r.name} (@${r.handle})` : r.name, already: r.already }
+      },
+      people: async () => {
+        need()
+        return listPeople()
       },
       removeMember: async (workflowId, member) => {
         need()

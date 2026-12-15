@@ -106,8 +106,16 @@ export const renameProject = (id: string, name: string, me: Me) =>
 
 type Invited = { uid: string; name: string; handle: string; already: boolean }
 /** Add someone by @handle or email. Their email never comes back; only their name and @handle. */
-export const invite = async (projectId: string, who: string) =>
-  (await httpsCallable<{ projectId: string; who: string }, Invited>(functions, "shareStudioProject")({ projectId, who })).data
+export const invite = async (projectId: string, who: string | { uid: string }) =>
+  (
+    await httpsCallable<{ projectId: string; who?: string; uid?: string }, Invited>(functions, "shareStudioProject")(
+      typeof who === "string" ? { projectId, who } : { projectId, uid: who.uid },
+    )
+  ).data
+export type StudioPerson = { uid: string; name: string; handle: string }
+/** Everyone the caller could add to a project (people who can open Hymn Studio): name and @handle, never emails. */
+export const listPeople = async () =>
+  (await httpsCallable<void, { people: StudioPerson[] }>(functions, "listStudioPeople")()).data.people
 /** The owner removes a member; without `uid`, the caller leaves. */
 export const removeMember = (projectId: string, uid?: string) =>
   httpsCallable(functions, "removeStudioProjectMember")({ projectId, ...(uid ? { uid } : {}) })

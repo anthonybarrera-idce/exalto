@@ -512,12 +512,15 @@ async function leaveStudioProjects(uid: string) {
 export const shareStudioProject = onCall(CALL_OPTIONS, async (req) => {
   const { ref, snap, auth } = await ownedProject(req, (req.data ?? {}).projectId)
   const raw = (req.data ?? {}).who
+  const pick = (req.data ?? {}).uid
   const who = typeof raw === "string" ? raw.trim().toLowerCase() : ""
-  if (!who || who.length > 200) throw new HttpsError("invalid-argument", "Enter an @handle or an email.")
+  const picked = typeof pick === "string" && /^[A-Za-z0-9]{1,128}$/.test(pick) ? pick : null
+  if (!picked && (!who || who.length > 200)) throw new HttpsError("invalid-argument", "Enter an @handle or an email.")
 
-  let uid: string | null = null
-  if (isEmail(who)) uid = (await getAuth().getUserByEmail(who).catch(() => null))?.uid ?? null
-  else {
+  // picked: a uid chosen from listStudioPeople's list (still checked below)
+  let uid: string | null = picked
+  if (!picked && isEmail(who)) uid = (await getAuth().getUserByEmail(who).catch(() => null))?.uid ?? null
+  else if (!picked) {
     const handle = who.replace(/^@/, "")
     if (/^[a-z0-9_.]{3,20}$/.test(handle)) uid = ((await db.collection("handles").doc(handle).get()).get("uid") as string | undefined) ?? null
   }
@@ -537,6 +540,39 @@ export const shareStudioProject = onCall(CALL_OPTIONS, async (req) => {
     [`members.${uid}`]: { ...member, role: "editor", addedBy: auth.uid, addedAt: FieldValue.serverTimestamp() },
   })
   return { ok: true, uid, ...member, already: false }
+})
+
+/**
+ * The people a project owner can add: everyone who can open Hymn Studio (roles, composers, the studioAccess list),
+ * minus the caller. Only name, @handle and uid, never emails. Only for callers who have Studio access themselves.
+ * Reads every Auth user once (fine at this app's size) plus one users doc per person listed.
+ */
+export const listStudioPeople = onCall(CALL_OPTIONS, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.")
+  if (!(await hasStudioAccess(req.auth.uid))) throw new HttpsError("permission-denied", "Hymn Studio access needed.")
+  const allowed = new Set((await db.collection("studioAccess").select().get()).docs.map((d) => d.id.toLowerCase()))
+  const found: { uid: string; authName: string }[] = []
+  let pageToken: string | undefined
+  do {
+    const page = await getAuth().listUsers(1000, pageToken)
+    for (const u of page.users) {
+      if (u.disabled || u.uid === req.auth.uid) continue
+      const claims = u.customClaims ?? {}
+      const email = u.email?.toLowerCase()
+      const ok =
+        ["owner", "admin", "editor"].includes(claims.role) || claims.composer === true || (!!email && u.emailVerified && allowed.has(email))
+      if (ok) found.push({ uid: u.uid, authName: u.displayName ?? "" })
+    }
+    pageToken = page.pageToken
+  } while (pageToken)
+  const profiles = found.length ? await db.getAll(...found.map((f) => db.collection("users").doc(f.uid))) : []
+  const people = found.map((f, i) => ({
+    uid: f.uid,
+    name: String(profiles[i]?.get("displayName") || f.authName || "Studio user").slice(0, 80),
+    handle: String(profiles[i]?.get("handle") || "").slice(0, 20),
+  }))
+  people.sort((a, b) => a.name.localeCompare(b.name))
+  return { people: people.slice(0, 500) }
 })
 
 /** The owner removes a member, or a member leaves ({ uid } omitted or their own). The owner can't leave: they stop sharing instead. */
