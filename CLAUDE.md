@@ -24,6 +24,12 @@ Shared things to check:
   - `pushTokens`, `pushSends` and `newHymnPushes` (push notifications) are written by the mobile app (tokens only) and the
     push functions in `admin/functions/src/index.ts`. Publishing a hymn queues an automatic "New hymn" notification
     (`queueNewHymnPush` → `runPushQueue`), sent to everyone or only testers per the `newHymnPush` feature switch.
+  - `updates/*` (the app's Updates inbox, the bell) is public and written only by functions in `admin/functions/src/index.ts`:
+    `postAnnouncement` (announcements sent to everyone from the admin's Notifications page, now or scheduled) and
+    `recordComposerUpdate` (a composer's hymn first published, or its first recording). One doc per event, no
+    per-follower fan-out: the app queries the composers in `users/{uid}.followingComposers` (`in`, 30 at a time) and keeps
+    read state in `users/{uid}.updatesSeenAt` (on the device when signed out). Its two composite indexes are in
+    `admin/firestore.indexes.json`.
   - `likeCounts/summary` (likes per hymn from `users/{uid}.favorites`) is kept by the `syncLikeCounts` function and read by
     the admin's Most liked card. Renaming or reshaping `favorites` means updating that function too.
   - Who reads and writes them: the mobile app (`exalto/src/lib`, `exalto/src/context`), the admin (`admin/src/lib`) and Studio (`studio/src/renderer/src/lib`).

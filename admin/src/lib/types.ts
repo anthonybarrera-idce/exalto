@@ -84,4 +84,8 @@ export type AppUser = {
   /** From Firebase Auth, copied by Cloud Functions (syncEmailVerified, backfillEmailVerified). Undefined = not synced yet. */
   emailVerified?: boolean
   emailVerifiedAt?: Timestamp | null
+  /** Composers this person follows in the app (its Updates inbox shows their new hymns). Written by the app only. */
+  followingComposers?: string[]
+  /** When they last opened the app's Updates inbox. Written by the app only. */
+  updatesSeenAt?: Timestamp
 }

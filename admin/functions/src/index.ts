@@ -955,6 +955,7 @@ export const sendPush = onCall({ ...CALL_OPTIONS, timeoutSeconds: 540 }, async (
   await send.set({ ...base, status: "sending" })
   const message = sameFor(content)
   const counts = await deliver(send, testers ? (d) => (d.uid && testers.has(d.uid) ? message(d) : null) : message, onlyMe ? caller.uid : null)
+  if (!onlyMe && !toTesters) await postAnnouncement(send.id, content) // In-app Updates inbox.
   const action = onlyMe ? "Sent test notification" : toTesters ? "Sent notification to testers" : "Sent notification"
   await audit(caller.uid, actorName(caller), action, `${content.title} (${counts.devices} devices)`)
   return { id: send.id, scheduled: false, ...counts }
@@ -1002,6 +1003,7 @@ export const runPushQueue = onSchedule(
       const hymnalId = content.hymnalId && (await visibleHymnal(content.hymnalId)) ? content.hymnalId : null
       if (content.hymnalId && !hymnalId) logger.warn("scheduled push: hymnal hidden or gone, sending without it", content.hymnalId)
       const counts = await deliver(doc.ref, sameFor({ ...content, hymnId, hymnalId }), null)
+      await postAnnouncement(doc.id, { ...content, hymnId, hymnalId }) // In-app Updates inbox.
       await audit(doc.get("createdBy") ?? "system", doc.get("createdByName") ?? "Scheduled", "Sent scheduled notification", `${content.title} (${counts.devices} devices)`)
     }
 
@@ -1208,3 +1210,75 @@ async function sendNewHymns(entries: FirebaseFirestore.QueryDocumentSnapshot[]) 
   await finish("sent", send.id)
   await audit("system", "Exalto (automatic)", "Sent automatic notification", `${shown.title} (${early ? "testers, " : ""}${counts.devices} devices)`)
 }
+
+// ── In-app updates (the bell in the app) ───────────────────────────────────────────────────────────────────────────
+//
+// `updates/{id}`: what the app's Updates inbox lists, readable by everyone, written only by these functions. One doc
+// per event, never one per person: the app asks for announcements plus the composers it follows
+// (`users/{uid}.followingComposers`, `in` queries of up to 30 each), newer than what it already has cached.
+//   Every doc: type "announcement" | "composerHymn", createdAt.
+//   announcement (id `a-{pushSends id}`): title, body, titleEn|null, bodyEn|null, hymnId|null, hymnalId|null, sendId.
+//     Posted when an announcement goes out to everyone (sendPush now, or runPushQueue when a scheduled one is due),
+//     so people with push off see it too. Tests (only me, testers) and the automatic "new hymn" pushes aren't posted.
+//   composerHymn (id `h-{hymnId}-{change}`): composerUid, composerName, hymnId, hymnTitle, hymnalId|null,
+//     change "new" | "recording". Posted by recordComposerUpdate when a composer's hymn (`ownerUid`) is first published,
+//     or a published one gets its first recording. The fixed id means each happens at most once per hymn.
+// The app hides an entry whose hymn it can't show (unpublished since, community hymns off), so nothing here is
+// removed when a hymn changes. Owners and admins can delete an entry (rules).
+
+const updates = db.collection("updates")
+
+/** Posts an announcement that went out to everyone. Never fails the send it belongs to. */
+async function postAnnouncement(sendId: string, content: PushContent) {
+  try {
+    await updates.doc(`a-${sendId}`).set({
+      type: "announcement",
+      title: content.title,
+      body: content.body,
+      titleEn: content.titleEn ?? null,
+      bodyEn: content.bodyEn ?? null,
+      hymnId: content.hymnId ?? null,
+      hymnalId: content.hymnalId ?? null,
+      sendId,
+      createdAt: FieldValue.serverTimestamp(),
+    })
+  } catch (e) {
+    logger.error("couldn't post announcement to updates", { sendId, e })
+  }
+}
+
+const hasRecording = (d: DocumentData | undefined) => Boolean(d?.audioUri || d?.acapellaUri)
+
+export const recordComposerUpdate = onDocumentWritten(
+  { document: "hymns/{hymnId}", region: "us-central1", maxInstances: 10 },
+  async (event) => {
+    const before = event.data?.before.data()
+    const after = event.data?.after.data()
+    if (after?.status !== "published") return
+    const ownerUid = after.ownerUid
+    if (typeof ownerUid !== "string" || !ownerUid) return
+    const change = before?.status !== "published" ? "new" : hasRecording(after) && !hasRecording(before) ? "recording" : null
+    if (!change) return
+    const hymnalId = typeof after.hymnalId === "string" && after.hymnalId ? after.hymnalId : null
+    if (hymnalId && !(await visibleHymnal(hymnalId))) return
+    const hymnId = event.params.hymnId
+    const ref = updates.doc(`h-${hymnId}-${change}`)
+    if ((await ref.get()).exists) return
+    const composer = await db.collection("composers").doc(ownerUid).get()
+    try {
+      await ref.create({
+        type: "composerHymn",
+        composerUid: ownerUid,
+        composerName: cleanText(composer.get("displayName"), 60) || cleanText(after.author, 60),
+        hymnId,
+        hymnTitle: cleanText(after.title, 120),
+        hymnalId,
+        change,
+        createdAt: FieldValue.serverTimestamp(),
+      })
+    } catch (e) {
+      // 6 = ALREADY_EXISTS: another event for the same hymn got there first.
+      if ((e as { code?: number }).code !== 6) throw e
+    }
+  },
+)

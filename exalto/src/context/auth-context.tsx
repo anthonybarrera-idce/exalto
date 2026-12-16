@@ -36,7 +36,8 @@ export type AccountPage =
   | 'myHymns'
   | 'becomeComposer'
   | 'hymnEditor'
-  | 'hymnalEditor';
+  | 'hymnalEditor'
+  | 'updates';
 
 type AuthState = {
   /** False until Firebase has restored (or ruled out) a saved session. */
@@ -84,7 +85,9 @@ type AuthState = {
   closeAccount: () => void;
   /** The composer shown on the 'composer' page. */
   composerUid: string | null;
-  openComposer: (uid: string) => void;
+  /** `returnTo`: the page Back goes to from the composer's page (none = close the sheet, or Settings for your own). */
+  openComposer: (uid: string, returnTo?: AccountPage) => void;
+  composerReturn: AccountPage | null;
   editTarget: EditTarget | null;
   openEditor: (target: EditTarget) => void;
 };
@@ -110,6 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [sheetPage, setSheetPage] = useState<AccountPage | null>(null);
   const [composerUid, setComposerUid] = useState<string | null>(null);
+  const [composerReturn, setComposerReturn] = useState<AccountPage | null>(null);
   const [composerClaim, setComposerClaim] = useState(false);
   const [staffRole, setStaffRole] = useState<string | null>(null);
   // "Composers" feature (admin → Features). Off: nobody is treated as a composer and composer pages don't open.
@@ -196,9 +200,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const openComposer = useCallback(
-    (id: string) => {
+    (id: string, returnTo?: AccountPage) => {
       if (!composersOn) return;
       setComposerUid(id);
+      setComposerReturn(returnTo ?? null);
       setSheetPage('composer');
     },
     [composersOn],
@@ -373,10 +378,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       closeAccount,
       composerUid,
       openComposer,
+      composerReturn,
       editTarget,
       openEditor,
     }),
-    [ready, language, user, profile, needsSetup, needsVerification, verificationSentAt, sendVerification, checkVerified, changeEmail, requireVerified, isComposer, canEditAll, canManageTeam, signUpEmail, uid, signOut, deleteAccount, sheetPage, openAccount, closeAccount, composerUid, openComposer, editTarget, openEditor],
+    [ready, language, user, profile, needsSetup, needsVerification, verificationSentAt, sendVerification, checkVerified, changeEmail, requireVerified, isComposer, canEditAll, canManageTeam, signUpEmail, uid, signOut, deleteAccount, sheetPage, openAccount, closeAccount, composerUid, openComposer, composerReturn, editTarget, openEditor],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

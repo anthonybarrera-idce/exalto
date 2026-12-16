@@ -435,8 +435,8 @@ export function NotificationsPage() {
               {confirming === "testers"
                 ? "Everyone on the testers list who is signed in on a phone with announcements on gets this now."
                 : when === "later"
-                ? `Every phone with announcements on gets this ${atMs ? formatAt(atMs) : ""}. You can cancel it until then.`
-                : "Every phone with announcements on gets this now. It can't be taken back."}
+                ? `Every phone with announcements on gets this ${atMs ? formatAt(atMs) : ""}, and it shows in everyone's Updates inbox (the bell) in the app. You can cancel it until then.`
+                : "Every phone with announcements on gets this now, and it shows in everyone's Updates inbox (the bell) in the app, notifications on or off. It can't be taken back."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-1 rounded-md border p-3 text-sm">

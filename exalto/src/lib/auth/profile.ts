@@ -33,6 +33,10 @@ export type Profile = {
   /** Copied from Firebase Auth by Cloud Functions (never written by the app). Missing on profiles not synced yet. */
   emailVerified?: boolean;
   emailVerifiedAt?: Timestamp | null;
+  /** Composers (uids) this person follows; their new hymns and recordings show in the Updates inbox. */
+  followingComposers: string[];
+  /** When they last opened the Updates inbox: newer entries count as unread. */
+  updatesSeenAt?: Timestamp;
 };
 
 const userRef = (uid: string) => doc(db, 'users', uid);
@@ -54,6 +58,8 @@ export function toProfile(data: Record<string, unknown> | undefined): Profile | 
     lastActiveAt: data.lastActiveAt as Timestamp | undefined,
     emailVerified: typeof data.emailVerified === 'boolean' ? data.emailVerified : undefined,
     emailVerifiedAt: (data.emailVerifiedAt as Timestamp | null | undefined) ?? undefined,
+    followingComposers: Array.isArray(data.followingComposers) ? (data.followingComposers as unknown[]).filter((x): x is string => typeof x === 'string') : [],
+    updatesSeenAt: (data.updatesSeenAt as Timestamp | undefined) ?? undefined,
   };
 }
 
@@ -130,6 +136,16 @@ export async function addFavorites(uid: string, ids: string[]) {
 
 export async function removeFavorite(uid: string, id: string) {
   await updateDoc(userRef(uid), { favorites: arrayRemove(id) });
+}
+
+/** Follow or unfollow a composer (`users/{uid}.followingComposers`, at most 200 by the rules). */
+export async function setFollowing(uid: string, composerUid: string, follow: boolean) {
+  await updateDoc(userRef(uid), { followingComposers: follow ? arrayUnion(composerUid) : arrayRemove(composerUid) });
+}
+
+/** Marks the Updates inbox read up to now, on the account so other devices agree. */
+export async function markUpdatesSeen(uid: string) {
+  await updateDoc(userRef(uid), { updatesSeenAt: serverTimestamp() });
 }
 
 /**

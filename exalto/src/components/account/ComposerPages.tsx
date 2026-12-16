@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { BookOpen, FolderPlus, Music2, Pencil, Play, Plus, Upload, UserRound } from 'lucide-react-native';
+import { BookOpen, Check, FolderPlus, Music2, Pencil, Play, Plus, Upload, UserPlus, UserRound } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -12,6 +12,7 @@ import { hasRecording, type Hymn } from '@/context/audio-context';
 import { useAuth } from '@/context/auth-context';
 import { useHymns } from '@/context/hymns-context';
 import { useLocale } from '@/context/locale-context';
+import { useUpdates } from '@/context/updates-context';
 import { useHymnals } from '@/data/hymnals';
 import { useAudio } from '@/hooks/use-audio';
 import { useCanEdit, useEditableHymnals } from '@/hooks/use-can-edit';
@@ -41,13 +42,15 @@ function usePlayHymn() {
   };
 }
 
-/** Figma "Composer profile (public)": who they are and their published hymns. Follow and plays aren't tracked yet. */
+/** Figma "Composer profile (public)": who they are, Follow (their new hymns show in Updates) and their published hymns. */
 export function ComposerProfilePage({ uid, onBack }: { uid: string; onBack: () => void }) {
   const { t, plural } = useLocale();
   const { user, profile } = useAuth();
   const { hymns } = useHymns();
   const hymnals = useHymnals();
   const play = usePlayHymn();
+  const { isFollowing, toggleFollow } = useUpdates();
+  const following = isFollowing(uid);
   const [pub, setPub] = useState<ComposerPublic | null | undefined>(undefined);
 
   useEffect(() => watchComposer(uid, setPub), [uid]);
@@ -80,6 +83,16 @@ export function ComposerProfilePage({ uid, onBack }: { uid: string; onBack: () =
                 {[handle && `@${handle}`, plural('library.count', list.length)].filter(Boolean).join(' · ')}
               </ThemedText>
               {pub?.church ? <ThemedText style={styles.meta}>{pub.church}</ThemedText> : null}
+              {!mine && (
+                <View style={styles.follow}>
+                  <PillButton
+                    kind={following ? 'outline' : 'primary'}
+                    label={following ? t('composer.following') : t('composer.follow')}
+                    icon={following ? <Check size={16} color={Palette.text} /> : <UserPlus size={16} color={AccountColors.onCyan} />}
+                    onPress={() => toggleFollow(uid)}
+                  />
+                </View>
+              )}
             </>
           )}
         </View>
@@ -347,6 +360,7 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.two, maxWidth: '90%' },
   name: { color: Palette.text, fontSize: 20, lineHeight: 26, fontWeight: '800', flexShrink: 1 },
   meta: { color: Palette.muted, fontSize: 13, lineHeight: 18, textAlign: 'center' },
+  follow: { marginTop: Spacing.two, minWidth: 160 },
   sectionTitle: { color: Palette.text, fontSize: 17, lineHeight: 24, fontWeight: '800', marginTop: Spacing.two },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
   rowTitle: { color: Palette.text, fontSize: 15, lineHeight: 20, fontWeight: '600' },

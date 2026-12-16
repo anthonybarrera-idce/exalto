@@ -12,6 +12,7 @@ import { HymnalEditorPage } from '@/components/editor/HymnalEditorPage';
 import { HymnEditorPage } from '@/components/editor/HymnEditorPage';
 import { ProfileEditPage } from '@/components/account/ProfileEditPage';
 import { EmailPage, WelcomePage } from '@/components/account/SignInPages';
+import { UpdatesPage } from '@/components/account/UpdatesPage';
 import { VerifyEmailPage } from '@/components/account/VerifyEmailPage';
 import { splashDone } from '@/components/app-splash';
 import { AccountColors, accountStyles, Avatar, Message, PageHeader } from '@/components/account/ui';
@@ -34,7 +35,7 @@ import { ALL_ORIENTATIONS } from '@/constants/orientation';
 
 /** One sheet for settings and everything account-related; pages swap inside it (no stacked modals). */
 export function AccountSheet() {
-  const { sheetPage, openAccount, closeAccount, needsSetup, needsVerification, user, profile, composerUid, editTarget, ready } = useAuth();
+  const { sheetPage, openAccount, closeAccount, needsSetup, needsVerification, user, profile, composerUid, composerReturn, editTarget, ready } = useAuth();
   const { composers: composersOn } = useFeatures();
   // Editors go back where they were opened from (Manage hymns), or close when opened from the Hymns tab.
   const editorBack = () => (editTarget?.returnTo ? openAccount(editTarget.returnTo) : closeAccount());
@@ -114,8 +115,13 @@ export function AccountSheet() {
       case 'delete':
         return <DeleteAccountPage onBack={toSettings} onDeleted={toSettings} />;
       case 'composer':
-        // Your own page opens from Settings; someone else's opens from a hymnal, so Back closes the sheet.
-        return composerUid ? <ComposerProfilePage uid={composerUid} onBack={composerUid === user?.uid ? toSettings : closeAccount} /> : null;
+        // Your own page opens from Settings; someone else's opens from a hymnal (Back closes the sheet) or from Updates.
+        return composerUid ? (
+          <ComposerProfilePage
+            uid={composerUid}
+            onBack={composerReturn ? () => openAccount(composerReturn) : composerUid === user?.uid ? toSettings : closeAccount}
+          />
+        ) : null;
       case 'myHymns':
         return <MyHymnsPage onBack={toSettings} />;
       case 'becomeComposer':
@@ -126,6 +132,8 @@ export function AccountSheet() {
         ) : null;
       case 'hymnalEditor':
         return editTarget?.kind === 'hymnal' ? <HymnalEditorPage key={editTarget.id ?? 'new'} id={editTarget.id} onBack={editorBack} /> : null;
+      case 'updates':
+        return <UpdatesPage onBack={closeAccount} />;
       default:
         return null;
     }
@@ -156,6 +164,7 @@ const PAGE_DEPTH: Record<AccountPage, number> = {
   verify: 3,
   hymnEditor: 2,
   hymnalEditor: 2,
+  updates: 0,
 };
 function pageDepth(page: AccountPage, from: AccountPage) {
   // Finishing sign-in moves on to profile setup, even though Setup sits shallower than the email page.

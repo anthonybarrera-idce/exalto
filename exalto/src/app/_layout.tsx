@@ -32,6 +32,7 @@ import { FavoritesProvider } from "@/context/favorites-context";
 import { HymnsProvider } from "@/context/hymns-context";
 import { LocaleProvider } from "@/context/locale-context";
 import { PlaylistsProvider } from "@/context/playlists-context";
+import { UpdatesProvider } from "@/context/updates-context";
 import { ViewModeProvider } from "@/context/view-mode-context";
 import { AppBackground } from "@/constants/theme";
 import { isTablet } from "@/hooks/use-desktop";
@@ -73,6 +74,7 @@ export default function TabLayout() {
         <AuthProvider>
         <FavoritesProvider>
         <PlaylistsProvider>
+        <UpdatesProvider>
           <ViewModeProvider>
             <AudioProvider>
               <AppSplash />
@@ -88,6 +90,7 @@ export default function TabLayout() {
               <AuthActionHandler />
             </AudioProvider>
           </ViewModeProvider>
+        </UpdatesProvider>
         </PlaylistsProvider>
         </FavoritesProvider>
         </AuthProvider>

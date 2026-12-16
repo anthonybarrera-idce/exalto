@@ -142,6 +142,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // The app's Updates inbox (the bell): announcements sent to everyone and new hymns / recordings from composers,
+    // one doc per event. Public, like the catalog; written only by Cloud Functions (postAnnouncement,
+    // recordComposerUpdate). Owners and admins may delete an entry to take it out of the inbox.
+    match /updates/{id} {
+      allow read: if true;
+      allow delete: if canManageTeam();
+      allow create, update: if false;
+    }
+
     // Likes per hymn on signed-in accounts (admin Dashboard → Most liked): `likeCounts/summary` with
     // `hymns: { [hymnId]: count }` and `accounts`. Counts only, no people. Written only by the syncLikeCounts /
     // recountLikes functions.
@@ -166,15 +175,23 @@ service cloud.firestore {
           || (request.resource.data.handle is string
             && getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handle)).data.uid == request.auth.uid);
       }
+      // Composers this person follows (Follow on a composer's page; their new hymns show in the Updates inbox) and
+      // when they last opened the inbox (unread badge).
+      function validInbox() {
+        let d = request.resource.data;
+        return (!('followingComposers' in d) || (d.followingComposers is list && d.followingComposers.size() <= 200))
+          && (!('updatesSeenAt' in d) || d.updatesSeenAt is timestamp);
+      }
       // `emailVerified` / `emailVerifiedAt` are copied from Firebase Auth by Cloud Functions (syncEmailVerified,
       // stampEmailVerified, backfillEmailVerified); no client may set them, nor `verifyEmailSentAt` (resendVerificationEmails).
       allow create: if request.auth != null && request.auth.uid == uid
         && !request.resource.data.keys().hasAny(['role', 'status', 'emailVerified', 'emailVerifiedAt', 'verifyEmailSentAt'])
-        && handleClaimed();
+        && handleClaimed() && validInbox();
       allow update: if request.auth != null && (
         (request.auth.uid == uid
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'statusUpdatedAt', 'statusUpdatedBy', 'emailVerified', 'emailVerifiedAt', 'verifyEmailSentAt'])
-          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['handle']) || handleClaimed()))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['handle']) || handleClaimed())
+          && validInbox())
         // Admins may change moderation status only; role is set by the setUserRole Cloud Function.
         || (isAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusUpdatedAt', 'statusUpdatedBy'])
