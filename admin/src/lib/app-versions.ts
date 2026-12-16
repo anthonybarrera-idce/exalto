@@ -1,8 +1,10 @@
 import { doc, onSnapshot, serverTimestamp, type Timestamp } from "firebase/firestore"
+import { httpsCallable } from "firebase/functions"
 import { useEffect, useState } from "react"
 
 import { auth, db } from "@/lib/firebase"
 import { batchWithAudit } from "@/lib/hymns"
+import { functions } from "@/lib/users"
 
 /**
  * App versions, kept in `config/features` next to the switches (the mobile app already reads that document at
@@ -77,4 +79,29 @@ export async function setAppVersions(v: { latestIos: string; latestAndroid: stri
     { merge: true },
   )
   await batch.commit()
+}
+
+/** What the hourly store check found for one store (`config/storeSync`, written by syncStoreVersions). */
+export type StoreCheck = { ok: boolean; version?: string; error?: string }
+export type StoreSync = { ios?: StoreCheck; android?: StoreCheck; checkedAt?: Timestamp }
+
+/** The last automatic store check (admins only). Null until the first one has run. */
+export function useStoreSync() {
+  const [state, setState] = useState<{ data: StoreSync | null; loading: boolean }>({ data: null, loading: true })
+  useEffect(
+    () =>
+      onSnapshot(
+        doc(db, "config", "storeSync"),
+        (snap) => setState({ data: snap.exists() ? (snap.data() as StoreSync) : null, loading: false }),
+        () => setState({ data: null, loading: false }),
+      ),
+    [],
+  )
+  return state
+}
+
+/** Runs the store check now instead of waiting for the hour. Owners and admins. */
+export async function checkStoresNow() {
+  const res = await httpsCallable<void, { raised: string[] }>(functions, "checkStoreVersions")()
+  return res.data
 }

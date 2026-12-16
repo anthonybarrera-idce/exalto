@@ -294,7 +294,8 @@ service cloud.firestore {
           && (!('appVersionAt' in d) || d.appVersionAt is timestamp)
           && d.updatedBy == request.auth.uid;
       }
-      allow read: if docId == 'features';
+      // `storeSync`: what the hourly store check (syncStoreVersions) last found, for admin → App versions. Functions only write it.
+      allow read: if docId == 'features' || (docId == 'storeSync' && isAdmin());
       allow create, update: if docId == 'features' && canManageTeam() && validFeatures();
       allow delete: if false;
     }

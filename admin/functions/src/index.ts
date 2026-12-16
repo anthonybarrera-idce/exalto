@@ -1282,3 +1282,117 @@ export const recordComposerUpdate = onDocumentWritten(
     }
   },
 )
+
+// ── Store versions (the app's "new version in the store" banner) ───────────────────────────────────────────────────
+//
+// config/features holds latestIos / latestAndroid / minVersion (admin → System → Features → App versions). Instead of
+// typing the latest versions in, syncStoreVersions reads what's live in each store every hour and raises them (never
+// lowers: a manual entry or a store's slow cache can't take the banner away). minVersion stays manual.
+// - App Store: Apple's public lookup, no account needed.
+// - Google Play: the Play Developer API's production track, the newest release that has finished rolling out to
+//   everyone. It signs in as the functions' own service account (no key): that account needs view access to the app
+//   in Play Console (Users and permissions), and the Google Play Android Developer API must be on in this project.
+// What each check found is kept in config/storeSync (admins read it; only functions write it).
+
+const APP_STORE_ID = "1519796034" // exalto/eas.json submit.ios.ascAppId
+const ANDROID_PACKAGE = "com.iglesiadecristoenelgin.idchimnos" // exalto/app.json android.package
+const storeSync = db.collection("config").doc("storeSync")
+const VERSION_RE = /^\d{1,3}(\.\d{1,3}){0,2}$/
+
+function compareVersions(a: string, b: string) {
+  const pa = a.split(".").map(Number)
+  const pb = b.split(".").map(Number)
+  for (let i = 0; i < 3; i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (d) return d < 0 ? -1 : 1
+  }
+  return 0
+}
+
+async function appStoreVersion(): Promise<string> {
+  const res = await fetch(`https://itunes.apple.com/lookup?id=${APP_STORE_ID}&country=us&t=${Date.now()}`)
+  if (!res.ok) throw new Error(`App Store lookup answered ${res.status}`)
+  const body = (await res.json()) as { results?: { version?: unknown }[] }
+  const v = body.results?.[0]?.version
+  if (typeof v !== "string" || !VERSION_RE.test(v)) throw new Error("The App Store lookup didn't return a version.")
+  return v
+}
+
+/** An access token for the Play Developer API, as the functions' own service account (Cloud Run metadata server). */
+async function playToken(): Promise<string> {
+  const res = await fetch(
+    "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token?scopes=https://www.googleapis.com/auth/androidpublisher",
+    { headers: { "Metadata-Flavor": "Google" } },
+  )
+  if (!res.ok) throw new Error(`Couldn't get a Google sign-in for Play (${res.status}).`)
+  return ((await res.json()) as { access_token: string }).access_token
+}
+
+async function googlePlayVersion(): Promise<string> {
+  const token = await playToken()
+  const api = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${ANDROID_PACKAGE}/edits`
+  const call = async (url: string, method = "GET") => {
+    const res = await fetch(url, { method, headers: { Authorization: `Bearer ${token}` } })
+    if (!res.ok) {
+      const text = await res.text().catch(() => "")
+      if (res.status === 401 || res.status === 403)
+        throw new Error("Google Play refused: give the functions' service account view access in Play Console, and turn on the Google Play Android Developer API.")
+      throw new Error(`Google Play answered ${res.status}: ${text.slice(0, 200)}`)
+    }
+    return res.status === 204 ? null : res.json()
+  }
+  const edit = (await call(api, "POST")) as { id: string }
+  try {
+    const track = (await call(`${api}/${edit.id}/tracks/production`)) as { releases?: { name?: string; status?: string }[] }
+    // Release names default to "versionCode (versionName)"; take the last x.y.z in the name.
+    const versions = (track.releases ?? [])
+      .filter((r) => r.status === "completed")
+      .map((r) => (r.name ?? "").match(/\d{1,3}(?:\.\d{1,3}){1,2}/g)?.pop())
+      .filter((v): v is string => Boolean(v && VERSION_RE.test(v)))
+    if (!versions.length) throw new Error("No finished production release with a version in its name.")
+    return versions.sort(compareVersions).pop()!
+  } finally {
+    await call(`${api}/${edit.id}`, "DELETE").catch(() => {})
+  }
+}
+
+/** Checks both stores and raises latestIos / latestAndroid when a store has something newer. */
+async function syncStoreVersionsNow() {
+  const [ios, android] = await Promise.allSettled([appStoreVersion(), googlePlayVersion()])
+  const features = await db.collection("config").doc("features").get()
+  const update: Record<string, unknown> = {}
+  const raised: string[] = []
+  const status = (r: PromiseSettledResult<string>, key: "latestIos" | "latestAndroid", store: string) => {
+    if (r.status === "rejected") return { ok: false, error: String((r.reason as Error)?.message ?? r.reason).slice(0, 300) }
+    const now = typeof features.get(key) === "string" ? (features.get(key) as string) : ""
+    if (!now || !VERSION_RE.test(now) || compareVersions(r.value, now) > 0) {
+      update[key] = r.value
+      raised.push(`${store} ${r.value}`)
+    }
+    return { ok: true, version: r.value }
+  }
+  const result = { ios: status(ios, "latestIos", "App Store"), android: status(android, "latestAndroid", "Google Play") }
+  if (raised.length) {
+    await db.collection("config").doc("features").set(
+      { ...update, appVersionBy: "Automatic (from the stores)", appVersionAt: FieldValue.serverTimestamp(), updatedBy: "system" },
+      { merge: true },
+    )
+    await audit("system", "Exalto (automatic)", "Set app versions from the stores", raised.join(" · "))
+  }
+  await storeSync.set({ ...result, checkedAt: FieldValue.serverTimestamp() })
+  if (!result.ios.ok || !result.android.ok) logger.warn("store version check", result)
+  return { ...result, raised }
+}
+
+export const syncStoreVersions = onSchedule(
+  { schedule: "every 60 minutes", region: "us-central1", maxInstances: 1, timeoutSeconds: 120 },
+  async () => {
+    await syncStoreVersionsNow()
+  },
+)
+
+/** Admin → App versions → "Check the stores now". Owners and admins only. */
+export const checkStoreVersions = onCall(CALL_OPTIONS, async (req) => {
+  requireManager(req)
+  return syncStoreVersionsNow()
+})

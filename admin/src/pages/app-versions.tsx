@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { compareVersions, setAppVersions, useAppVersions, VERSION_PATTERN } from "@/lib/app-versions"
+import { checkStoresNow, compareVersions, setAppVersions, useAppVersions, useStoreSync, VERSION_PATTERN, type StoreCheck } from "@/lib/app-versions"
 import { formatWhen } from "@/lib/format"
 
 type Form = { latestIos: string; latestAndroid: string; minVersion: string }
@@ -19,6 +19,22 @@ export function AppVersionsSection({ canChange }: { canChange: boolean }) {
   const [form, setForm] = useState<Form>({ latestIos: "", latestAndroid: "", minVersion: "" })
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  const sync = useStoreSync()
+  const [checking, setChecking] = useState(false)
+
+  const checkNow = async () => {
+    setChecking(true)
+    try {
+      const { raised } = await checkStoresNow()
+      toast.success(raised.length ? `Updated: ${raised.join(", ")}.` : "Checked. Nothing newer in the stores.")
+    } catch (err) {
+      toast.error(`Couldn't check: ${(err as Error).message}`)
+    } finally {
+      setChecking(false)
+    }
+  }
+  const storeLine = (name: string, c?: StoreCheck) =>
+    !c ? `${name}: not checked yet.` : c.ok ? `${name}: ${c.version} is live.` : `${name}: couldn't check. ${c.error ?? ""}`
 
   useEffect(() => {
     if (!loading) setForm({ latestIos: data.latestIos, latestAndroid: data.latestAndroid, minVersion: data.minVersion })
@@ -68,7 +84,8 @@ export function AppVersionsSection({ canChange }: { canChange: boolean }) {
       <div>
         <h2 className="text-lg font-semibold">App versions</h2>
         <p className="text-sm text-muted-foreground">
-          Once a new version is live in a store, enter it here. Phones with an older version show &ldquo;A new version of Exalto is in the
+          Every hour Exalto checks the App Store and Google Play and raises the latest versions here by itself; you can
+          also type one in. Phones with an older version show &ldquo;A new version of Exalto is in the
           App Store / Google Play&rdquo; with an Update button (each person can dismiss it once per version). Updates sent over the air
           don&rsquo;t need this: the app restarts into them by itself. The web app always runs the latest version.
         </p>
@@ -79,6 +96,18 @@ export function AppVersionsSection({ canChange }: { canChange: boolean }) {
           {field("latestIos", "Latest on the App Store", "iPhone and iPad.")}
           {field("latestAndroid", "Latest on Google Play", "Android phones and tablets.")}
           {field("minVersion", "Minimum version (optional)", "Older versions must update to keep using the app.")}
+        </div>
+        <div className="grid gap-1 rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">
+          <p>{sync.loading ? "…" : storeLine("App Store", sync.data?.ios)}</p>
+          <p className={sync.data?.android && !sync.data.android.ok ? "text-destructive" : undefined}>
+            {sync.loading ? "…" : storeLine("Google Play", sync.data?.android)}
+          </p>
+          <div className="mt-1 flex items-center gap-3">
+            <Button size="sm" variant="outline" onClick={() => void checkNow()} disabled={!canChange || checking}>
+              {checking ? "Checking…" : "Check the stores now"}
+            </Button>
+            {sync.data?.checkedAt && <span>Last checked {formatWhen(sync.data.checkedAt)}.</span>}
+          </div>
         </div>
         {bad.length > 0 && <p className="text-sm text-destructive">Write versions as numbers with dots, like 3.3.0, or leave them empty.</p>}
         {minTooNew && <p className="text-sm text-destructive">The minimum can&rsquo;t be newer than the latest version in either store.</p>}

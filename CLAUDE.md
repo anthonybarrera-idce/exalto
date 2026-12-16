@@ -32,7 +32,9 @@ Shared things to check:
     `admin/firestore.indexes.json`.
   - `config/features` also holds the store versions (`latestIos`, `latestAndroid`, `minVersion`, set in admin → System →
     Features → App versions). The mobile app's `components/store-update.tsx` shows an Update banner below the latest
-    version and a required-update screen below the minimum.
+    version and a required-update screen below the minimum. The `syncStoreVersions` function (hourly) and
+    `checkStoreVersions` (admin's "Check the stores now") raise the latest versions from the App Store lookup and the
+    Play Developer API, and record what they found in `config/storeSync` (admins read it).
   - `likeCounts/summary` (likes per hymn from `users/{uid}.favorites`) is kept by the `syncLikeCounts` function and read by
     the admin's Most liked card. Renaming or reshaping `favorites` means updating that function too.
   - Who reads and writes them: the mobile app (`exalto/src/lib`, `exalto/src/context`), the admin (`admin/src/lib`) and Studio (`studio/src/renderer/src/lib`).
