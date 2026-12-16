@@ -1,5 +1,7 @@
-Novedades en 3.2:
-- Avisos: recibe noticias de la iglesia y entérate cuando llegan himnos nuevos. Actívalos o apágalos en Ajustes.
-- Toca un aviso para abrir el himno del que habla.
-- Los himnos cargan más rápido y usan menos datos.
+Novedades en 3.3:
+- Exalto ahora funciona en iPad, con las pestañas arriba o en una barra lateral, en vertical u horizontal.
+- Partituras en el iPad: en horizontal y a pantalla completa ves dos páginas a la vez.
+- Cambia entre Desplazar, Diapositivas y Partitura desde la barra superior del iPad.
+- En el iPad, la letra empieza con un tamaño más grande.
+- La app usa siempre el tema oscuro.
 - Correcciones y mejoras.

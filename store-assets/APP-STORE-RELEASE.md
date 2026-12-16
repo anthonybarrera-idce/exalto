@@ -31,7 +31,7 @@ eas submit --platform ios --latest
 
 1. **+ Version** → `3.0.0`. Attach the processed build.
 2. **App name / subtitle.** Check that the store name is "Exalto" if the old listing still uses the previous name.
-3. **Screenshots** → iPhone 6.9″ display. Upload `app-store/6.9in/es/01–08.jpg` to Spanish and `app-store/6.9in/en/01–08.jpg` to English (1320×2868, no alpha). Apple scales these down for smaller iPhones, so the 6.5″ set is optional. iPad: if the app supports iPad, Apple asks for 13″ iPad screenshots too; none have been made.
+3. **Screenshots** → iPhone 6.9″ display. Upload `app-store/6.9in/es/01–08.jpg` to Spanish and `app-store/6.9in/en/01–08.jpg` to English (1320×2868, no alpha). Apple scales these down for smaller iPhones, so the 6.5″ set is optional. iPad (from 3.3.0): iPad 13″ display gets `app-store/13in/es/01–05.png` and `app-store/13in/en/01–05.png` (2064×2752 portrait and 2752×2064 landscape, no alpha). `push-app-store.sh` uploads both sets.
 4. **What's New** (below).
 5. **App Privacy.** Update the "nutrition label": the app now collects **name, email, user ID** (account), plus user content (liked hymns, playlists, profile), linked to the user, not used for tracking.
 6. **Sign-In Information for App Review.** Sign-in is optional (guest mode), so you can untick "Sign-in required" and say so in the notes. Or give them a demo email account.

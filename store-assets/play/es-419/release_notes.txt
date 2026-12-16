@@ -1,7 +1,7 @@
 <es-419>
-Novedades en 3.2:
-- Avisos: recibe noticias de la iglesia y entérate cuando llegan himnos nuevos. Actívalos o apágalos en Ajustes.
-- Toca un aviso para abrir el himno del que habla.
-- Los himnos cargan más rápido y usan menos datos.
+Novedades en 3.3:
+- Diseño para tabletas: las pestañas van arriba o en una barra lateral, y la app gira en horizontal.
+- Partituras en tableta: en horizontal y a pantalla completa ves dos páginas a la vez.
+- La app usa siempre el tema oscuro.
 - Correcciones y mejoras.
 </es-419>

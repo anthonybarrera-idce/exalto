@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepare Exalto 3.0.0 in App Store Connect: create (or update) the version, upload the
-# "What's New" text and the 6.9" screenshots. It does NOT upload a build, submit for review,
+# "What's New" text, the 6.9" iPhone and the 13" iPad screenshots. It does NOT upload a build, submit for review,
 # or touch App Privacy, description, keywords or pricing.
 #
 # Needs:
@@ -31,6 +31,7 @@ LOCALE_EN="${LOCALE_EN-en-US}"
 PAIRS=("$LOCALE_ES:es"); [[ -n "$LOCALE_EN" ]] && PAIRS+=("$LOCALE_EN:en")
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SHOTS="$HERE/app-store/6.9in"
+SHOTS_IPAD="$HERE/app-store/13in"
 NOTES="$HERE/release-notes"
 
 WORK="$(mktemp -d)"
@@ -46,6 +47,11 @@ for pair in "${PAIRS[@]}"; do
   if [[ -d "$HERE/metadata/$loc" ]]; then cp "$HERE/metadata/$loc"/*.txt "$WORK/metadata/$loc/"; fi
   for f in "$SHOTS/$src"/[0-9][0-9].jpg; do
     cp "$f" "$WORK/screenshots/$loc/$(basename "$f")"
+  done
+  # 13" iPad set: deliver tells the devices apart by pixel size (2064×2752 / 2752×2064),
+  # so both sets share the language folder; the "ipad-" prefix only keeps the names apart.
+  for f in "$SHOTS_IPAD/$src"/[0-9][0-9].png; do
+    [[ -f "$f" ]] && cp "$f" "$WORK/screenshots/$loc/ipad-$(basename "$f")"
   done
 done
 echo "Prepared for $APP_ID $VERSION:"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Update Exalto's Google Play Console store listing from store-assets/play/<locale>/.
 # Uploads title, short description, full description, 512x512 icon, feature graphic,
-# and up to 8 phone screenshots. It does NOT upload an AAB/APK or release notes/changelogs.
+# up to 8 phone screenshots, and up to 8 tablet screenshots (play/<locale>/tablet/, used for
+# both 7" and 10" tablets). It does NOT upload an AAB/APK or release notes/changelogs.
 #
 # Needs:
 #   fastlane 2.242+ (`brew install fastlane`) and gcloud.
@@ -97,6 +98,17 @@ for loc in "${LOCALE_LIST[@]}"; do
     for sf in "${shot_files[@]}"; do
       cp "$sf" "$dest_dir/images/phoneScreenshots/$(basename "$sf")"
     done
+
+    # Tablet set (from the 13" iPad shots): Play shows the same images for 7" and 10" tablets.
+    if [[ -d "$src_dir/tablet" ]]; then
+      mkdir -p "$dest_dir/images/sevenInchScreenshots" "$dest_dir/images/tenInchScreenshots"
+      n=0
+      while IFS= read -r tf; do
+        (( n++ < MAX_PHONE_SHOTS )) || break
+        cp "$tf" "$dest_dir/images/sevenInchScreenshots/$(basename "$tf")"
+        cp "$tf" "$dest_dir/images/tenInchScreenshots/$(basename "$tf")"
+      done < <(find "$src_dir/tablet" -maxdepth 1 -type f \( -name '*.png' -o -name '*.jpg' \) | sort)
+    fi
   fi
 done
 

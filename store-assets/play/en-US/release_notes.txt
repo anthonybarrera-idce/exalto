@@ -1,7 +1,7 @@
 <en-US>
-New in 3.2:
-- Announcements: get news from the church and a heads-up when new hymns arrive. Turn them on or off in Settings.
-- Tap an announcement to open the hymn it's about.
-- Hymns load faster and use less data.
+New in 3.3:
+- Tablet layout: the tabs sit at the top or in a sidebar, and the app turns to landscape.
+- Sheet music on tablets: full screen in landscape shows two pages at a time.
+- The app now always uses the dark theme.
 - Fixes and improvements.
 </en-US>

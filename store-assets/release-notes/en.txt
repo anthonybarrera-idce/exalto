@@ -1,5 +1,7 @@
-New in 3.2:
-- Announcements: get news from the church and a heads-up when new hymns arrive. Turn them on or off in Settings.
-- Tap an announcement to open the hymn it's about.
-- Hymns load faster and use less data.
+New in 3.3:
+- Exalto now runs on iPad, with the tabs at the top or in a sidebar, in portrait or landscape.
+- Sheet music on iPad: full screen in landscape shows two pages at a time.
+- Switch between Scroll, Slides and Sheet music from the iPad's top bar.
+- On iPad, lyrics start at a larger size.
+- The app now always uses the dark theme.
 - Fixes and improvements.
