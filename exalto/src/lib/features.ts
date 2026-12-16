@@ -38,6 +38,24 @@ const KEYS = Object.keys(FEATURE_DEFAULTS) as FeatureKey[];
 const NO_EARLY: FeatureKey[] = [];
 
 const CACHE_KEY = 'exalto.features.v1';
+const VERSIONS_CACHE_KEY = 'exalto.app-versions.v1';
+
+/**
+ * Store versions from the same document (admin → System → Features → App versions): the newest in each store and the
+ * oldest that still works, "" for none. Read by components/store-update.tsx.
+ */
+export type AppVersions = { latestIos: string; latestAndroid: string; minVersion: string };
+const NO_VERSIONS: AppVersions = { latestIos: '', latestAndroid: '', minVersion: '' };
+let versions: AppVersions = NO_VERSIONS;
+const versionText = (v: unknown) => (typeof v === 'string' && /^\d{1,3}(\.\d{1,3}){0,2}$/.test(v) ? v : '');
+function readVersions(x: Record<string, unknown> | undefined | null): AppVersions {
+  return { latestIos: versionText(x?.latestIos), latestAndroid: versionText(x?.latestAndroid), minVersion: versionText(x?.minVersion) };
+}
+function publishVersions(next: AppVersions) {
+  if (next.latestIos === versions.latestIos && next.latestAndroid === versions.latestAndroid && next.minVersion === versions.minVersion) return;
+  versions = next;
+  listeners.forEach((l) => l());
+}
 /** The signed-in person's tester entry, saved with their uid so it's never used for someone else. */
 const TESTER_CACHE_KEY = 'exalto.tester-features.v1';
 
@@ -91,6 +109,9 @@ function watchGlobal() {
   AsyncStorage.getItem(CACHE_KEY)
     .then((raw) => raw && !live && publish({ global: read(JSON.parse(raw)) }))
     .catch(() => {});
+  AsyncStorage.getItem(VERSIONS_CACHE_KEY)
+    .then((raw) => raw && !live && publishVersions(readVersions(JSON.parse(raw))))
+    .catch(() => {});
   if (!firebaseConfigured) return;
   onSnapshot(
     doc(db, 'config', 'features'),
@@ -99,6 +120,9 @@ function watchGlobal() {
       const next = read(snap.data());
       publish({ global: next });
       AsyncStorage.setItem(CACHE_KEY, JSON.stringify(next)).catch(() => {});
+      const nextVersions = readVersions(snap.data());
+      publishVersions(nextVersions);
+      AsyncStorage.setItem(VERSIONS_CACHE_KEY, JSON.stringify(nextVersions)).catch(() => {});
     },
     // Offline or refused: keep what we have.
     () => {},
@@ -170,6 +194,9 @@ export const useFeatures = () => useSyncExternalStore(subscribe, () => current, 
  * The switches for everyone, before the sign-in rule: what an account would unlock (the welcome page's benefits).
  */
 export const useGlobalFeatures = () => useSyncExternalStore(subscribe, () => global, () => FEATURE_DEFAULTS);
+
+/** The store versions set in the admin (App versions); "" where none is set. */
+export const useAppVersions = () => useSyncExternalStore(subscribe, () => versions, () => NO_VERSIONS);
 
 /** Features this person has early as a tester (still off for everyone else). Empty for everybody else. */
 export const useEarlyAccess = () => useSyncExternalStore(subscribe, () => early, () => NO_EARLY);

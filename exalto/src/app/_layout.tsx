@@ -25,6 +25,7 @@ import { PlaylistSheets } from "@/components/playlists/PlaylistSheets";
 import { PushManager } from "@/components/push-manager";
 import { QueueSheet } from "@/components/playlists/QueueSheet";
 import { SharedHymnOpener } from "@/components/shared-hymn-opener";
+import { StoreUpdate } from "@/components/store-update";
 import { UpdateBanner } from "@/components/update-banner";
 import { AudioProvider } from "@/context/audio-context";
 import { AuthProvider } from "@/context/auth-context";
@@ -86,6 +87,7 @@ export default function TabLayout() {
               <QueueSheet />
               <PlaylistSheets />
               <UpdateBanner />
+              <StoreUpdate />
               <PushManager />
               <AuthActionHandler />
             </AudioProvider>

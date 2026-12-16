@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch"
 import { canManageTeam, useAuth } from "@/lib/auth"
 import { FEATURE_DEFAULTS, FEATURE_INFO, setFeature, useFeatures, type FeatureKey } from "@/lib/features"
 import { formatWhen } from "@/lib/format"
+import { AppVersionsSection } from "@/pages/app-versions"
 import { TestersSection } from "@/pages/testers"
 
 /** System → Features: switches that turn parts of Exalto on or off in the app, Hymn Studio and exalto.app. */
@@ -75,6 +76,8 @@ export function FeaturesPage() {
           )
         })}
       </div>
+
+      <AppVersionsSection canChange={canChange} />
 
       {canChange && <TestersSection global={data} />}
 

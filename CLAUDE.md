@@ -30,6 +30,9 @@ Shared things to check:
     per-follower fan-out: the app queries the composers in `users/{uid}.followingComposers` (`in`, 30 at a time) and keeps
     read state in `users/{uid}.updatesSeenAt` (on the device when signed out). Its two composite indexes are in
     `admin/firestore.indexes.json`.
+  - `config/features` also holds the store versions (`latestIos`, `latestAndroid`, `minVersion`, set in admin → System →
+    Features → App versions). The mobile app's `components/store-update.tsx` shows an Update banner below the latest
+    version and a required-update screen below the minimum.
   - `likeCounts/summary` (likes per hymn from `users/{uid}.favorites`) is kept by the `syncLikeCounts` function and read by
     the admin's Most liked card. Renaming or reshaping `favorites` means updating that function too.
   - Who reads and writes them: the mobile app (`exalto/src/lib`, `exalto/src/context`), the admin (`admin/src/lib`) and Studio (`studio/src/renderer/src/lib`).

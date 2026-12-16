@@ -261,11 +261,15 @@ service cloud.firestore {
     // last changed each one. newHymnPush is read only by the Cloud Functions (runPushQueue).
     // Owners and admins change them. A new switch is also added to `testers` below.
     match /config/{docId} {
+      function validVersion(v) {
+        return v is string && (v == '' || v.matches('[0-9]{1,3}([.][0-9]{1,3}){0,2}'));
+      }
       function validFeatures() {
         let d = request.resource.data;
         return d.keys().hasOnly(['communityHymns', 'communityHymnsBy', 'communityHymnsAt', 'composers', 'composersBy', 'composersAt',
             'usageCounters', 'usageCountersBy', 'usageCountersAt', 'discover', 'discoverBy', 'discoverAt',
-            'newHymnPush', 'newHymnPushBy', 'newHymnPushAt', 'updatedBy'])
+            'newHymnPush', 'newHymnPushBy', 'newHymnPushAt',
+            'latestIos', 'latestAndroid', 'minVersion', 'appVersionBy', 'appVersionAt', 'updatedBy'])
           && (!('communityHymns' in d) || d.communityHymns is bool)
           && (!('composers' in d) || d.composers is bool)
           && (!('usageCounters' in d) || d.usageCounters is bool)
@@ -281,6 +285,13 @@ service cloud.firestore {
           && (!('usageCountersAt' in d) || d.usageCountersAt is timestamp)
           && (!('discoverAt' in d) || d.discoverAt is timestamp)
           && (!('newHymnPushAt' in d) || d.newHymnPushAt is timestamp)
+          // App versions (System → Features → App versions): the newest version in each store and the oldest that
+          // still works, as "3.3" or "3.3.0", or "" for none. The app shows an update banner, or a required update.
+          && (!('latestIos' in d) || validVersion(d.latestIos))
+          && (!('latestAndroid' in d) || validVersion(d.latestAndroid))
+          && (!('minVersion' in d) || validVersion(d.minVersion))
+          && (!('appVersionBy' in d) || (d.appVersionBy is string && d.appVersionBy.size() <= 80))
+          && (!('appVersionAt' in d) || d.appVersionAt is timestamp)
           && d.updatedBy == request.auth.uid;
       }
       allow read: if docId == 'features';
