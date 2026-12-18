@@ -1,4 +1,4 @@
-import { Download, RefreshCw, X } from "lucide-react"
+import { Download, RefreshCw, RotateCw, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
@@ -18,64 +18,95 @@ export function useUpdateState() {
 }
 
 /**
- * Bottom-left card when a new version is out: Download (Mac tester builds), the progress, then
- * Install / Restart now. "Later" hides it until the next version (or the next launch).
+ * Testers must run the newest Studio. A version found when Studio opens (`blocking`) covers the app with
+ * an update screen until it's installed. One found while Studio is running only shows a banner at the
+ * bottom left, so no one loses unsaved work; it can be installed from there, or is required next launch.
+ * The download starts by itself; then Install (Mac tester builds: opens the .dmg and quits) or Restart now
+ * (Windows / Developer ID signed Macs). A failed download offers Try again. A failed check (e.g. offline)
+ * shows nothing: only a known newer version does.
  */
 export function UpdateBanner() {
   const t = useT()
   const s = useUpdateState()
   const [hidden, setHidden] = useState<string | null>(null)
   const version = "version" in s ? s.version : undefined
-  if (!version || hidden === `${s.status}:${version}`) return null
+  if (!version) return null
   if (s.status !== "available" && s.status !== "downloading" && s.status !== "ready" && s.status !== "error") return null
-  const later = () => setHidden(`${s.status}:${version}`)
 
-  let title: string
-  let body: string | null = null
-  let action: { label: string; run: () => unknown } | null = null
+  const percent = s.status === "downloading" ? s.percent : 0
+  const busy = s.status === "available" || s.status === "downloading"
+  let body: string
+  let action: { label: string; icon: typeof Download; run: () => unknown } | null = null
   switch (s.status) {
     case "available":
-      title = t("update.availableTitle", { version })
-      body = t("update.availableBody")
-      action = { label: t("update.download"), run: () => rawStudio.downloadUpdate() }
-      break
     case "downloading":
-      title = t("update.downloading", { version, percent: s.percent })
+      body = t("update.downloading", { version, percent })
       break
     case "ready":
-      title = t(s.mode === "restart" ? "update.readyRestartTitle" : "update.readyOpenTitle", { version })
-      body = t(s.mode === "restart" ? "update.readyRestartBody" : "update.readyOpenBody")
-      action = { label: t(s.mode === "restart" ? "update.restart" : "update.open"), run: () => rawStudio.installUpdate() }
+      body = s.blocking
+        ? t(s.mode === "restart" ? "update.readyRestartBody" : "update.readyOpenBody")
+        : t(s.mode === "restart" ? "update.laterRestartBody" : "update.laterOpenBody")
+      action = { label: t(s.mode === "restart" ? "update.restart" : "update.open"), icon: s.mode === "restart" ? RotateCw : Download, run: () => rawStudio.installUpdate() }
       break
     case "error":
-      title = t("update.failed")
-      body = s.message
-      action = { label: t("update.retry"), run: () => rawStudio.downloadUpdate() }
+      body = `${t("update.failed")}: ${s.message}`
+      action = { label: t("update.retry"), icon: RefreshCw, run: () => rawStudio.downloadUpdate() }
       break
+  }
+  const Icon = action?.icon
+
+  if (!s.blocking) {
+    // While Studio is running: a banner, never in the way of unsaved work. "Later" hides it until the state changes.
+    const key = `${s.status}:${version}`
+    if (hidden === key) return null
+    return (
+      <div role="status" className="fixed bottom-4 left-4 z-50 w-[22rem] rounded-lg border bg-popover p-4 text-popover-foreground shadow-lg">
+        <div className="flex items-start gap-3">
+          <RefreshCw className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium">{t("update.newer", { version })}</div>
+            <p className="mt-1 text-xs break-words text-muted-foreground">{body}</p>
+            {busy && <Progress value={percent} className="mt-2 h-1.5" />}
+            {action && Icon && (
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" onClick={() => void action.run()}>
+                  <Icon />
+                  {action.label}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setHidden(key)}>{t("update.later")}</Button>
+              </div>
+            )}
+          </div>
+          {!busy && (
+            <button onClick={() => setHidden(key)} aria-label={t("update.later")} title={t("update.later")} className="text-muted-foreground hover:text-foreground">
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+      </div>
+    )
   }
 
   return (
-    <div role="status" className="fixed bottom-4 left-4 z-50 w-[22rem] rounded-lg border bg-popover p-4 text-popover-foreground shadow-lg">
-      <div className="flex items-start gap-3">
-        <RefreshCw className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium">{title}</div>
-          {body && <p className="mt-1 text-xs break-words text-muted-foreground">{body}</p>}
-          {s.status === "downloading" && <Progress value={s.percent} className="mt-2 h-1.5" />}
-          {action && (
-            <div className="mt-3 flex gap-2">
-              <Button size="sm" onClick={() => void action.run()}>
-                <Download />
-                {action.label}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={later}>{t("update.later")}</Button>
-            </div>
-          )}
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="update-title"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-background/90 backdrop-blur-sm [-webkit-app-region:no-drag]"
+    >
+      <div className="w-[26rem] rounded-xl border bg-popover p-6 text-popover-foreground shadow-xl">
+        <div className="flex items-center gap-2">
+          <RefreshCw className="size-5 text-muted-foreground" />
+          <h2 id="update-title" className="text-base font-semibold">{t("update.requiredTitle", { version })}</h2>
         </div>
-        {s.status !== "downloading" && (
-          <button onClick={later} aria-label={t("update.dismiss")} title={t("update.dismiss")} className="text-muted-foreground hover:text-foreground">
-            <X className="size-4" />
-          </button>
+        <p className="mt-2 text-sm text-muted-foreground">{t("update.requiredBody")}</p>
+        <p className="mt-3 text-sm break-words">{body}</p>
+        {busy && <Progress value={percent} className="mt-3 h-1.5" />}
+        {action && Icon && (
+          <Button className="mt-4 w-full" onClick={() => void action.run()}>
+            <Icon />
+            {action.label}
+          </Button>
         )}
       </div>
     </div>

@@ -1,22 +1,20 @@
 /**
- * Strings for updates: the banner when a new version is out, and Settings → About.
+ * Strings for updates: the required-update screen when a new version is out, and Settings → About.
  * Own file, like i18n-shell.ts; i18n.ts spreads these into `en` and `es`.
  */
 export const updateEn = {
-  "update.availableTitle": "Studio {version} is available",
-  "update.availableBody": "Download it now. When it’s ready, Studio opens the installer: drag Exalto Hymn Studio to Applications and choose Replace.",
-  "update.download": "Download",
-  "update.later": "Later",
+  "update.requiredTitle": "Update to Studio {version}",
+  "update.requiredBody": "Testers need the newest version of Studio to keep working. Your hymns stay as they are.",
   "update.downloading": "Downloading Studio {version}… {percent}%",
-  "update.readyRestartTitle": "Studio {version} is ready",
-  "update.readyRestartBody": "Restart Studio to finish updating. Save your work first.",
+  "update.readyRestartBody": "Restart Studio to finish updating.",
   "update.restart": "Restart now",
-  "update.readyOpenTitle": "Studio {version} is downloaded",
   "update.readyOpenBody": "Studio closes and opens the installer. Drag Exalto Hymn Studio to Applications and choose Replace, then open it again.",
   "update.open": "Install",
   "update.failed": "The update couldn’t be downloaded",
   "update.retry": "Try again",
-  "update.dismiss": "Dismiss",
+  "update.later": "Later",
+  "update.laterOpenBody": "Install it when you’re ready: Studio closes and opens the installer. Otherwise it’s required the next time you open Studio.",
+  "update.laterRestartBody": "Restart Studio to install it, or it installs when you quit.",
   "update.check": "Check for updates",
   "update.checking": "Checking…",
   "update.current": "Up to date",
@@ -27,20 +25,18 @@ export const updateEn = {
 }
 
 export const updateEs: Record<keyof typeof updateEn, string> = {
-  "update.availableTitle": "Hay una nueva versión de Studio: {version}",
-  "update.availableBody": "Descárgala ahora. Cuando esté lista, Studio abre el instalador: arrastra Exalto Hymn Studio a Aplicaciones y elige Reemplazar.",
-  "update.download": "Descargar",
-  "update.later": "Más tarde",
+  "update.requiredTitle": "Actualiza a Studio {version}",
+  "update.requiredBody": "Los probadores necesitan la versión más nueva de Studio para seguir trabajando. Tus himnos no cambian.",
   "update.downloading": "Descargando Studio {version}… {percent} %",
-  "update.readyRestartTitle": "Studio {version} está listo",
-  "update.readyRestartBody": "Reinicia Studio para terminar de actualizar. Guarda tu trabajo antes.",
+  "update.readyRestartBody": "Reinicia Studio para terminar de actualizar.",
   "update.restart": "Reiniciar ahora",
-  "update.readyOpenTitle": "Studio {version} se descargó",
   "update.readyOpenBody": "Studio se cierra y abre el instalador. Arrastra Exalto Hymn Studio a Aplicaciones, elige Reemplazar y vuelve a abrirlo.",
   "update.open": "Instalar",
   "update.failed": "No se pudo descargar la actualización",
   "update.retry": "Reintentar",
-  "update.dismiss": "Cerrar",
+  "update.later": "Más tarde",
+  "update.laterOpenBody": "Instálala cuando quieras: Studio se cierra y abre el instalador. Si no, se pedirá la próxima vez que abras Studio.",
+  "update.laterRestartBody": "Reinicia Studio para instalarla, o se instala cuando lo cierres.",
   "update.check": "Buscar actualizaciones",
   "update.checking": "Buscando…",
   "update.current": "Está al día",

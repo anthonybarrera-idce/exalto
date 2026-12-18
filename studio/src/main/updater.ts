@@ -1,6 +1,8 @@
 /**
  * Updates: Studio checks the release feed (Firebase Hosting, see studio/RELEASING.md) on launch and every
- * few hours, and the renderer shows a banner when a newer version is out.
+ * few hours. A newer version downloads at once. Found when Studio opens, it's required: the renderer blocks
+ * the app with an update screen (components/update-banner.tsx) until it's installed. Found while Studio is
+ * running, it only shows a banner (no unsaved work is lost), and the next launch requires it.
  *
  * Two ways to install, picked at run time:
  * - "auto" (Windows, and a Mac build signed with an Apple Developer ID): electron-updater downloads the
@@ -12,7 +14,7 @@
  */
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
-import { createWriteStream, existsSync, readFileSync } from "node:fs"
+import { createReadStream, createWriteStream, existsSync, readFileSync } from "node:fs"
 import { rename, rm } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, net, shell } from "electron"
@@ -38,7 +40,7 @@ function feedUrl(): string {
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
 const FIRST_CHECK_MS = 8_000
 
-export type UpdateState =
+export type UpdateState = (
   | { status: "unsupported" }
   | { status: "idle" }
   | { status: "checking" }
@@ -47,6 +49,14 @@ export type UpdateState =
   | { status: "downloading"; version: string; percent: number }
   | { status: "ready"; version: string; mode: "restart" | "open"; file?: string }
   | { status: "error"; message: string; version?: string }
+) & {
+  /**
+   * Found by the check when Studio opened: the renderer blocks the app until it's installed. Found later
+   * (the 4-hourly check or Check for Updates), it only shows a banner, so no one loses unsaved work; the
+   * next launch then blocks.
+   */
+  blocking?: boolean
+}
 
 type Lang = "es" | "en"
 const TEXT = {
@@ -72,9 +82,11 @@ let info: UpdateInfo | null = null
 let getLang: () => Lang = () => "es"
 let started = false
 
+let atLaunch = false
+let blocking = false
 const send = (s: UpdateState) => {
-  state = s
-  for (const w of BrowserWindow.getAllWindows()) w.webContents.send("update:state", s)
+  state = "version" in s ? { ...s, blocking } : s
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send("update:state", state)
 }
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 300)
 /** Builds made with `npm run dev` don't update, unless pointed at a test feed. */
@@ -127,6 +139,13 @@ async function check(userAsked: boolean): Promise<UpdateState> {
   return state
 }
 
+function sha512Of(file: string): Promise<string> {
+  return new Promise((done, fail) => {
+    const h = createHash("sha512")
+    createReadStream(file).on("data", (d) => h.update(d)).on("end", () => done(h.digest("base64"))).on("error", fail)
+  })
+}
+
 /** Manual mode: download the new installer to Downloads, check its SHA-512 against the feed, then it's ready to open. */
 async function downloadManual(): Promise<UpdateState> {
   if (!info) return state
@@ -139,6 +158,12 @@ async function downloadManual(): Promise<UpdateState> {
   const name = file.url.split("/").pop()!
   const dest = join(app.getPath("downloads"), decodeURIComponent(name))
   const part = `${dest}.download`
+  if (state.status === "downloading") return state
+  // Already downloaded on an earlier run (e.g. the tester reopened the old app without replacing it)
+  if (file.sha512 && existsSync(dest) && (await sha512Of(dest)) === file.sha512) {
+    send({ status: "ready", version, mode: "open", file: dest })
+    return state
+  }
   send({ status: "downloading", version, percent: 0 })
   try {
     const res = await net.fetch(new URL(file.url, feedUrl()).toString(), { cache: "no-store" })
@@ -215,11 +240,16 @@ export function registerUpdater(lang: () => Lang) {
 
   autoUpdater.on("update-available", (u: UpdateInfo) => {
     info = u
+    if (atLaunch) blocking = true
     const notes = typeof u.releaseNotes === "string" ? u.releaseNotes : null
     if (mode === "auto") {
       send({ status: "downloading", version: u.version, percent: 0 })
       autoUpdater.downloadUpdate().catch((e) => send({ status: "error", message: errText(e), version: u.version }))
-    } else send({ status: "available", version: u.version, notes })
+    } else {
+      // Testers must update: start the download at once (Studio shows a blocking screen meanwhile).
+      send({ status: "available", version: u.version, notes })
+      void downloadManual()
+    }
   })
   autoUpdater.on("update-not-available", () => send({ status: "current", checkedAt: Date.now() }))
   autoUpdater.on("download-progress", (p) => {
@@ -234,7 +264,11 @@ export function registerUpdater(lang: () => Lang) {
     if (started) return
     started = true
     if (process.platform === "darwin") mode = (await hasDeveloperId()) ? "auto" : "manual"
-    setTimeout(() => void check(false), FIRST_CHECK_MS)
+    setTimeout(async () => {
+      atLaunch = true
+      await check(false)
+      atLaunch = false
+    }, FIRST_CHECK_MS)
     setInterval(() => void check(false), CHECK_EVERY_MS)
   })
 }

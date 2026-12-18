@@ -2,7 +2,10 @@
 
 Studio ships as a Mac app (Apple Silicon) and a Windows installer. Installed copies check for a new
 version when they open and every 4 hours (also **Exalto Hymn Studio → Check for Updates…**, or
-**Settings → About → Check for updates**) and show a banner when one is out.
+**Settings → About → Check for updates**). **Updates are required:** a new version downloads at once. Found
+when Studio opens, a screen covers the app until it's installed. Found while Studio is running, it only
+shows a banner (Install or Later), so no one loses unsaved work; the next launch then requires it. A failed
+check (offline) doesn't block anything.
 
 Building is covered in [PACKAGING.md](PACKAGING.md). This file is about putting a build in testers' hands.
 
@@ -10,8 +13,8 @@ Building is covered in [PACKAGING.md](PACKAGING.md). This file is about putting 
 
 | | Feed (Firebase Hosting, project `exalto-fe127`) | Install |
 |---|---|---|
-| **Mac** | `https://exalto-studio-mac.web.app/latest-mac.yml` | Banner → **Download** → **Install**: Studio downloads the new `.dmg` to Downloads, checks its SHA-512, opens it and quits. The tester drags the app to Applications → **Replace**. |
-| **Windows** | `https://exalto-studio-win.web.app/latest.yml` | Downloads in the background; banner → **Restart now** (or it installs on the next quit). |
+| **Mac** | `https://exalto-studio-mac.web.app/latest-mac.yml` | Update screen → **Install**: Studio has already downloaded the new `.dmg` to Downloads, checks its SHA-512, opens it and quits. The tester drags the app to Applications → **Replace**. |
+| **Windows** | `https://exalto-studio-win.web.app/latest.yml` | Downloads in the background; update screen → **Restart now**. |
 
 **Why the Mac needs one drag:** the tester builds are ad-hoc signed, not signed with an Apple Developer
 ID. macOS only lets the built-in updater (Squirrel.Mac) replace an app with one signed by the same
@@ -86,7 +89,7 @@ New testers: `https://exalto-studio-win.web.app/`.
    STUDIO_UPDATE_FEED=http://localhost:8787/ "/Applications/Exalto Hymn Studio.app/Contents/MacOS/Exalto Hymn Studio"
    ```
 
-   The banner offers 0.2.1 within ~10 seconds. `npm run dev` with `STUDIO_UPDATE_FEED` set also checks it.
+   The update screen for 0.2.1 appears within ~10 seconds. `npm run dev` with `STUDIO_UPDATE_FEED` set also checks it.
 
 ## Later: Developer ID signing
 
@@ -102,4 +105,4 @@ themselves. For Windows, set `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` to drop the
 - Mac builds are Apple Silicon only. An Intel build needs an Intel (x86_64) Python for the converter;
   add `x64` to `build.mac.target` arch on such a machine and release from it (a combined feed would
   then need both builds staged together).
-- Release notes: not shown yet; the banner just names the version.
+- Release notes: not shown yet; the update screen just names the version.
