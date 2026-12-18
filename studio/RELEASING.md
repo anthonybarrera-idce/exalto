@@ -13,14 +13,18 @@ Building is covered in [PACKAGING.md](PACKAGING.md). This file is about putting 
 
 | | Feed (Firebase Hosting, project `exalto-fe127`) | Install |
 |---|---|---|
-| **Mac** | `https://exalto-studio-mac.web.app/latest-mac.yml` | Update screen → **Install**: Studio has already downloaded the new `.dmg` to Downloads, checks its SHA-512, opens it and quits. The tester drags the app to Applications → **Replace**. |
+| **Mac** | `https://exalto-studio-mac.web.app/latest-mac.yml` | Downloads the `.zip` in the background; update screen → **Restart now**. |
 | **Windows** | `https://exalto-studio-win.web.app/latest.yml` | Downloads in the background; update screen → **Restart now**. |
 
-**Why the Mac needs one drag:** the tester builds are ad-hoc signed, not signed with an Apple Developer
-ID. macOS only lets the built-in updater (Squirrel.Mac) replace an app with one signed by the same
-developer, so it can't install them. Studio detects this at run time (`codesign` on itself). Once the Mac
-build is signed with a Developer ID (`npm run dist:mac:signed`), Studio switches to the Windows-style
-background update with no code change.
+**Mac builds are signed and notarized** with the Developer ID "Iglesia De Cristo (25UVZGH7FC)". `npm run dist`
+does this by itself when that certificate is in the keychain, notarizing with the `hymn-studio` keychain
+profile (see PACKAGING.md); `STUDIO_ADHOC=1 npm run dist` makes an ad-hoc test build instead.
+macOS's built-in updater (Squirrel.Mac) only installs an update signed by the same developer as the running
+app, which signing provides. Studio checks its own signature at run time:
+- **Developer ID signed:** background update, then Restart now.
+- **Ad-hoc (0.2.1 and earlier, or `STUDIO_ADHOC=1`):** Studio downloads the new `.dmg` itself (SHA-512
+  checked), opens it and quits; the tester drags the app to Applications → **Replace**. So testers on
+  0.2.1 or earlier do that drag once to reach the first signed version, then update by restarting.
 
 A `.dmg` Studio downloads itself isn't quarantined, so the new version opens without the Gatekeeper
 prompt; only the first install needs it (see [TESTERS.md](TESTERS.md)).
@@ -56,11 +60,10 @@ It sets the version (`patch`, `minor`, `major` or e.g. `0.3.0`; no git commit or
 `npm run dist`, copies `latest-mac.yml`, the installer and its `.blockmap` into
 `update-host/public/mac/` with a download page, and deploys that site.
 
-While the Mac build isn't signed with a Developer ID, only the `.dmg` is published (the feed is rewritten
-to list just the `.dmg`): that's what the tester builds download, and uploading the `.zip` failed from
-the work network. Once the build is Developer ID signed, the script sees it and publishes the `.zip`
-too, which macOS's own updater needs. Then commit the version bump
-yourself.
+The feed is rebuilt from the final files (notarizing staples the `.dmg` after electron-builder wrote its
+checksum). A signed Mac release publishes the `.zip` (what macOS's updater installs) and the `.dmg`; an
+ad-hoc build publishes only the `.dmg`. Uploads that drop are retried up to 3 times. Then commit the
+version bump yourself.
 
 - `--no-deploy`: stop before deploying (it prints the `firebase deploy` command).
 - `--no-build`: deploy what's already in `release/` (e.g. after a failed deploy).
@@ -91,14 +94,10 @@ New testers: `https://exalto-studio-win.web.app/`.
 
    The update screen for 0.2.1 appears within ~10 seconds. `npm run dev` with `STUDIO_UPDATE_FEED` set also checks it.
 
-## Later: Developer ID signing
+## Windows signing
 
-Get a Developer ID Application certificate, then build with `npm run dist:mac:signed` (signs, notarizes,
-staples; see PACKAGING.md) instead of `dist:mac`. To release signed builds, change `"dist:mac"` in
-`scripts/dist.cjs` to `"dist:mac:signed"`. The release script then publishes the `.zip` as well
-(it checks the built app's signature), so make sure that upload works from where you release. The
-first signed release still installs through the download-and-drag path (the copy doing the updating is the ad-hoc one); from then on updates install
-themselves. For Windows, set `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` to drop the SmartScreen warning.
+Not set up. Set `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` (a Windows code-signing certificate) to drop the
+SmartScreen warning.
 
 ## Limits
 

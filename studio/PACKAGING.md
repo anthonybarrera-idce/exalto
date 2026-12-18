@@ -26,8 +26,8 @@ For Intel Macs, build on an Intel Mac or with an Intel (x86_64) Python.
 
 | What | Command (in `studio/`) | Output in `studio/release/` |
 |---|---|---|
-| This computer's OS (testers) | `npm run dist` | Mac: `dist:mac`; Windows: `dist:win` |
-| Mac, ad-hoc signed (testers) | `npm run dist:mac` | `.dmg`, `.zip`, `latest-mac.yml` |
+| This computer's OS | `npm run dist` | Mac: `dist:mac:signed` when a Developer ID is in the keychain, else `dist:mac`; Windows: `dist:win` |
+| Mac, ad-hoc signed (`STUDIO_ADHOC=1 npm run dist`) | `npm run dist:mac` | `.dmg`, `.zip`, `latest-mac.yml` |
 | Mac, signed + notarized | `npm run dist:mac:signed` | `.dmg` and `.zip` |
 | Windows | `npm run dist:win` | NSIS installer `.exe`, `latest.yml` |
 

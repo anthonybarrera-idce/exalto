@@ -32,19 +32,33 @@ function run(cmd, args, opts = {}) {
 }
 
 // Uploads `file` (.zip or .dmg) and waits for Apple's verdict. Throws unless Accepted.
+// If the connection drops after the upload (common on filtered networks), keeps waiting on the same
+// submission with `notarytool wait` instead of uploading again.
 function submit(file, label) {
   const creds = credentialArgs()
   console.log(`  • notarizing ${label} (this takes a few minutes)…`)
-  const r = run('xcrun', ['notarytool', 'submit', file, ...creds, '--wait', '--output-format', 'json'])
-  let info = {}
-  try {
-    info = JSON.parse(r.out.slice(r.out.indexOf('{')))
-  } catch {}
-  if (r.code !== 0 || info.status !== 'Accepted') {
-    const id = info.id ? `\n  See why: xcrun notarytool log ${info.id} <same credentials>` : ''
-    throw new Error(`Notarization of ${label} failed (${info.status || `exit ${r.code}`}).\n${r.out}${id}`)
+  let r = run('xcrun', ['notarytool', 'submit', file, ...creds, '--wait', '--output-format', 'json'])
+  let info = parseJson(r.out)
+  const id = info.id || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.exec(r.out)?.[0]
+  for (let attempt = 1; info.status !== 'Accepted' && id && !info.status && attempt <= 8; attempt++) {
+    console.log(`  • lost the connection while waiting for Apple; waiting again on submission ${id} (${attempt}/8)…`)
+    spawnSync('sleep', [String(Math.min(60, 10 * attempt))])
+    r = run('xcrun', ['notarytool', 'wait', id, ...creds, '--output-format', 'json'])
+    info = parseJson(r.out)
   }
-  console.log(`  • ${label} notarized (submission ${info.id})`)
+  if (info.status !== 'Accepted') {
+    const see = id ? `\n  See why: xcrun notarytool log ${id} <same credentials>` : ''
+    throw new Error(`Notarization of ${label} failed (${info.status || `exit ${r.code}`}).\n${r.out}${see}`)
+  }
+  console.log(`  • ${label} notarized (submission ${id})`)
+}
+
+function parseJson(out) {
+  try {
+    return JSON.parse(out.slice(out.indexOf('{')))
+  } catch {
+    return {}
+  }
 }
 
 // Notarizes an .app bundle by zipping it the way Apple expects.

@@ -1,7 +1,7 @@
 {
   "name": "exalto-hymn-studio",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Desktop app for turning hymn slide decks into piano scores, audio and lyrics",
   "main": "out/main/index.js",
   "scripts": {

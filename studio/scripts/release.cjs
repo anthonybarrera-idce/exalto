@@ -57,24 +57,31 @@ if (!existsSync(feedPath)) fail(`release/${feedName} is missing. Build first (wi
 const feed = readFileSync(feedPath, "utf8")
 const feedVersion = /^version:\s*(\S+)/m.exec(feed)?.[1]
 if (feedVersion !== version) fail(`release/${feedName} is for ${feedVersion}, but package.json says ${version}. Build again.`)
-let files = [...new Set([...feed.matchAll(/^\s*-?\s*url:\s*(\S+)/gm)].map((m) => m[1]))]
-let stagedFeed = feed
-// Mac builds without an Apple Developer ID (the ad-hoc tester builds) update by downloading the .dmg, so the
-// feed lists only the .dmg. The .zip is what macOS's own updater installs; it's published once the build is
-// signed with a Developer ID (checked on the built app).
+// The feed is rebuilt from the final files: notarizing staples the .dmg after electron-builder has written
+// its checksum, and installed copies refuse a download whose SHA-512 doesn't match.
+let entries = [...feed.matchAll(/^\s*-\s*url:\s*(\S+)/gm)].map((m) => m[1])
+// Mac builds without an Apple Developer ID (ad-hoc tester builds) update by downloading the .dmg, so the feed
+// lists only the .dmg. The .zip is what macOS's own updater installs once the build is Developer ID signed.
 if (plat === "mac" && !developerIdSigned()) {
-  const entries = [...feed.matchAll(/^\s*-\s*url:\s*(\S+)\n\s*sha512:\s*(\S+)\n\s*size:\s*(\d+)/gm)]
-    .map(([, url, sha512, size]) => ({ url, sha512, size }))
-    .filter((e) => e.url.endsWith(".dmg"))
+  entries = entries.filter((u) => u.endsWith(".dmg"))
   if (!entries.length) fail(`release/${feedName} lists no .dmg.`)
-  const releaseDate = /^releaseDate:\s*(.+)$/m.exec(feed)?.[1] ?? `'${new Date().toISOString()}'`
-  stagedFeed =
-    `version: ${version}\nfiles:\n` +
-    entries.map((e) => `  - url: ${e.url}\n    sha512: ${e.sha512}\n    size: ${e.size}\n`).join("") +
-    `path: ${entries[0].url}\nsha512: ${entries[0].sha512}\nreleaseDate: ${releaseDate}\n`
-  files = entries.map((e) => e.url)
   console.log("\n  Not signed with a Developer ID: publishing the .dmg only (no .zip).")
+} else if (plat === "mac") {
+  console.log("\n  Signed with a Developer ID: publishing the .zip (installed by macOS's updater) and the .dmg.")
 }
+const sha512 = (f) => require("node:crypto").createHash("sha512").update(readFileSync(join(ROOT, "release", f))).digest("base64")
+const sized = entries.map((url) => {
+  if (!existsSync(join(ROOT, "release", url))) fail(`release/${url} is listed in ${feedName} but missing.`)
+  return { url, sha512: sha512(url), size: require("node:fs").statSync(join(ROOT, "release", url)).size }
+})
+// `path` is what older updaters read: the .zip on a signed Mac, else the first file.
+const main = sized.find((e) => e.url.endsWith(".zip")) ?? sized[0]
+const releaseDate = /^releaseDate:\s*(.+)$/m.exec(feed)?.[1] ?? `'${new Date().toISOString()}'`
+const stagedFeed =
+  `version: ${version}\nfiles:\n` +
+  sized.map((e) => `  - url: ${e.url}\n    sha512: ${e.sha512}\n    size: ${e.size}\n`).join("") +
+  `path: ${main.url}\nsha512: ${main.sha512}\nreleaseDate: ${releaseDate}\n`
+const files = sized.map((e) => e.url)
 const out = join(ROOT, "update-host", "public", plat)
 step(`Staging the ${feedName} feed and its files in update-host/public/${plat}`)
 rmSync(out, { recursive: true, force: true })
