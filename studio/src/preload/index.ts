@@ -83,6 +83,12 @@ const api = {
     ipcRenderer.invoke("share:pull", o),
   /** A downloaded hymn's audio tracks finished rendering. */
   onShareAudio: on("share:audio"),
+  /** Updates (main/updater.ts): the current state, a check, the download (Mac tester builds) and the install. */
+  updateState: (): Promise<import("../main/updater").UpdateState> => ipcRenderer.invoke("update:state"),
+  checkForUpdates: (): Promise<import("../main/updater").UpdateState> => ipcRenderer.invoke("update:check"),
+  downloadUpdate: (): Promise<import("../main/updater").UpdateState> => ipcRenderer.invoke("update:download"),
+  installUpdate: (): Promise<void> => ipcRenderer.invoke("update:install"),
+  onUpdateState: on("update:state") as (cb: (s: import("../main/updater").UpdateState) => void) => () => void,
   reveal: (slug: string) => ipcRenderer.invoke("hymns:reveal", slug),
   revealFolder: (): Promise<string> => ipcRenderer.invoke("hymns:revealFolder"),
 }

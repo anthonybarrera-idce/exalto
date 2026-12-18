@@ -26,11 +26,14 @@ For Intel Macs, build on an Intel Mac or with an Intel (x86_64) Python.
 
 | What | Command (in `studio/`) | Output in `studio/release/` |
 |---|---|---|
-| Mac, unsigned (testing) | `CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist:mac` | `.dmg` and `.zip` |
+| This computer's OS (testers) | `npm run dist` | Mac: `dist:mac`; Windows: `dist:win` |
+| Mac, ad-hoc signed (testers) | `npm run dist:mac` | `.dmg`, `.zip`, `latest-mac.yml` |
 | Mac, signed + notarized | `npm run dist:mac:signed` | `.dmg` and `.zip` |
-| Windows | `npm run dist:win` | NSIS installer `.exe` |
+| Windows | `npm run dist:win` | NSIS installer `.exe`, `latest.yml` |
 
 `npm run converter` rebuilds only the converter (`services/hymn-studio/dist/hymn-cli`).
+To put a build in testers' hands (version bump, build, update feed on Firebase Hosting), see
+[RELEASING.md](RELEASING.md). Mac builds are Apple Silicon (arm64) only.
 
 ## Signing
 

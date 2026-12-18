@@ -1,7 +1,7 @@
 {
   "name": "exalto-hymn-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Desktop app for turning hymn slide decks into piano scores, audio and lyrics",
   "main": "out/main/index.js",
   "scripts": {
@@ -12,9 +12,11 @@
     "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
     "icon": "electron scripts/make-icon.cjs",
     "converter": "node scripts/build-converter.cjs",
-    "dist:mac": "electron-vite build && node scripts/build-converter.cjs && electron-builder --mac",
-    "dist:win": "electron-vite build && node scripts/build-converter.cjs && electron-builder --win",
-    "dist:mac:signed": "node scripts/notarize-lib.cjs --check && electron-vite build && node scripts/build-converter.cjs && electron-builder --mac -c.mac.notarize=false -c.afterSign=scripts/notarize.cjs -c.afterAllArtifactBuild=scripts/notarize-dmg.cjs"
+    "dist:mac": "electron-vite build && node scripts/build-converter.cjs && electron-builder --mac --publish never -c.mac.identity=-",
+    "dist:win": "electron-vite build && node scripts/build-converter.cjs && electron-builder --win --publish never",
+    "dist:mac:signed": "node scripts/notarize-lib.cjs --check && electron-vite build && node scripts/build-converter.cjs && electron-builder --mac --publish never -c.mac.notarize=false -c.afterSign=scripts/notarize.cjs -c.afterAllArtifactBuild=scripts/notarize-dmg.cjs",
+    "dist": "node scripts/dist.cjs",
+    "release": "node scripts/release.cjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -24,6 +26,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.4.1",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "electron-vite": "^6.0.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2"
@@ -70,10 +73,16 @@
       "icon": "build/icon.icns",
       "target": [
         {
-          "target": "dmg"
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
         },
         {
-          "target": "zip"
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
         }
       ],
       "hardenedRuntime": true,
@@ -82,7 +91,14 @@
       "notarize": false,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Hymn Studio listens while you sing a hymn's words along with its notes, to put each syllable under the right note. The recording stays on this computer."
-      }
+      },
+      "artifactName": "ExaltoHymnStudio-${version}-${arch}.${ext}",
+      "publish": [
+        {
+          "provider": "generic",
+          "url": "https://exalto-studio-mac.web.app/"
+        }
+      ]
     },
     "dmg": {
       "title": "Exalto Hymn Studio"
@@ -96,13 +112,20 @@
             "x64"
           ]
         }
+      ],
+      "publish": [
+        {
+          "provider": "generic",
+          "url": "https://exalto-studio-win.web.app/"
+        }
       ]
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "Exalto Hymn Studio"
+      "shortcutName": "Exalto Hymn Studio",
+      "artifactName": "ExaltoHymnStudio-Setup-${version}.${ext}"
     }
   }
 }

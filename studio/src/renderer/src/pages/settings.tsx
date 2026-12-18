@@ -2,6 +2,7 @@ import { Check, Cpu, FlaskConical, FolderOpen, Info, KeyRound, Languages, LogOut
 import { useEffect, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
+import { useUpdateState } from "@/components/update-banner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -312,6 +313,41 @@ function KeyRow({ provider, title, placeholder, status, onChange }: { provider: 
   )
 }
 
+/** Under Version: when Studio last checked, or what it found (the banner offers the download). */
+function UpdateStatus() {
+  const t = useT()
+  const s = useUpdateState()
+  switch (s.status) {
+    case "unsupported":
+      return <>{t("update.unsupported")}</>
+    case "checking":
+      return <>{t("update.checking")}</>
+    case "current":
+      return <>{t("update.current")} · {t("update.help")}</>
+    case "available":
+    case "downloading":
+    case "ready":
+      return <>{t("update.newer", { version: s.version })}</>
+    case "error":
+      return <>{t("update.checkFailed")}: {s.message}</>
+    default:
+      return <>{t("update.help")}</>
+  }
+}
+
+function CheckUpdatesButton() {
+  const t = useT()
+  const s = useUpdateState()
+  const busy = s.status === "checking" || s.status === "downloading"
+  if (s.status === "unsupported") return null
+  return (
+    <Button variant="outline" disabled={busy} onClick={() => void studio.checkForUpdates()}>
+      <RefreshCw className={cn(s.status === "checking" && "animate-spin")} />
+      {s.status === "checking" ? t("update.checking") : t("update.check")}
+    </Button>
+  )
+}
+
 function AboutCard({ env }: { env: Env | null }) {
   const t = useT()
   const reveal = async () => {
@@ -324,8 +360,9 @@ function AboutCard({ env }: { env: Env | null }) {
         <Info className="size-4 text-muted-foreground" />
         {t("settings.about")}
       </div>
-      <Row title={t("settings.version")}>
+      <Row title={t("settings.version")} help={<UpdateStatus />}>
         <span className="font-mono text-sm text-muted-foreground">{env ? `Exalto Hymn Studio ${env.version}` : "…"}</span>
+        <CheckUpdatesButton />
       </Row>
       <Separator />
       <Row

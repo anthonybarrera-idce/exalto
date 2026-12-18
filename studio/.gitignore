@@ -4,3 +4,6 @@ dist
 .env.local
 .env*.local
 release
+update-host/public
+firebase-debug.log
+update-host/.firebase

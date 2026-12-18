@@ -9,6 +9,7 @@ import { AccessGate } from "@/components/access-gate"
 import { ImportSheet } from "@/components/import-sheet"
 import { ProjectNav } from "@/components/project-nav"
 import { SharedBar } from "@/components/shared-bar"
+import { UpdateBanner } from "@/components/update-banner"
 import { SharedProvider } from "@/hooks/use-shared"
 import { Button } from "@/components/ui/button"
 import { usingEmulators } from "@/lib/firebase"
@@ -46,15 +47,18 @@ export type PageId = "hymns" | HymnTab | "settings" | "library" | "hymnals" | "a
 
 export function App() {
   return (
-    <AuthProvider>
-      <AccessGate>
-        <StudioProvider>
-          <SharedProvider>
-            <Shell />
-          </SharedProvider>
-        </StudioProvider>
-      </AccessGate>
-    </AuthProvider>
+    <>
+      <AuthProvider>
+        <AccessGate>
+          <StudioProvider>
+            <SharedProvider>
+              <Shell />
+            </SharedProvider>
+          </StudioProvider>
+        </AccessGate>
+      </AuthProvider>
+      <UpdateBanner />
+    </>
   )
 }
 

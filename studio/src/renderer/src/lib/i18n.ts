@@ -11,6 +11,7 @@ import { shareEn, shareEs } from "@/lib/i18n-share"
 import { batchEn, batchEs } from "@/lib/i18n-batch"
 import { meterEn, meterEs } from "@/lib/i18n-meter"
 import { singEn, singEs } from "@/lib/i18n-sing"
+import { updateEn, updateEs } from "@/lib/i18n-update"
 
 export const en = {
   ...attachEn,
@@ -21,6 +22,7 @@ export const en = {
   ...shareEn,
   ...batchEn,
   ...meterEn,
+  ...updateEn,
   // App shell
   "app.name": "Exalto Hymn Studio",
   "app.tagline": "Turn hymn slides into scores, lyrics and practice tracks.",
@@ -782,6 +784,7 @@ export const es: Record<StringKey, string> = {
   ...shareEs,
   ...batchEs,
   ...meterEs,
+  ...updateEs,
   "app.name": "Exalto Hymn Studio",
   "app.tagline": "Convierte las diapositivas de himnos en partituras, letras y pistas de ensayo.",
   "nav.subtitle": "Exalto · escritorio",

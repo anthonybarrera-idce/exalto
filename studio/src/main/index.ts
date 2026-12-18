@@ -9,11 +9,12 @@ import { createReadStream, existsSync } from "node:fs"
 import { basename, extname, join, resolve } from "node:path"
 import { Readable } from "node:stream"
 import { pathToFileURL } from "node:url"
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, shell, systemPreferences } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, shell, systemPreferences, type MenuItemConstructorOptions } from "electron"
 import { hymnChat, setChatLog } from "./ai-chat"
 import { googleSignIn } from "./google-signin"
 import { registerShare } from "./share"
 import { setSpellcheckLog, spellcheck } from "./spellcheck"
+import { checkFromMenu, menuLabel, registerUpdater } from "./updater"
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL
 const REPO = resolve(app.getAppPath(), "..")
@@ -93,8 +94,32 @@ const TEXT = {
   },
 } satisfies Record<Lang, Record<string, string>>
 ipcMain.handle("language:set", (_e, l: Lang) => {
-  if (l === "es" || l === "en") lang = l
+  if (l !== "es" && l !== "en") return
+  const changed = l !== lang
+  lang = l
+  if (changed) buildMenu()
 })
+
+// ---- updates (main/updater.ts) and the menu with "Check for Updates…"
+registerUpdater(() => lang)
+/** The standard menus, plus Check for Updates… (in the app menu on a Mac, in Help on Windows). */
+function buildMenu() {
+  const check: MenuItemConstructorOptions = { label: menuLabel(), click: checkFromMenu }
+  const template: MenuItemConstructorOptions[] =
+    process.platform === "darwin"
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: "about" }, check, { type: "separator" }, { role: "services" }, { type: "separator" },
+              { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" },
+            ],
+          },
+          { role: "fileMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
+        ]
+      : [{ role: "fileMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }, { role: "help", submenu: [check, { role: "about" }] }]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
 
 // ---- Dock icon follows the macOS appearance (System Settings → Appearance), not the app's own theme switch.
 const iconPath = (dark: boolean) => join(app.getAppPath(), "build", dark ? "icon-dark.png" : "icon.png")
@@ -193,6 +218,7 @@ app.whenReady().then(() => {
     headers.set("Accept-Ranges", "bytes")
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
   })
+  buildMenu()
   createWindow()
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow())
 })
