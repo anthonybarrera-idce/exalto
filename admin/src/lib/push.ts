@@ -24,6 +24,8 @@ export type PushSend = {
   auto?: "newHymns"
   /** Who it went to; missing means everyone (or only the sender, with `onlyMe`). */
   audience?: "everyone" | "testers"
+  /** Automatic, and an owner or admin turned on "Notify all app users" for at least one of its hymns. */
+  requested?: boolean
   /** Devices it was sent to; `sent` reached Apple/Google, `failed` didn't, `removed` were uninstalled and dropped. */
   devices?: number
   sent?: number
@@ -55,6 +57,17 @@ export type PushResult = { id: string; scheduled: boolean; devices: number; sent
 /** Owners and admins only (checked again by the function). */
 export async function sendPush(input: PushInput): Promise<PushResult> {
   const res = await httpsCallable<PushInput, PushResult>(functions, "sendPush")(input)
+  return res.data
+}
+
+/**
+ * "Notify all app users" for hymns just saved (notifyHymnUsers function): published ones go out with the next automatic
+ * hymn notification (within about 5 minutes) to everyone with notifications on; unpublished ones when they're
+ * published. `isNew`: this save is the hymn's first publish, so it says "Nuevo himno" rather than "Himno actualizado".
+ * Owners and admins only (checked again by the function). Studio has the same switch.
+ */
+export async function notifyHymnUsers(hymns: { id: string; isNew: boolean }[]): Promise<{ queued: number; waiting: number }> {
+  const res = await httpsCallable<{ hymns: { id: string; isNew: boolean }[] }, { queued: number; waiting: number }>(functions, "notifyHymnUsers")({ hymns })
   return res.data
 }
 

@@ -1,5 +1,5 @@
-import { Trash2 } from "lucide-react"
-import { useState } from "react"
+import { Search, Trash2 } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { Page } from "@/components/admin-layout"
@@ -7,12 +7,22 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { canManageTeam, useAuth } from "@/lib/auth"
 import { formatWhen } from "@/lib/format"
 import { inviteMember, useMembers, type InviteRole } from "@/lib/users"
-import { grantStudioAccess, isEmail, normalizeEmail, revokeStudioAccess, useStudioAccess, type StudioAccess } from "@/lib/studio-access"
+import {
+  grantStudioAccess,
+  isEmail,
+  listExaltoUsers,
+  normalizeEmail,
+  revokeStudioAccess,
+  useStudioAccess,
+  type ExaltoUser,
+  type StudioAccess,
+} from "@/lib/studio-access"
 
 /** "studio" = Hymn Studio only (no team role); the others also invite them to the team with that role. */
 type AccessRole = "studio" | InviteRole
@@ -161,6 +171,8 @@ export function StudioAccessPage() {
         </Table>
       </div>
 
+      {isOwner && <ExaltoUsers onList={new Set(data.map((d) => d.email))} />}
+
       <Dialog open={Boolean(toRemove)} onOpenChange={(o) => !o && setToRemove(null)}>
         <DialogContent>
           <DialogHeader>
@@ -174,5 +186,137 @@ export function StudioAccessPage() {
         </DialogContent>
       </Dialog>
     </Page>
+  )
+}
+
+const ACCESS_LABEL: Record<NonNullable<ExaltoUser["access"]>, string> = { role: "Team role", composer: "Composer", list: "On the list" }
+const SHOW = 100
+
+/** Every Exalto account, searchable by name, @handle or email, with a one-click "Give access" for those who can't use Studio yet. */
+function ExaltoUsers({ onList }: { onList: Set<string> }) {
+  const [users, setUsers] = useState<ExaltoUser[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [search, setSearch] = useState("")
+  const [show, setShow] = useState<"all" | "with" | "without">("all")
+  const [granting, setGranting] = useState<string | null>(null)
+
+  useEffect(() => {
+    listExaltoUsers()
+      .then(setUsers)
+      .catch((err) => setLoadError((err as Error).message))
+  }, [])
+
+  // The access list above is live; an account added there (or here) counts as "On the list" right away.
+  const withAccess = (u: ExaltoUser) => u.access ?? (u.email && onList.has(u.email) ? "list" : null)
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase().replace(/^@/, "")
+    return (users ?? []).filter((u) => {
+      const access = u.access ?? (u.email && onList.has(u.email) ? "list" : null)
+      if (show === "with" && !access) return false
+      if (show === "without" && access) return false
+      if (!q) return true
+      return u.name.toLowerCase().includes(q) || u.handle.toLowerCase().includes(q) || (u.email ?? "").includes(q)
+    })
+  }, [users, search, show, onList])
+
+  const give = async (u: ExaltoUser) => {
+    if (!u.email) return
+    setGranting(u.uid)
+    try {
+      await grantStudioAccess(u.email, "")
+      toast.success(`${u.name || u.email} can now use Hymn Studio.`)
+    } catch (err) {
+      toast.error(`Couldn't add: ${(err as Error).message}`)
+    } finally {
+      setGranting(null)
+    }
+  }
+
+  return (
+    <section className="grid gap-3">
+      <div>
+        <h2 className="text-base font-semibold">Exalto users</h2>
+        <p className="text-sm text-muted-foreground">Everyone with an Exalto account. Find someone and give them Studio access without typing their email.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name, @handle or email"
+            aria-label="Search Exalto users"
+            className="w-80 pl-8"
+          />
+        </div>
+        <Select value={show} onValueChange={(v) => setShow(v as typeof show)}>
+          <SelectTrigger className="w-48" aria-label="Filter by Studio access"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Everyone</SelectItem>
+            <SelectItem value="without">Can't use Studio</SelectItem>
+            <SelectItem value="with">Can use Studio</SelectItem>
+          </SelectContent>
+        </Select>
+        {users && (
+          <span className="text-sm text-muted-foreground">
+            {rows.length === users.length ? `${users.length} accounts` : `${rows.length} of ${users.length} accounts`}
+          </span>
+        )}
+      </div>
+
+      {loadError && <p className="text-sm text-destructive">Couldn't load Exalto users: {loadError}</p>}
+
+      <div className="overflow-hidden rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Email</TableHead>
+              <TableHead>Hymn Studio</TableHead>
+              <TableHead className="w-32" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!users && !loadError &&
+              Array.from({ length: 4 }, (_, i) => (
+                <TableRow key={i}><TableCell colSpan={4}><Skeleton className="h-8" /></TableCell></TableRow>
+              ))}
+            {users && rows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={4} className="h-20 text-center text-muted-foreground">No accounts match.</TableCell>
+              </TableRow>
+            )}
+            {rows.slice(0, SHOW).map((u) => {
+              const access = withAccess(u)
+              return (
+                <TableRow key={u.uid}>
+                  <TableCell>
+                    <div className="font-medium">{u.name || "Unnamed"}</div>
+                    {u.handle && <div className="text-xs text-muted-foreground">@{u.handle}</div>}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {u.email ?? "—"}
+                    {u.email && !u.verified && <Badge variant="outline" className="ml-2">Not verified</Badge>}
+                  </TableCell>
+                  <TableCell>
+                    {access ? <Badge variant="secondary">{ACCESS_LABEL[access]}</Badge> : <span className="text-muted-foreground">No</span>}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {!access && u.email && (
+                      <Button size="sm" variant="outline" disabled={granting === u.uid} onClick={() => void give(u)}>
+                        {granting === u.uid ? "Adding…" : "Give access"}
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      {rows.length > SHOW && <p className="text-xs text-muted-foreground">Showing the newest {SHOW}. Search to find someone else.</p>}
+    </section>
   )
 }

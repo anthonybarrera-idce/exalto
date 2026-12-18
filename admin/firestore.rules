@@ -448,6 +448,13 @@ service cloud.firestore {
       }
     }
 
+    // Hymn notification queue (newHymnPushes/{hymnId}): written only by queueNewHymnPush, notifyHymnUsers ("Notify all
+    // app users", which checks for owners and admins) and runPushQueue. No client reads or writes it, admins included,
+    // so nobody can mark a hymn for everyone without going through that function.
+    match /newHymnPushes/{hymnId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

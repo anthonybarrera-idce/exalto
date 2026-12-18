@@ -575,6 +575,48 @@ export const listStudioPeople = onCall(CALL_OPTIONS, async (req) => {
   return { people: people.slice(0, 500) }
 })
 
+/**
+ * Every Exalto account for the admin's Studio access page: name, @handle, sign-in email and whether it can already
+ * open Hymn Studio (team role, composer, or on the studioAccess list). Owners and admins only. Reads every Auth user
+ * once plus one users doc per account (fine at this app's size); the page searches the result on the client.
+ */
+export const listExaltoUsers = onCall(CALL_OPTIONS, async (req) => {
+  requireManager(req)
+  const allowed = new Set((await db.collection("studioAccess").select().get()).docs.map((d) => d.id.toLowerCase()))
+  const found: UserRecord[] = []
+  let pageToken: string | undefined
+  do {
+    const page = await getAuth().listUsers(1000, pageToken)
+    found.push(...page.users.filter((u) => !u.disabled))
+    pageToken = page.pageToken
+  } while (pageToken)
+  const profiles = found.length ? await db.getAll(...found.map((u) => db.collection("users").doc(u.uid))) : []
+  const users = found.map((u, i) => {
+    const claims = u.customClaims ?? {}
+    const email = u.email?.toLowerCase() ?? null
+    const role = typeof claims.role === "string" ? claims.role : null
+    const access: "role" | "composer" | "list" | null = ["owner", "admin", "editor"].includes(role ?? "")
+      ? "role"
+      : claims.composer === true
+        ? "composer"
+        : email && allowed.has(email)
+          ? "list"
+          : null
+    return {
+      uid: u.uid,
+      name: String(profiles[i]?.get("displayName") || u.displayName || "").slice(0, 80),
+      handle: String(profiles[i]?.get("handle") || "").slice(0, 20),
+      email,
+      verified: isVerified(u),
+      role,
+      access,
+      createdAt: u.metadata.creationTime ? Date.parse(u.metadata.creationTime) : null,
+    }
+  })
+  users.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+  return { users }
+})
+
 /** The owner removes a member, or a member leaves ({ uid } omitted or their own). The owner can't leave: they stop sharing instead. */
 export const removeStudioProjectMember = onCall(CALL_OPTIONS, async (req) => {
   if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.")
@@ -1065,6 +1107,13 @@ export const runPushQueue = onSchedule(
 // off, only testers whose entry allows newHymnPush, to try it first. A composer's hymn, or one in a community hymnal,
 // goes only to signed-in people who can see community hymns (the communityHymns switch, or a tester allowed it),
 // since nobody else can open it.
+//
+// "Notify all app users" (the switch in Studio's Upload to Exalto and the admin's hymn editor, owners and admins only)
+// calls notifyHymnUsers, which marks the entry `everyone: true`: it goes to everyone even while the switch is off, and
+// an already announced or long-published hymn is queued again as an update ("Himno actualizado: …"). A hymn that isn't
+// published yet waits as `status: "onPublish"` until queueNewHymnPush sees it published. Entry fields:
+//   status: onPublish | queued | sending | sent | skipped; everyone?: true; kind?: "new" | "updated";
+//   announced?: true (announced before, so taking it down before an update goes out keeps it as announced).
 
 const newHymnPushes = db.collection("newHymnPushes")
 
@@ -1075,14 +1124,68 @@ export const queueNewHymnPush = onDocumentWritten(
     const after = event.data?.after
     if (after?.get("status") !== "published") return
     if (before?.exists && before.get("status") === "published") return
-    try {
-      await newHymnPushes.doc(event.params.hymnId).create({ status: "queued", queuedAt: FieldValue.serverTimestamp() })
-    } catch (e) {
-      // 6 = ALREADY_EXISTS: announced (or skipped) before.
-      if ((e as { code?: number }).code !== 6) throw e
-    }
+    const ref = newHymnPushes.doc(event.params.hymnId)
+    await db.runTransaction(async (tx) => {
+      const entry = await tx.get(ref)
+      if (!entry.exists) tx.create(ref, { status: "queued", kind: "new", queuedAt: FieldValue.serverTimestamp() })
+      // Waiting for this publish because someone asked to notify everyone.
+      else if (entry.get("status") === "onPublish")
+        tx.update(ref, { status: "queued", kind: entry.get("announced") ? "updated" : "new", queuedAt: FieldValue.serverTimestamp() })
+      // Otherwise announced (or skipped) before: not again on its own.
+    })
   },
 )
+
+/**
+ * "Notify all app users" for hymns just uploaded or saved: `{ hymns: [{ id, isNew }] }` (up to 200), `isNew` when this
+ * save is the hymn's first publish (or it's a new draft). Published hymns are queued for the next runPushQueue (within
+ * about 5 minutes, together with anything else queued, one per hymn); unpublished ones wait for their publish. Goes to
+ * everyone with announcements on, whatever the newHymnPush switch says. Owners and admins only.
+ */
+export const notifyHymnUsers = onCall(CALL_OPTIONS, async (req) => {
+  const caller = requireManager(req)
+  const list = (req.data as { hymns?: unknown } | null)?.hymns
+  if (!Array.isArray(list) || !list.length || list.length > 200) throw new HttpsError("invalid-argument", "Expected { hymns: [{ id, isNew }] }.")
+  const asked = new Map<string, boolean>()
+  for (const item of list) {
+    const { id, isNew } = (item ?? {}) as { id?: unknown; isNew?: unknown }
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new HttpsError("invalid-argument", "Unknown hymn.")
+    asked.set(id, isNew === true)
+  }
+  const hymnDocs = await db.getAll(...[...asked.keys()].map((id) => db.collection("hymns").doc(id)))
+  const missing = hymnDocs.filter((d) => !d.exists)
+  if (missing.length) throw new HttpsError("not-found", "That hymn isn't in Exalto.")
+
+  let queued = 0
+  let waiting = 0
+  for (const hymn of hymnDocs) {
+    const ref = newHymnPushes.doc(hymn.id)
+    const published = hymn.get("status") === "published"
+    const result = await db.runTransaction(async (tx) => {
+      const entry = await tx.get(ref)
+      const status = entry.get("status") as string | undefined
+      const now = FieldValue.serverTimestamp()
+      // Already waiting to go out: just make sure it goes to everyone.
+      if (status === "queued" || status === "sending") {
+        if (status === "queued") tx.update(ref, { everyone: true })
+        return "queued"
+      }
+      const announced = entry.exists && status !== "onPublish" ? true : entry.get("announced") === true
+      if (!published) {
+        tx.set(ref, { status: "onPublish", everyone: true, ...(announced ? { announced: true } : {}), requestedAt: now })
+        return "waiting"
+      }
+      const kind = announced || !asked.get(hymn.id) ? "updated" : "new"
+      tx.set(ref, { status: "queued", everyone: true, kind, ...(announced ? { announced: true } : {}), queuedAt: now })
+      return "queued"
+    })
+    if (result === "queued") queued++
+    else waiting++
+  }
+  const titles = hymnDocs.map((d) => `"${String(d.get("title") || "").trim() || d.id}"`)
+  await audit(caller.uid, actorName(caller), "Asked to notify all app users", clip(titles.join(", "), 300))
+  return { queued, waiting }
+})
 
 const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`)
 
@@ -1095,21 +1198,38 @@ function titleList(titles: string[], en: boolean) {
   return items.length === 1 ? items[0] : `${items.slice(0, -1).join(", ")} ${and} ${items[items.length - 1]}`
 }
 
+type AnnouncedHymn = { id: string; title: string; updated: boolean }
+
 /**
- * The notification for newly published hymns. One hymn: the "New hymn" template in admin/src/lib/push-templates.ts
- * (keep the wording in step), and tapping it opens the hymn. Several: one notification listing them.
+ * The notification for newly published (or, when someone asked to notify everyone, updated) hymns. One new hymn: the
+ * "New hymn" template in admin/src/lib/push-templates.ts; one updated hymn: the "Updated hymn" one (keep the wording
+ * in step). Tapping it opens the hymn. Several: one notification listing them.
  */
-function newHymnContent(hymns: { id: string; title: string }[], en: boolean): PushMessage {
+function newHymnContent(hymns: AnnouncedHymn[], en: boolean): PushMessage {
   if (hymns.length === 1) {
     const [h] = hymns
+    if (h.updated)
+      return en
+        ? { title: clip(`Updated hymn: ${h.title}`, 65), body: "This hymn has been updated in Exalto. Open it to see what's new.", hymnId: h.id }
+        : { title: clip(`Himno actualizado: ${h.title}`, 65), body: "Este himno se actualizó en Exalto. Ábrelo para ver lo nuevo.", hymnId: h.id }
     return en
       ? { title: clip(`New hymn: ${h.title}`, 65), body: "Now available in Exalto. Open it to see the lyrics and listen.", hymnId: h.id }
       : { title: clip(`Nuevo himno: ${h.title}`, 65), body: "Ya está disponible en Exalto. Ábrelo para ver la letra y escucharlo.", hymnId: h.id }
   }
   const list = titleList(hymns.map((h) => `\u201c${h.title}\u201d`), en)
+  const n = hymns.length
+  const updated = hymns.filter((h) => h.updated).length
+  if (updated === n)
+    return en
+      ? { title: `${n} updated hymns`, body: clip(`Updated in Exalto: ${list}.`, 240), hymnId: null }
+      : { title: `${n} himnos actualizados`, body: clip(`Se actualizaron en Exalto: ${list}.`, 240), hymnId: null }
+  if (updated)
+    return en
+      ? { title: `${n} new and updated hymns`, body: clip(`Now available in Exalto: ${list}.`, 240), hymnId: null }
+      : { title: `${n} himnos nuevos y actualizados`, body: clip(`Ya están disponibles en Exalto: ${list}.`, 240), hymnId: null }
   return en
-    ? { title: `${hymns.length} new hymns`, body: clip(`Now available in Exalto: ${list}.`, 240), hymnId: null }
-    : { title: `${hymns.length} himnos nuevos`, body: clip(`Ya están disponibles en Exalto: ${list}.`, 240), hymnId: null }
+    ? { title: `${n} new hymns`, body: clip(`Now available in Exalto: ${list}.`, 240), hymnId: null }
+    : { title: `${n} himnos nuevos`, body: clip(`Ya están disponibles en Exalto: ${list}.`, 240), hymnId: null }
 }
 
 /** Account ids of testers whose entry allows `feature` (testers are kept by email). */
@@ -1139,12 +1259,15 @@ async function sendNewHymns(entries: FirebaseFirestore.QueryDocumentSnapshot[]) 
   const order = new Map(entries.map((e, i) => [e.id, i]))
   const live = docs.filter((d) => d.exists && d.get("status") === "published").sort((a, b) => order.get(a.id)! - order.get(b.id)!)
   const liveIds = new Set(live.map((d) => d.id))
-  const finish = async (status: "sent" | "skipped", sendId: string | null) => {
+  const finish = async (status: "sent" | "skipped", sendId: string | null, skipped = new Set<string>()) => {
     const batch = db.batch()
     for (const e of entries) {
-      // Taken down before it was announced: forget it, so publishing it again announces it then.
-      if (!liveIds.has(e.id)) batch.delete(e.ref)
-      else batch.update(e.ref, { status, sendId, doneAt: FieldValue.serverTimestamp() })
+      // Taken down before it was announced: forget it, so publishing it again announces it then. One announced
+      // before (an update was asked for) stays announced.
+      if (!liveIds.has(e.id)) {
+        if (e.get("announced") === true) batch.update(e.ref, { status: "sent", everyone: FieldValue.delete(), kind: FieldValue.delete() })
+        else batch.delete(e.ref)
+      } else batch.update(e.ref, { status: skipped.has(e.id) ? "skipped" : status, sendId, everyone: FieldValue.delete(), doneAt: FieldValue.serverTimestamp() })
     }
     await batch.commit()
   }
@@ -1156,10 +1279,14 @@ async function sendNewHymns(entries: FirebaseFirestore.QueryDocumentSnapshot[]) 
   // ones (admin/src/lib/hymnals.ts), of which only "community" is a community hymnal.
   const hidden = new Set(hymnals.filter((h) => h.exists && h.get("visible") === false).map((h) => h.id))
   const communityHymnals = new Set(hymnals.filter((h) => (h.exists ? h.get("kind") === "community" : h.id === "community")).map((h) => h.id))
+  const entryOf = new Map(entries.map((e) => [e.id, e]))
   const hymns = live.filter((d) => !hidden.has(d.get("hymnalId"))).map((d) => ({
     id: d.id,
     title: String(d.get("title") || "").trim() || "Sin título",
     community: Boolean(d.get("ownerUid")) || communityHymnals.has(d.get("hymnalId")),
+    // An owner or admin asked to notify all app users (notifyHymnUsers).
+    everyone: entryOf.get(d.id)?.get("everyone") === true,
+    updated: entryOf.get(d.id)?.get("kind") === "updated",
   }))
   if (!hymns.length) return finish("skipped", null)
 
@@ -1168,17 +1295,19 @@ async function sendNewHymns(entries: FirebaseFirestore.QueryDocumentSnapshot[]) 
   const communityForEveryone = switches.communityHymns === true
   const testers = (await db.collection("testers").get()).docs.map((d) => d.data())
   const early = forEveryone ? null : await testerUids(testers, "newHymnPush")
-  if (early && early.size === 0) {
+  const anyForEveryone = hymns.some((h) => h.everyone)
+  if (early && early.size === 0 && !anyForEveryone) {
     logger.info("new hymns: switch off and no testers have it; not announced", { hymns: hymns.length })
     return finish("skipped", null)
   }
   const seesCommunity = communityForEveryone ? null : await testerUids(testers, "communityHymns")
 
   const visibleTo = (d: PushDevice) => {
-    if (early && !(d.uid && early.has(d.uid))) return []
+    // While the switch is off, people who aren't testers get only the hymns someone asked to notify everyone about.
+    const all = !early || (d.uid != null && early.has(d.uid))
     // Community hymns are for signed-in people only, and only when they can see them.
     const community = Boolean(d.uid) && (!seesCommunity || seesCommunity.has(d.uid!))
-    return hymns.filter((h) => !h.community || community)
+    return hymns.filter((h) => (all || h.everyone) && (!h.community || community))
   }
   // The history shows what someone who can see every hymn got.
   const shown = newHymnContent(hymns, false)
@@ -1193,7 +1322,8 @@ async function sendNewHymns(entries: FirebaseFirestore.QueryDocumentSnapshot[]) 
     hymnIds: hymns.map((h) => h.id),
     onlyMe: false,
     auto: "newHymns",
-    audience: early ? "testers" : "everyone",
+    audience: early && !anyForEveryone ? "testers" : "everyone",
+    ...(anyForEveryone ? { requested: true } : {}),
     status: "sending",
     createdBy: "system",
     createdByName: "Exalto (automatic)",
@@ -1207,8 +1337,9 @@ async function sendNewHymns(entries: FirebaseFirestore.QueryDocumentSnapshot[]) 
     },
     null,
   )
-  await finish("sent", send.id)
-  await audit("system", "Exalto (automatic)", "Sent automatic notification", `${shown.title} (${early ? "testers, " : ""}${counts.devices} devices)`)
+  // Switch off and no testers have it: the hymns nobody asked to notify everyone about reached nobody.
+  await finish("sent", send.id, early && early.size === 0 ? new Set(hymns.filter((h) => !h.everyone).map((h) => h.id)) : undefined)
+  await audit("system", "Exalto (automatic)", "Sent automatic notification", `${shown.title} (${early && !anyForEveryone ? "testers, " : ""}${counts.devices} devices)`)
 }
 
 // ── In-app updates (the bell in the app) ───────────────────────────────────────────────────────────────────────────

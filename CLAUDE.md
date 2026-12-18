@@ -24,6 +24,9 @@ Shared things to check:
   - `pushTokens`, `pushSends` and `newHymnPushes` (push notifications) are written by the mobile app (tokens only) and the
     push functions in `admin/functions/src/index.ts`. Publishing a hymn queues an automatic "New hymn" notification
     (`queueNewHymnPush` → `runPushQueue`), sent to everyone or only testers per the `newHymnPush` feature switch.
+    The "Notify all app users" switch (Studio's Upload to Exalto, batch upload, Add notes and Library editor, the admin's hymn editor; owners and
+    admins) calls `notifyHymnUsers`: that hymn goes to everyone whatever the switch says, as "Updated hymn" if it was
+    already published; a draft waits for its publish. One entry per hymn in `newHymnPushes`, batched every 5 minutes.
   - `updates/*` (the app's Updates inbox, the bell) is public and written only by functions in `admin/functions/src/index.ts`:
     `postAnnouncement` (announcements sent to everyone from the admin's Notifications page, now or scheduled) and
     `recordComposerUpdate` (a composer's hymn first published, or its first recording). One doc per event, no

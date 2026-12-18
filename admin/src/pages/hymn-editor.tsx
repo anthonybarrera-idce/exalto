@@ -15,9 +15,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { canEditContent, useAuth } from "@/lib/auth"
+import { canEditContent, canManageTeam, useAuth } from "@/lib/auth"
 import { useHymnals } from "@/lib/hymnals"
 import { saveHymn, useHymn, type HymnInput } from "@/lib/hymns"
+import { notifyHymnUsers } from "@/lib/push"
 import { Tip } from "@/components/icon-tip"
 import { LyricColumnsEditor } from "@/components/lyric-lines-editor"
 import { indentOnTab } from "@/lib/indent-on-tab"
@@ -69,6 +70,10 @@ export function HymnEditorPage() {
   const [plain, setPlain] = useState("")
   const [tagDraft, setTagDraft] = useState("")
   const [saving, setSaving] = useState(false)
+  // "Notify all app users" with this save (owners and admins only). Off by default and again after each save.
+  const [notifyAll, setNotifyAll] = useState(false)
+  const canNotify = canManageTeam(role)
+  const wasPublished = hymn?.status === "published"
 
   // Load the stored hymn into the form once, so live updates don't clobber unsaved edits.
   useEffect(() => {
@@ -108,6 +113,15 @@ export function HymnEditorPage() {
     try {
       const newId = await saveHymn(isNew ? null : id!, clean)
       toast.success(isNew ? "Hymn created" : "Changes saved")
+      if (notifyAll && canNotify) {
+        try {
+          const r = await notifyHymnUsers([{ id: newId, isNew: !wasPublished }])
+          toast.success(r.queued ? "All app users will be notified within about 5 minutes" : "All app users will be notified when it's published")
+          setNotifyAll(false)
+        } catch (e) {
+          toast.error("Saved, but couldn't notify app users", { description: e instanceof Error ? e.message : String(e) })
+        }
+      }
       if (isNew) navigate(`/hymns/${newId}`, { replace: true })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't save the hymn.")
@@ -313,6 +327,18 @@ export function HymnEditorPage() {
                 </Select>
                 <p className="text-xs text-muted-foreground">Only Published hymns appear in the app.</p>
               </div>
+              {canNotify && (
+                <div className="flex flex-col gap-2 rounded-lg border p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="notify-all">Notify all app users</Label>
+                    <Switch id="notify-all" checked={notifyAll} onCheckedChange={setNotifyAll} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    When you save, everyone with notifications on gets {wasPublished ? "\u201cUpdated hymn: …\u201d" : "\u201cNew hymn: …\u201d"} within
+                    about 5 minutes{form.status === "published" ? "" : ", once the hymn is published"}. Tapping it opens the hymn.
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
           <Card>

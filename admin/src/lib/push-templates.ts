@@ -2,8 +2,9 @@
  * Starting points for Notifications, in Spanish and English. Each one is about a hymn, a hymnal or nothing in
  * particular (`about`). Picking the hymn or hymnal fills [himno] / [hymn] or [himnario] / [hymnal] with its name in
  * both languages; tapping a hymn notification opens the hymn. Words still in [brackets] (like [novedad]) are filled in
- * by hand, and the page won't send while one is left. The automatic "new hymn" notification
- * (admin/functions/src/index.ts, newHymnContent) uses the same wording as "New hymn": change both together.
+ * by hand, and the page won't send while one is left. The automatic hymn notification (admin/functions/src/index.ts,
+ * newHymnContent) uses the same wording as "New hymn" and, with "Notify all app users" on, "Updated hymn": change both
+ * together.
  */
 export type PushSubject = "hymn" | "hymnal" | "other"
 
@@ -26,6 +27,15 @@ export const PUSH_TEMPLATES: PushTemplate[] = [
     body: "Ya está disponible en Exalto. Ábrelo para ver la letra y escucharlo.",
     titleEn: "New hymn: [hymn]",
     bodyEn: "Now available in Exalto. Open it to see the lyrics and listen.",
+  },
+  {
+    id: "updated-hymn",
+    name: "Updated hymn",
+    about: "hymn",
+    title: "Himno actualizado: [himno]",
+    body: "Este himno se actualizó en Exalto. Ábrelo para ver lo nuevo.",
+    titleEn: "Updated hymn: [hymn]",
+    bodyEn: "This hymn has been updated in Exalto. Open it to see what's new.",
   },
   {
     id: "new-recording",

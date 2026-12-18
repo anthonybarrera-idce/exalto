@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useStudio } from "@/hooks/use-studio"
@@ -22,7 +23,7 @@ import type { StringKey } from "@/lib/i18n"
 import { VOICES, type Voice } from "@/lib/notes"
 import { hymnNumberText } from "@/lib/hymn-number"
 import { useExportChanges, type Change, type ExportChanges } from "@/lib/exported"
-import { rebuildCatalog } from "@/lib/catalog"
+import { notifyHymnUsers, rebuildCatalog } from "@/lib/catalog"
 import { uploadedOf, useUploaded } from "@/lib/uploaded"
 
 /** What each converter file is; `{voice}` is filled from the file name (soprano, alto…). */
@@ -186,7 +187,10 @@ function UploadCard({ detail, picked, changes, go, onDone }: { detail: HymnDetai
   const [busy, setBusy] = useState(false)
   const [attaching, setAttaching] = useState(false)
   const [sheets, setSheets] = useState(true)
-  useEffect(() => setSteps(null), [detail.slug])
+  // "Notify all app users" (owners and admins): off by default, and again for each hymn.
+  const [notifyAll, setNotifyAll] = useState(false)
+  const canNotify = role === "owner" || role === "admin"
+  useEffect(() => (setSteps(null), setNotifyAll(false)), [detail.slug])
   const h = detail.hymn
   const lyricsOnly = detail.review.kind === "lyrics"
   // What has changed since the last upload, named as the upload's own steps are.
@@ -219,6 +223,10 @@ function UploadCard({ detail, picked, changes, go, onDone }: { detail: HymnDetai
       if (prev && !confirm(t(lyricsOnly ? "upload.replace" : "upload.replaceAll", { title: prev.title ?? h.title, status: status(prev.status) }))) return
       const r = await uploadHymn(detail, setSteps, picked, { sheets })
       toast.success(r.created ? t("upload.created") : t("upload.updated", { status: status(r.status) }), { description: t("upload.publishHint") })
+      if (notifyAll && canNotify)
+        notifyHymnUsers([{ id: r.id, isNew: r.status !== "published" }])
+          .then((n) => toast.success(t(n.queued ? "upload.notifyQueued" : "upload.notifyWaiting")))
+          .catch((e) => toast.error(t("upload.notifyFailed"), { description: String(e).slice(0, 300) }))
       // Owners and admins also rebuild the app catalog, so the app picks up the change (in the background).
       if (role === "owner" || role === "admin")
         rebuildCatalog().catch((e) => toast.error(t("upload.catalogFailed"), { description: String(e).slice(0, 300) }))
@@ -304,6 +312,15 @@ function UploadCard({ detail, picked, changes, go, onDone }: { detail: HymnDetai
               <span>
                 {t("upload.sheets")}
                 <span className="block text-xs text-muted-foreground">{t("upload.sheetsHint")}</span>
+              </span>
+            </label>
+          )}
+          {canNotify && (
+            <label className="flex items-start gap-2.5 text-sm">
+              <Switch className="mt-0.5" checked={notifyAll} disabled={busy} onCheckedChange={setNotifyAll} />
+              <span>
+                {t("upload.notifyAll")}
+                <span className="block text-xs text-muted-foreground">{t("upload.notifyAllHint")}</span>
               </span>
             </label>
           )}

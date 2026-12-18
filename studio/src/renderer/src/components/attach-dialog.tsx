@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
+import { Switch } from "@/components/ui/switch"
+import { useAuth } from "@/hooks/use-auth"
+import { notifyHymnUsers } from "@/lib/catalog"
 import { useLocale } from "@/hooks/use-locale"
 import { useStudio } from "@/hooks/use-studio"
 import {
@@ -295,6 +298,10 @@ export function AttachDialog(props: Props) {
   const [steps, setSteps] = useState<UploadStep[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
+  // "Notify all app users" (owners and admins), as in Upload to Exalto: off by default.
+  const { role } = useAuth()
+  const canNotify = role === "owner" || role === "admin"
+  const [notifyAll, setNotifyAll] = useState(false)
   const close = () => !busy && props.onClose()
 
   useEffect(() => {
@@ -318,6 +325,10 @@ export function AttachDialog(props: Props) {
     try {
       const r = await attachNotes(detail, target, { replaceLyrics, picked: props.picked, sheets: props.sheets }, setSteps)
       toast.success(t("attach.done", { title: now.title }), { description: t("attach.doneSub", { status: statusLabel(r.status) }) })
+      if (notifyAll && canNotify)
+        notifyHymnUsers([{ id: r.id, isNew: r.status !== "published" }])
+          .then((n) => toast.success(t(n.queued ? "upload.notifyQueued" : "upload.notifyWaiting")))
+          .catch((e) => toast.error(t("upload.notifyFailed"), { description: String(e).slice(0, 300) }))
       setDone(true)
     } catch (e) {
       toast.error(t("attach.failed"), { description: String((e as Error)?.message ?? e).slice(0, 300) })
@@ -412,6 +423,15 @@ export function AttachDialog(props: Props) {
             {now.hasScore && <p className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">{t("attach.alreadyHasNotes")}</p>}
             <BeforeAfter detail={detail} now={now} replaceLyrics={replaceLyrics} />
             <LyricsChoice detail={detail} now={now} replace={replaceLyrics} setReplace={setReplaceLyrics} />
+            {canNotify && !done && (
+              <label className="flex items-start gap-2.5 text-sm">
+                <Switch className="mt-0.5" checked={notifyAll} disabled={busy} onCheckedChange={setNotifyAll} />
+                <span>
+                  {t("upload.notifyAll")}
+                  <span className="block text-xs text-muted-foreground">{t("upload.notifyAllHint")}</span>
+                </span>
+              </label>
+            )}
             {steps && <StepList steps={steps} busy={busy} />}
           </>
         ) : (

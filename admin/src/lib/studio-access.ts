@@ -1,8 +1,10 @@
+import { httpsCallable } from "firebase/functions"
 import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, type Timestamp } from "firebase/firestore"
 import { useEffect, useState } from "react"
 
 import { auth, db } from "@/lib/firebase"
 import { batchWithAudit } from "@/lib/hymns"
+import { functions } from "@/lib/users"
 
 /**
  * Who may use Hymn Studio (the desktop app). Keyed by lower-case Google email so people can be
@@ -49,4 +51,22 @@ export async function revokeStudioAccess(email: string) {
   const { batch } = batchWithAudit("Removed Hymn Studio access", email)
   batch.delete(doc(col, email))
   await batch.commit()
+}
+
+/** One Exalto account as the Studio access page lists it (from the `listExaltoUsers` function, owners and admins). */
+export type ExaltoUser = {
+  uid: string
+  name: string
+  handle: string
+  email: string | null
+  verified: boolean
+  role: string | null
+  /** Why they can already open Hymn Studio, or null when they can't. */
+  access: "role" | "composer" | "list" | null
+  createdAt: number | null
+}
+
+export async function listExaltoUsers() {
+  const res = await httpsCallable<void, { users: ExaltoUser[] }>(functions, "listExaltoUsers")()
+  return res.data.users
 }

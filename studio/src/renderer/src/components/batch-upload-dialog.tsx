@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/use-auth"
-import { rebuildCatalog } from "@/lib/catalog"
+import { notifyHymnUsers, rebuildCatalog } from "@/lib/catalog"
 import { useLocale } from "@/hooks/use-locale"
 import { firebaseConfigured, usingEmulators } from "@/lib/firebase"
 import { hymnNumberText } from "@/lib/hymn-number"
@@ -53,6 +53,9 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
   const [kinds, setKinds] = useState<Set<Kind>>(DEFAULT_KINDS)
   const [sheets, setSheets] = useState(true)
   const [skipExisting, setSkipExisting] = useState(false)
+  // "Notify all app users" (owners and admins): one notification for the whole batch, sent after it.
+  const [notifyAll, setNotifyAll] = useState(false)
+  const canNotify = role === "owner" || role === "admin"
   const [running, setRunning] = useState(false)
   const stop = useRef(false)
   const patch = (slug: string, p: Partial<Row>) => setRows((cur) => cur.map((r) => (r.slug === slug ? { ...r, ...p } : r)))
@@ -114,6 +117,7 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
     setRows((cur) => cur.map((r) => (ids.has(r.slug) ? { ...r, state: "waiting", progress: 0, error: undefined } : r.include ? r : { ...r, state: "skipped" })))
     let done = 0
     let failed = 0
+    const uploaded: { id: string; isNew: boolean }[] = []
     for (const r of queue) {
       if (stop.current) break
       const detail = r.detail!
@@ -121,7 +125,8 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
       try {
         // Turn the shared choice into this hymn's file names (a hymn without a kind just skips it).
         const picked = new Set(hymnFiles(detail, hymnDocId(detail.hymn.hymnalId, r.slug)).filter((f) => kinds.has(f.key as Kind)).map((f) => f.file))
-        await uploadHymn(detail, (steps) => patch(r.slug, { progress: steps.reduce((a, s) => a + s.progress, 0) / Math.max(1, steps.length) }), picked, { sheets })
+        const up = await uploadHymn(detail, (steps) => patch(r.slug, { progress: steps.reduce((a, s) => a + s.progress, 0) / Math.max(1, steps.length) }), picked, { sheets })
+        uploaded.push({ id: up.id, isNew: up.status !== "published" })
         patch(r.slug, { state: "done", progress: 1 })
         done++
       } catch (e) {
@@ -132,6 +137,11 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
     setRunning(false)
     if (failed) toast.error(t("batch.finishedFailed", { done, total: queue.length, failed }))
     else toast.success(t("batch.finished", { done, total: queue.length }), { description: t("upload.publishHint") })
+    // All at once, so the batch goes out as one notification (the function also groups what's queued together).
+    if (notifyAll && canNotify && uploaded.length)
+      notifyHymnUsers(uploaded)
+        .then((n) => toast.success(t(n.queued ? "upload.notifyQueued" : "upload.notifyWaiting")))
+        .catch((e) => toast.error(t("upload.notifyFailed"), { description: String(e).slice(0, 300) }))
     // Owners and admins also rebuild the app catalog once, after the whole batch (in the background).
     if (done > 0 && (role === "owner" || role === "admin"))
       rebuildCatalog().catch((e) => toast.error(t("upload.catalogFailed"), { description: String(e).slice(0, 300) }))
@@ -205,6 +215,15 @@ export function BatchUploadDialog({ slugs, onClose }: { slugs: string[]; onClose
               <Label htmlFor="skip-existing" className="font-normal">{t("batch.skipExisting")}</Label>
               <span className="text-xs text-muted-foreground">{t("batch.skipExistingHelp")}</span>
             </div>
+            {canNotify && (
+              <div className="mt-3 flex items-start gap-2.5">
+                <Switch id="notify-all" className="mt-0.5" checked={notifyAll} onCheckedChange={setNotifyAll} disabled={running} />
+                <Label htmlFor="notify-all" className="flex-col items-start gap-0.5 font-normal">
+                  {t("upload.notifyAll")}
+                  <span className="text-xs text-muted-foreground">{t("upload.notifyAllHint")}</span>
+                </Label>
+              </div>
+            )}
 
             <div className="mt-4 flex flex-col rounded-lg border">
               {rows.map((r) => {

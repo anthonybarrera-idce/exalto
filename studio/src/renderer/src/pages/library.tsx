@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { useAuth } from "@/hooks/use-auth"
+import { notifyHymnUsers } from "@/lib/catalog"
 import { LyricsEditor } from "@/components/lyrics-editor"
 import { AttachDialog } from "@/components/attach-dialog"
 import { hasNotes } from "@/lib/attach"
@@ -168,6 +171,10 @@ function Editor({ hymn, go, onDeleted }: { hymn: LibraryHymn; go: (p: PageId) =>
   const [form, setForm] = useState<Form>(() => toForm(hymn))
   const [busy, setBusy] = useState<"save" | "delete" | null>(null)
   const [attaching, setAttaching] = useState(false)
+  // "Notify all app users" with this save (owners and admins), as in Upload to Exalto: off by default and after each save.
+  const { role } = useAuth()
+  const canNotify = role === "owner" || role === "admin"
+  const [notifyAll, setNotifyAll] = useState(false)
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
   const saved = toForm(hymn)
   const dirty = JSON.stringify(form) !== JSON.stringify(saved)
@@ -193,6 +200,12 @@ function Editor({ hymn, go, onDeleted }: { hymn: LibraryHymn; go: (p: PageId) =>
         ...(JSON.stringify(form.lyrics) !== JSON.stringify(saved.lyrics) ? { lyrics: cleanLyrics(form.lyrics) } : {}),
       })
       toast.success(t("library.saved"))
+      if (notifyAll && canNotify) {
+        setNotifyAll(false)
+        notifyHymnUsers([{ id: hymn.id, isNew: hymn.status !== "published" }])
+          .then((n) => toast.success(t(n.queued ? "upload.notifyQueued" : "upload.notifyWaiting")))
+          .catch((e) => toast.error(t("upload.notifyFailed"), { description: String(e).slice(0, 300) }))
+      }
     } catch (e) {
       toast.error(t("library.failed"), { description: String((e as Error)?.message ?? e).slice(0, 300) })
     } finally {
@@ -272,6 +285,15 @@ function Editor({ hymn, go, onDeleted }: { hymn: LibraryHymn; go: (p: PageId) =>
           ))}
         </div>
       </div>
+      {canNotify && (
+        <label className="flex items-start gap-2.5 text-sm">
+          <Switch className="mt-0.5" checked={notifyAll} disabled={!!busy} onCheckedChange={setNotifyAll} />
+          <span>
+            {t("upload.notifyAll")}
+            <span className="block text-xs text-muted-foreground">{t("upload.notifyAllHint")}</span>
+          </span>
+        </label>
+      )}
       <div className="flex flex-col gap-1.5">
         <Label>{t("library.f.lyrics")}</Label>
         <p className="text-xs text-muted-foreground">{t("lyricsEditor.order")}</p>
@@ -283,7 +305,7 @@ function Editor({ hymn, go, onDeleted }: { hymn: LibraryHymn; go: (p: PageId) =>
         />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={save} disabled={!dirty || !form.title.trim() || !!busy}>{busy === "save" ? <Loader2 className="animate-spin" /> : <Save />}{t("library.save")}</Button>
+        <Button onClick={save} disabled={(!dirty && !notifyAll) || !form.title.trim() || !!busy}>{busy === "save" ? <Loader2 className="animate-spin" /> : <Save />}{t("library.save")}</Button>
         <Button variant="outline" disabled={!local} title={local ? undefined : t("library.notLocal")} onClick={() => (studioHymns.select(slug!), go("review"))}><FolderOpen />{t("library.openInStudio")}</Button>
         <Button variant="outline" disabled={!!busy} onClick={() => setAttaching(true)}><Music />{hasNotes(hymn) ? t("attach.replaceNotes") : t("attach.addNotes")}</Button>
         <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={!!busy} onClick={remove}>{busy === "delete" ? <Loader2 className="animate-spin" /> : <Trash2 />}{t("library.delete")}</Button>

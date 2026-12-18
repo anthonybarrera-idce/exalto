@@ -416,6 +416,7 @@ export function NotificationsPage() {
                   {s.onlyMe && <Badge variant="secondary">Test</Badge>}
                   {s.auto && <Badge variant="secondary">Automatic</Badge>}
                   {s.audience === "testers" && <Badge variant="outline">Testers only</Badge>}
+                  {s.requested && <Badge variant="outline">Notify all app users</Badge>}
                   {s.status === "cancelled" && <Badge variant="outline">Cancelled</Badge>}
                   {s.status === "sending" && <Badge variant="secondary">Sending…</Badge>}
                 </div>
